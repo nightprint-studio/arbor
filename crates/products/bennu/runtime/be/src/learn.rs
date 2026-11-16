@@ -28,12 +28,22 @@ struct Held {
 fn held() -> &'static Mutex<Held> {
     static HELD: OnceLock<Mutex<Held>> = OnceLock::new();
     HELD.get_or_init(|| {
-        let dir = arbor_core::prelude::bennu_config_path("learn");
+        let dir = learn_dir();
+        crate::flc_rejections::load(&dir);
         Mutex::new(Held { learner: Learner::open(dir, Settings::default()), last_write: Instant::now() })
     })
 }
 
+/// Where the corrections are kept: the learner's counters and the refused lines.
+fn learn_dir() -> std::path::PathBuf {
+    arbor_core::prelude::bennu_config_path("learn")
+}
+
 fn settings() -> Settings {
+    // a test never reads the user's profile: their own corrections would calibrate the suggestions a test expects
+    if cfg!(test) {
+        return Settings { enabled: false, keep_text: false };
+    }
     let cfg = bennu_core::config::load();
     Settings { enabled: cfg.flc_learn, keep_text: cfg.flc_learn && cfg.flc_learn_keep_text }
 }
@@ -91,6 +101,7 @@ pub(crate) fn forget_correction(origin: &str, context: &str) {
     let mut h = held().lock().unwrap_or_else(|p| p.into_inner());
     if h.learner.forget(origin, context) {
         let _ = h.learner.flush();
+        let _ = crate::flc_rejections::save(&learn_dir());
     }
 }
 
@@ -153,6 +164,8 @@ fn outcome_label(outcome: &Outcome) -> &'static str {
 fn bennu_learn_settled(_ctx: &BennuState, args: SettledArgs) -> Result<Vec<String>, String> {
     let wanted = settings();
     if !wanted.enabled {
+        // switched off: the lines refused so far stop being held back too
+        crate::flc_rejections::clear(&learn_dir());
         return Ok(Vec::new());
     }
     let notify = bennu_core::config::load().flc_learn_notify;
@@ -162,6 +175,8 @@ fn bennu_learn_settled(_ctx: &BennuState, args: SettledArgs) -> Result<Vec<Strin
     let at = now();
     for e in args.events.iter().filter(|e| is_origin(&e.origin)) {
         let counted = h.learner.record(&Event { origin: &e.origin, context: &e.context, ghost: &e.ghost, after: e.after.as_deref() }, at);
+        // the same outcome, line by line: a line refused again and again is not drawn again (see `flc_rejections`)
+        crate::flc_rejections::record(&e.origin, &e.ghost, taken(&classify(&e.ghost, e.after.as_deref())));
         if notify && counted {
             let seen = h.learner.tally(&e.origin, &e.context).map_or(0.0, |t| t.total());
             let outcome = outcome_label(&classify(&e.ghost, e.after.as_deref()));
@@ -171,14 +186,21 @@ fn bennu_learn_settled(_ctx: &BennuState, args: SettledArgs) -> Result<Vec<Strin
     if args.flush || h.last_write.elapsed() >= WRITE_EVERY {
         // a counter file that cannot be written costs the counters, never the editor
         let _ = h.learner.flush();
+        let _ = crate::flc_rejections::save(&learn_dir());
         h.last_write = Instant::now();
     }
     Ok(notes)
 }
 
+/// Whether the user took the suggestion as far as it went: kept it, or kept its start, or only re-laid it out.
+fn taken(outcome: &Outcome) -> bool {
+    matches!(outcome, Outcome::Kept | Outcome::Reformatted { .. } | Outcome::Shortened { .. } | Outcome::Extended { .. })
+}
+
 /// Forgets everything learned from corrections, counters and raw log, on disk too.
 #[arbor_rpc::handler]
 fn bennu_learn_reset(_ctx: &BennuState) -> Result<(), String> {
+    crate::flc_rejections::clear(&learn_dir());
     let mut h = held().lock().unwrap_or_else(|p| p.into_inner());
     h.learner.reset().map_err(|e| e.to_string())
 }

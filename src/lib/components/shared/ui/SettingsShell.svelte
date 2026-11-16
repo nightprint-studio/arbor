@@ -24,6 +24,11 @@
      * filesystem.
      */
     children?: SettingsNavItem[];
+    /**
+     * A short trailing cue in the row — the page's shortcut (`Alt+1`), muted and right-aligned. Also announced as the
+     * button's `aria-keyshortcuts`, so it must be a key chord when it is one.
+     */
+    hint?: string;
   }
   /** A labelled group of nav entries (the uppercase category headers). */
   export interface SettingsNavGroup {
@@ -70,6 +75,8 @@
     searchable = true,
     searchPlaceholder = 'Search settings…',
     searchIndex,
+    navLabel = 'Settings sections',
+    inlineCode = true,
   }: {
     groups: SettingsNavGroup[];
     active: string;
@@ -87,6 +94,11 @@
      * without the user looking at it, so give it inert callbacks rather than real side effects.
      */
     searchIndex?: Snippet<[string]>;
+    /** What the nav is, announced to a screen reader — a host that is not a settings surface names its own. */
+    navLabel?: string;
+    /** Draw every bare `<code>` in the content as a small chip — what a settings page wants. Off for a host whose pages
+     *  style their own code (lists of calls, rule lines), where the chip would override them. */
+    inlineCode?: boolean;
   } = $props();
 
   let query = $state('');
@@ -269,6 +281,7 @@
         onclick={() => select(item)}
         onkeydown={(e) => onBranchKeydown(e, item)}
         aria-expanded={branch ? open : undefined}
+        aria-keyshortcuts={item.hint}
       >
         {#if Icon}<Icon size={depth === 0 ? 13 : 12} />{/if}
         {#if fullText && filtering && fts.labelMatchIds.has(item.id)}
@@ -276,6 +289,7 @@
         {:else}
           <span class="nav-label">{item.label}</span>
         {/if}
+        {#if item.hint}<span class="nav-hint">{item.hint}</span>{/if}
         {#if active === item.id}<ChevronRight size={11} class="nav-arrow" />{/if}
       </button>
     </div>
@@ -290,7 +304,7 @@
 {/snippet}
 
 <div class="settings-body">
-  <nav class="nav" aria-label="Settings sections">
+  <nav class="nav" aria-label={navLabel}>
     {#if searchable}
       <div class="nav-search">
         {#if fullText}
@@ -325,7 +339,7 @@
   </nav>
 
   {#key active}
-    <div class="content" bind:this={contentEl} in:fade={{ duration: animStore.dFast }}>
+    <div class="content" class:inline-code={inlineCode} bind:this={contentEl} in:fade={{ duration: animStore.dFast }}>
       {@render content()}
     </div>
   {/key}
@@ -436,6 +450,11 @@
      the nav and made every second label wrap. */
   .nav-item .nav-label { flex: 1; min-width: 0; }
   :global(.nav-arrow) { opacity: 0.55; flex-shrink: 0; }
+  .nav-hint {
+    flex-shrink: 0; font-family: var(--font-code); font-size: var(--font-size-2xs); font-weight: 400;
+    color: var(--text-disabled);
+  }
+  .nav-row.active .nav-hint { color: inherit; opacity: 0.7; }
 
   /* ── Content area ───────────────────────────────────────────────── */
   .content {
@@ -482,7 +501,7 @@
   }
 
   /* Inline code */
-  .content :global(code) {
+  .content.inline-code :global(code) {
     font-family: var(--font-code); font-size: var(--font-size-2xs); color: var(--text-secondary);
     background: var(--bg-overlay); border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm); padding: 0 4px;

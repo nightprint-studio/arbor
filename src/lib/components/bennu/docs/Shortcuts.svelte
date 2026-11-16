@@ -89,6 +89,12 @@
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>→</kbd> / <kbd>←</kbd></td><td><strong>Expand</strong> / <strong>shrink</strong> the selection by one syntactic step — VS Code's keys, since <kbd>Ctrl</kbd> + <kbd>W</kbd> may close a WebView</td></tr>
     <tr><td><kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd></td><td>Walk a completion's <strong>placeholders</strong>; <kbd>Esc</kbd> leaves</td></tr>
     <tr><td><kbd>Ctrl</kbd> + <kbd>→</kbd> (<kbd>Cmd</kbd> + <kbd>→</kbd> on macOS)</td><td>With a ghost text of <strong>several lines</strong> on screen — a constructor written from the fields — write the next line only and keep the rest drawn; <kbd>Tab</kbd> writes all of it</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd></td><td>A <strong>short command</strong> at the caret (Java): a few words read into code, a query method or an IDE action — <kbd>Tab</kbd> writes it, <kbd>↵</kbd> shows its questions, <kbd>Esc</kbd> goes back</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd></td><td>In a short command, what was understood and why the confidence is what it is</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd></td><td>In a short command, every call it could have been, with its score — in the <em>Short commands</em> window, to say which one was meant</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>1</kbd> … <kbd>8</kbd></td><td>In the <em>Short commands</em> window, its sections in order: Why, Inspect, Words, Rules, Templates, Learned, Reasoning, Settings</td></tr>
+    <tr><td><kbd>Ctrl</kbd> + <kbd>F</kbd> / <kbd>/</kbd></td><td>In the <em>Short commands</em> window, the filter of the section showing; <kbd>Esc</kbd> clears it</td></tr>
+    <tr><td><kbd>F1</kbd></td><td>In the <em>Short commands</em> window, the tour of how short commands work</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd></td><td><strong>Expand the macro</strong> at the caret — recursive, and text rather than a file</td></tr>
     <tr><td><kbd>Ctrl</kbd> + <kbd>/</kbd></td><td>Toggle a <strong>comment</strong> — Java <code>//</code>, JSP <code>&lt;%-- --%&gt;</code>, XML <code>&lt;!-- --&gt;</code></td></tr>
     <tr><td><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></td><td><strong>Undo</strong> / <strong>redo</strong> — the history is the buffer's, so undo never reaches past the file in front of you</td></tr>

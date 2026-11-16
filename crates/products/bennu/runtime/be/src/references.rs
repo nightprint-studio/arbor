@@ -44,12 +44,20 @@ pub(crate) fn bennu_references(
     // inside a decompiled library view), so only the Java side reads it.
     Ok(crate::engine::references(ctx, &args.file, &args.source, args.offset, || {
         let service = IndexService::global();
-        let result = match &args.origin_file {
+        let result = match library_origin(&args.file, args.origin_file.as_deref()) {
             Some(origin) => service.find_usages_from(origin, &args.file, &args.source, args.offset),
             None => service.find_usages(&args.file, &args.source, args.offset),
         };
         result.map(usages_result_of)
     }))
+}
+
+/// The project file a caret's question must be routed through, when the caret is in a **library
+/// source view**: the `origin` the frontend sent, else — for a view it opened without registering one
+/// (a find-in-files hit inside a dependency, a restored tab) — the view itself, whose path picks no
+/// project and so lets the only open one answer. `None` for an ordinary project buffer.
+pub(crate) fn library_origin<'a>(file: &'a str, origin: Option<&'a str>) -> Option<&'a str> {
+    origin.or_else(|| crate::index_service::library_view_of(file).map(|_| file))
 }
 
 /// Map an intel [`ReferencesResult`] onto the wire [`UsagesResult`].
@@ -76,5 +84,33 @@ pub(crate) fn usage_hit(u: UsageLocation, via: Option<String>) -> UsageHit {
         col: u.col,
         preview: u.preview,
         via,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::library_origin;
+
+    #[test]
+    fn a_project_buffer_has_no_library_origin() {
+        assert_eq!(library_origin("/work/app/src/main/java/app/Search.java", None), None);
+    }
+
+    #[test]
+    fn the_origin_the_frontend_sent_wins() {
+        let view = arbor_core::prelude::bennu_data_dir().join("decompiled/lib/Filter.java");
+        let view = view.to_string_lossy().replace('\\', "/");
+        assert_eq!(library_origin(&view, Some("/work/app/pom.xml")), Some("/work/app/pom.xml"));
+    }
+
+    #[test]
+    fn a_library_view_without_an_origin_routes_through_itself() {
+        // A find-in-files hit inside a dependency opens under `library/<jar>/…` with no registered
+        // origin; the view's own path then lets the only open project answer.
+        for sub in ["decompiled/lib/Filter.java", "library/lib-1.0-sources.jar/lib/Filter.java"] {
+            let view = arbor_core::prelude::bennu_data_dir().join(sub);
+            let view = view.to_string_lossy().replace('\\', "/");
+            assert_eq!(library_origin(&view, None), Some(view.as_str()), "{sub}");
+        }
     }
 }

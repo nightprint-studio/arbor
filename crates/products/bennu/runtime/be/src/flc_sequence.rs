@@ -115,7 +115,7 @@ fn remove_locked(h: &mut Held, file: &str) {
 }
 
 /// The start of the statement that usually follows the one above the caret, for a caret on an empty line inside a block.
-pub(crate) fn suggest(source: &str, offset: usize) -> Option<Sequel> {
+pub(crate) fn suggest(file: &str, source: &str, offset: usize) -> Option<Sequel> {
     if !source.is_char_boundary(offset) {
         return None;
     }
@@ -128,12 +128,38 @@ pub(crate) fn suggest(source: &str, offset: usize) -> Option<Sequel> {
         return None;
     }
     let key = key_of(above, source)?;
+    let row: Vec<(String, f32)> = sightings(file, source, offset, &key).into_iter().collect();
+    let total: f32 = row.iter().map(|r| r.1).sum();
+    let (head, count) = row
+        .iter()
+        .filter(|(head, _)| !crate::learned_rules::hidden("sequence", &key, head))
+        .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))?;
+    let share = count / total;
+    (*count >= MIN_SIGHTINGS as f32 && share >= MIN_SHARE).then(|| Sequel { text: head.clone(), confidence: bennu_flc::prelude::confidence(share, count.round() as u32) })
+}
+
+/// How the statements after one of kind `key` started: the project's count, plus what the same directory and the live buffer add
+/// (see `flc_locality`).
+fn sightings(file: &str, source: &str, offset: usize, key: &str) -> HashMap<String, f32> {
+    use crate::flc_locality::{dir_weight, file_weight, sibling, without_caret_line};
     let h = lock();
-    let row = h.table.get(&key)?;
-    let total: u32 = row.values().sum();
-    let (head, count) = row.iter().filter(|(head, _)| !crate::learned_rules::hidden("sequence", &key, head)).max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))?;
-    let share = *count as f32 / total as f32;
-    (*count >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| Sequel { text: head.clone(), confidence: share })
+    let mut row: HashMap<String, f32> = h.table.get(key).into_iter().flatten().map(|(head, n)| (head.clone(), *n as f32)).collect();
+    let near = dir_weight();
+    if near > 0.0 {
+        for (_, pairs) in h.by_file.iter().filter(|(other, _)| sibling(file, other)) {
+            for (_, head) in pairs.iter().filter(|(k, _)| k == key) {
+                *row.entry(head.clone()).or_default() += near;
+            }
+        }
+    }
+    drop(h);
+    let here = file_weight();
+    if here > 0.0 {
+        for (_, head) in scan(&without_caret_line(source, offset)).into_iter().filter(|(k, _)| k == key) {
+            *row.entry(head).or_default() += here;
+        }
+    }
+    row
 }
 
 /// Every pair of neighbouring statements of every block of `source`: what the first is, and how the second starts.
@@ -233,7 +259,7 @@ mod tests {
     fn the_start_that_follows_a_kind_of_statement_is_drawn_on_the_empty_line() {
         project();
         let src = method("        var bao = new ByteArrayOutputStream();\n        ");
-        let got = suggest(&src, src.len() - "\n    }\n}\n".len()).expect("a sequel");
+        let got = suggest("/t/T.java", &src, src.len() - "\n    }\n}\n".len()).expect("a sequel");
         assert_eq!(got.text, "jaxb_processor.marshal(");
         assert!(got.confidence >= 0.6);
         (0..4).for_each(|i| remove_file(&format!("seq/S{i}.java")));
@@ -271,7 +297,7 @@ mod tests {
             add_file(&format!("seq/case{i}.java"), &method(&format!("        {call}\n        zzconsumer.take(x);\n        other();")));
         }
         let src = method("        opener.openStream();\n        ");
-        let got = suggest(&src, src.len() - "\n    }\n}\n".len()).expect("a sequel");
+        let got = suggest("/t/T.java", &src, src.len() - "\n    }\n}\n".len()).expect("a sequel");
         assert_eq!(got.text, "zzconsumer.take(");
         (0..4).for_each(|i| remove_file(&format!("seq/case{i}.java")));
     }
@@ -280,7 +306,7 @@ mod tests {
     fn too_few_sightings_give_nothing_and_a_removed_file_is_forgotten() {
         add_file("seq/Lone.java", &method("        var q = new Quux();\n        r.go();"));
         let src = method("        var q = new Quux();\n        ");
-        assert!(suggest(&src, src.len() - "\n    }\n}\n".len()).is_none());
+        assert!(suggest("/t/T.java", &src, src.len() - "\n    }\n}\n".len()).is_none());
         remove_file("seq/Lone.java");
     }
 }

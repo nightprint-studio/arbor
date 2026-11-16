@@ -282,6 +282,23 @@ impl Project {
         self.engine.find_usages(file, self.source(file), offset)
     }
 
+    /// Find-usages with the caret in a buffer the project does NOT hold — a library source view
+    /// (`-sources.jar` or decompiled), asked about against this project's index.
+    pub fn find_usages_in(&self, view_file: &str, view_source: &str, offset: usize) -> Option<ReferencesResult> {
+        self.engine.find_usages(view_file, view_source, offset)
+    }
+
+    /// Go-to-implementation with the caret in a buffer the project does not hold (see
+    /// [`Self::find_usages_in`]).
+    pub fn implementations_in(
+        &self,
+        view_file: &str,
+        view_source: &str,
+        offset: usize,
+    ) -> Option<(bennu_intel::prelude::DeclKey, Vec<HierarchyItem>)> {
+        self.engine.implementations(view_file, view_source, offset)
+    }
+
     /// The number of recorded use sites for the symbol at `file`:`offset` (0 if unresolved).
     pub fn usage_count(&self, file: &str, offset: usize) -> usize {
         self.find_usages(file, offset)
@@ -650,6 +667,10 @@ fn method(name: &str, params: Vec<CpTypeRef>, ret: CpTypeRef) -> CpMember {
 }
 
 /// Mark a fake-JDK method abstract — for a real SAM like `Function.apply`.
+fn static_(mut m: CpMember) -> CpMember {
+    m.is_static = true;
+    m
+}
 fn abstract_(mut m: CpMember) -> CpMember {
     m.is_abstract = true;
     m
@@ -760,6 +781,25 @@ impl CpMemberIndex for StreamJdk {
                 flags: CpClassFlags::default(),
                 type_params: Vec::new(),
             },
+            // A DEPENDENCY jar's types, as the classpath decodes them: a utility class with a static
+            // generic factory, and an interface the project implements. What the library-view
+            // navigations (find usages / implementation from a decompiled class) are asked about.
+            "lib/PredicateFilters" => CpClassMembers {
+                superclass: Some(bennu_classpath::prelude::TypeRef::plain("java/lang/Object")),
+                interfaces: Vec::new(),
+                methods: vec![static_(method(
+                    "exactValue",
+                    vec![CpTypeRef::plain("T")],
+                    applied("lib/Filter", &["T"]),
+                ))],
+                fields: Vec::new(),
+                flags: CpClassFlags::default(),
+                type_params: Vec::new(),
+            },
+            "lib/Filter" => iface(
+                &["T"],
+                vec![abstract_(method("accept", vec![CpTypeRef::plain("T")], CpTypeRef::plain("boolean")))],
+            ),
             "java/lang/String" | "java/lang/Record" => CpClassMembers {
                 superclass: Some(bennu_classpath::prelude::TypeRef::plain("java/lang/Object")),
                 interfaces: Vec::new(),

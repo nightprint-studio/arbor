@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bennu · Comandi — mock UI</title>
+<style>
+  :root {
+    --canvas:#0d1117; --elev:#161b22; --overlay:#1c2128; --border:#30363d; --border-muted:#21262d;
+    --fg:#e6edf3; --fg-muted:#8b949e; --fg-faint:#6e7681;
+    --accent:#2f81f7; --accent-subtle:rgba(56,139,253,.15);
+    --success:#3fb950; --success-subtle:rgba(63,185,80,.14);
+    --danger:#f85149; --danger-subtle:rgba(248,81,73,.14);
+    --warning:#d29922; --warning-subtle:rgba(210,153,34,.15);
+    --purple:#a371f7; --purple-subtle:rgba(163,113,247,.15);
+    --info:#58a6ff; --cyan:#39c5cf; --cyan-subtle:rgba(57,197,207,.14);
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --radius:8px;
+  }
+  * { box-sizing:border-box; }
+  html,body { height:100%; }
+  body { margin:0; background:#010409; color:var(--fg); font:13px/1.45 -apple-system,"Segoe UI",system-ui,sans-serif; display:flex; flex-direction:column; }
+  button,input { font:inherit; color:inherit; }
+  kbd { font:11px var(--mono); padding:1px 5px; border:1px solid var(--border); border-bottom-width:2px; border-radius:4px; color:var(--fg-muted); background:var(--elev); }
+
+  .demo { padding:7px 14px; border-bottom:1px solid var(--border-muted); font-size:12px; color:var(--fg-muted); }
+  .demo b { color:var(--fg); }
+  .app { flex:1; min-height:680px; display:flex; background:var(--elev); padding:6px; gap:6px; overflow:hidden; }
+  .panel { background:var(--canvas); border-radius:var(--radius); overflow:hidden; display:flex; flex-direction:column; min-width:0; min-height:0; }
+  .editor { flex:1; position:relative; }
+  .side { width:330px; flex:none; }
+
+  .bar { display:flex; align-items:center; gap:8px; height:36px; padding:0 10px; border-bottom:1px solid var(--border-muted); flex:none; }
+  .bar .title { font-weight:600; }
+  .sp { flex:1; }
+  .tab { padding:4px 10px; border-radius:6px; background:var(--accent-subtle); color:var(--fg); font-size:12px; }
+  .hint { color:var(--fg-faint); font-size:12px; }
+
+  /* ---- code ---- */
+  .code { flex:1; overflow:auto; font:12.5px/1.75 var(--mono); padding:10px 0; position:relative; }
+  .ln { display:flex; white-space:pre; }
+  .ln .no { width:44px; text-align:right; padding-right:14px; color:var(--fg-faint); flex:none; user-select:none; }
+  .ln.caret { background:rgba(56,139,253,.06); }
+  .ln.inserted { background:var(--success-subtle); animation:fade 2.2s ease-out forwards; }
+  @keyframes fade { to { background:transparent; } }
+  .kw { color:#ff7b72; } .ty { color:#ffa657; } .st { color:#a5d6ff; } .fn { color:#d2a8ff; } .cm { color:var(--fg-faint); } .cn { color:#79c0ff; }
+  .cursor { display:inline-block; width:2px; height:15px; background:var(--accent); vertical-align:-2px; animation:blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+
+  /* ---- the command popup ---- */
+  .cmd { position:absolute; left:58px; width:min(760px, calc(100% - 80px)); background:var(--overlay); border:1px solid var(--border); border-radius:10px;
+         box-shadow:0 12px 40px rgba(0,0,0,.55); display:none; flex-direction:column; z-index:5; }
+  .cmd.open { display:flex; }
+  .cmd-head { display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--border-muted); }
+  .cmd-head .ico { width:22px; height:22px; display:grid; place-items:center; border-radius:6px; background:var(--purple-subtle); color:var(--purple); font-weight:700; font-size:12px; }
+  .cmd-head input { flex:1; background:transparent; border:0; outline:none; font-size:14px; }
+  .mode { font-size:11px; padding:1px 8px; border-radius:99px; border:1px solid var(--border); color:var(--fg-muted); }
+  .mode.method { color:var(--purple); border-color:rgba(163,113,247,.45); }
+  .mode.multi { color:var(--cyan); border-color:rgba(57,197,207,.45); }
+
+  /* words read back */
+  .words { display:flex; flex-wrap:wrap; gap:5px; padding:8px 10px 2px; min-height:30px; }
+  .w { font-size:12px; padding:1px 7px; border-radius:5px; border:1px solid transparent; display:inline-flex; gap:5px; align-items:center; }
+  .w small { opacity:.7; font-size:10.5px; }
+  .w.verb { background:var(--accent-subtle); color:var(--info); }
+  .w.entity { background:var(--purple-subtle); color:var(--purple); }
+  .w.field { background:var(--cyan-subtle); color:var(--cyan); }
+  .w.value { background:var(--success-subtle); color:var(--success); }
+  .w.var { background:var(--success-subtle); color:var(--success); border-style:dashed; border-color:rgba(63,185,80,.5); }
+  .w.text { background:rgba(165,214,255,.10); color:#a5d6ff; }
+  .w.fixed { background:var(--warning-subtle); color:var(--warning); }
+  .w.filler { color:var(--fg-faint); }
+  .w.unknown { background:var(--danger-subtle); color:var(--danger); text-decoration:underline wavy; }
+  .w.sep { color:var(--fg-muted); border-color:var(--border); }
+
+  .body { padding:6px 10px 10px; display:flex; flex-direction:column; gap:8px; }
+  .understood { font-size:12.5px; color:var(--fg-muted); }
+  .understood b { color:var(--fg); font-weight:600; }
+
+  /* confidence */
+  .conf { display:flex; align-items:center; gap:10px; }
+  .meter { width:130px; height:6px; background:var(--border-muted); border-radius:99px; overflow:hidden; }
+  .meter i { display:block; height:100%; border-radius:99px; }
+  .pct { font:600 12px var(--mono); width:38px; }
+  .why-toggle { background:none; border:0; color:var(--fg-muted); cursor:pointer; font-size:12px; padding:0; }
+  .why-toggle:hover { color:var(--fg); }
+  .why { margin:0; padding:0 0 0 2px; list-style:none; display:none; font-size:12px; }
+  .why.open { display:block; }
+  .why li { display:flex; gap:8px; color:var(--fg-muted); }
+  .why li span:first-child { font:11.5px var(--mono); color:var(--warning); width:42px; text-align:right; flex:none; }
+
+  /* preview */
+  .preview { background:var(--canvas); border:1px solid var(--border-muted); border-radius:6px; padding:8px 10px; font:12.5px/1.6 var(--mono); white-space:pre; overflow-x:auto; }
+
+  /* states */
+  .card { border-radius:8px; padding:9px 11px; border:1px solid; display:flex; flex-direction:column; gap:7px; }
+  .card.ask { border-color:rgba(56,139,253,.45); background:rgba(56,139,253,.07); }
+  .card.silent { border-color:var(--border); background:var(--elev); }
+  .card.danger { border-color:rgba(248,81,73,.5); background:var(--danger-subtle); }
+  .card.inject { border-color:rgba(210,153,34,.45); background:var(--warning-subtle); }
+  .card .q { font-weight:600; }
+  .opts { display:flex; flex-direction:column; gap:3px; }
+  .opt { text-align:left; display:flex; gap:10px; align-items:center; padding:5px 8px; border-radius:6px; border:1px solid transparent; background:transparent; cursor:pointer; }
+  .opt:hover { background:rgba(177,186,196,.08); }
+  .opt.sel { border-color:var(--accent); background:var(--accent-subtle); }
+  .opt .k { font:11px var(--mono); color:var(--fg-faint); width:14px; }
+  .opt code { font:12px var(--mono); color:var(--fg); }
+  .opt .d { color:var(--fg-muted); font-size:12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; }
+  .chip { font-size:12px; padding:2px 9px; border-radius:99px; border:1px solid var(--border); background:var(--elev); cursor:pointer; color:var(--fg); }
+  .chip:hover, .chip:focus-visible { border-color:var(--accent); outline:none; }
+  .remember { display:flex; gap:7px; align-items:center; color:var(--fg-muted); font-size:12px; cursor:pointer; }
+  .remember input { accent-color:var(--accent); }
+
+  .foot { display:flex; gap:14px; align-items:center; padding:7px 10px; border-top:1px solid var(--border-muted); color:var(--fg-faint); font-size:11.5px; }
+  .foot .act { margin-left:auto; display:flex; gap:6px; }
+  .btn { height:26px; padding:0 11px; border:1px solid var(--border); background:var(--elev); border-radius:6px; cursor:pointer; color:var(--fg-muted); display:inline-flex; gap:6px; align-items:center; }
+  .btn:hover { border-color:var(--fg-faint); color:var(--fg); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.primary:disabled { opacity:.4; cursor:default; }
+  .btn.danger { background:var(--danger); border-color:var(--danger); color:#fff; }
+
+  /* side: scenarios */
+  .scen { flex:1; overflow:auto; padding:8px; display:flex; flex-direction:column; gap:3px; }
+  .scen h4 { margin:10px 6px 4px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--fg-faint); font-weight:600; }
+  .scen button { text-align:left; border:1px solid transparent; background:transparent; border-radius:6px; padding:6px 8px; cursor:pointer; display:flex; flex-direction:column; gap:2px; }
+  .scen button:hover { background:rgba(177,186,196,.08); }
+  .scen button.on { border-color:var(--accent); background:var(--accent-subtle); }
+  .scen button span { font:12px var(--mono); color:var(--fg); }
+  .scen button em { font-style:normal; font-size:11.5px; color:var(--fg-muted); }
+  .legend { padding:8px 12px 12px; border-top:1px solid var(--border-muted); display:flex; flex-wrap:wrap; gap:5px; }
+
+  /* ---- version switch ---- */
+  .seg { display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; }
+  .seg button { border:0; background:transparent; padding:3px 10px; cursor:pointer; color:var(--fg-muted); font-size:12px; }
+  .seg button.on { background:var(--accent-subtle); color:var(--fg); }
+
+  /* ---- inline version: the command lives in the line ---- */
+  .ifield { display:inline-flex; align-items:center; gap:6px; background:#111c2d; border:1px solid rgba(56,139,253,.55); border-radius:5px; padding:0 5px 0 5px; height:22px; vertical-align:-5px; }
+  .ifield .ico { color:var(--purple); font-weight:700; font-size:11px; font-family:var(--mono); }
+  .ifield .wrap { position:relative; display:inline-block; }
+  .ifield .mirror { position:absolute; inset:0; white-space:pre; pointer-events:none; font:12.5px var(--mono); line-height:20px; overflow:hidden; }
+  .ifield input { font:12.5px var(--mono); line-height:20px; background:transparent; border:0; outline:none; color:transparent; caret-color:var(--fg); width:520px; padding:0; }
+  .ifield input::placeholder { color:var(--fg-faint); }
+  .ifield .st { font:600 10.5px var(--mono); padding:0 7px; border-radius:99px; height:16px; line-height:16px; color:var(--fg-faint); background:var(--border-muted); min-width:26px; text-align:center; }
+  .ifield .st.ok { color:var(--success); background:var(--success-subtle); }
+  .ifield .st.mid { color:var(--warning); background:var(--warning-subtle); }
+  .ifield .st.low { color:var(--danger); background:var(--danger-subtle); }
+  .ifield .st.ask { color:var(--info); background:var(--accent-subtle); }
+  .ifield .st.off { color:var(--danger); background:transparent; }
+  .mirror .verb { color:var(--info); } .mirror .entity { color:var(--purple); } .mirror .field { color:var(--cyan); } .mirror .neg { color:#ff7b72; font-weight:600; }
+  .mirror .value, .mirror .var { color:var(--success); } .mirror .text { color:#a5d6ff; } .mirror .filler, .mirror .sep { color:var(--fg-muted); }
+  .mirror .fixed { color:var(--warning); text-decoration:underline dotted; } .mirror .unknown { color:var(--danger); text-decoration:underline wavy; }
+  .w.neg { background:rgba(255,123,114,.12); color:#ff7b72; }
+  .marker { color:var(--fg-faint); font-size:11.5px; font-family:var(--mono); border:1px dashed var(--border); border-radius:5px; padding:0 6px; }
+
+  /* the ghost: the real colours, faded; a bar on its lines says it is not written yet */
+  .ln.ghostln { background:rgba(163,113,247,.05); box-shadow:inset 2px 0 rgba(163,113,247,.55); }
+  .ln.ghostln.danger { background:rgba(248,81,73,.06); box-shadow:inset 2px 0 rgba(248,81,73,.75); }
+  .ghost { font-style:italic; opacity:.5; transition:opacity .12s; }
+  .ghost.stale { opacity:.22; }
+  .code.gray .ghost { color:#7d8590; opacity:1; }
+  .code.gray .ghost span { color:inherit; }
+  .code.gray .ghost.stale { opacity:.45; }
+  .code.gray .ghost.danger { color:rgba(248,81,73,.8); }
+
+  .badge-c { display:inline-flex; gap:6px; align-items:center; margin-left:12px; font:600 11px var(--mono); padding:0 8px; border-radius:99px; cursor:pointer; vertical-align:1px; border:1px solid; height:18px; font-style:normal; }
+  .badge-c.ok { color:var(--success); border-color:rgba(63,185,80,.45); background:var(--success-subtle); }
+  .badge-c.mid { color:var(--warning); border-color:rgba(210,153,34,.45); background:var(--warning-subtle); }
+  .badge-c.low { color:var(--danger); border-color:rgba(248,81,73,.5); background:var(--danger-subtle); }
+  .badge-c .k { font-weight:400; color:var(--fg-muted); }
+  .badge-c.shake { animation:shake .22s; }
+  @keyframes shake { 25% { transform:translateX(-4px); } 75% { transform:translateX(4px); } }
+  .tip { position:absolute; z-index:6; background:var(--overlay); border:1px solid var(--border); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.55);
+         padding:9px 11px; display:flex; flex-direction:column; gap:7px; max-width:640px; font:12.5px/1.45 -apple-system,"Segoe UI",system-ui,sans-serif; white-space:normal; }
+  .tip.ask { border-color:rgba(56,139,253,.55); }
+  .tip.danger { border-color:rgba(248,81,73,.55); }
+  .tip .q { font-weight:600; }
+  .tip .keys { color:var(--fg-faint); font-size:11.5px; display:flex; gap:12px; flex-wrap:wrap; }
+  .tip .why { display:block; }
+  /* several questions at once: one block each, the active one outlined */
+  .qblock { display:flex; flex-direction:column; gap:5px; padding:6px 8px; border-radius:6px; border:1px solid transparent; }
+  .qblock.on { border-color:rgba(56,139,253,.45); background:rgba(56,139,253,.06); }
+  .qblock .n { color:var(--fg-faint); font-weight:400; margin-right:6px; font-family:var(--mono); font-size:11px; }
+</style>
+</head>
+<body>
+
+<div class="demo">
+  <b>Mock</b> — comando breve che scrive codice, deterministico (dizionario, dichiarazioni, variabili in scope). <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>
+  nell'editor, oppure un esempio a destra. <b>In linea</b>: mentre scrivi il ghost compare sotto il campo (dopo 200 ms di pausa); <kbd>Tab</kbd> lo accetta,
+  <kbd>↵</kbd> apre domande e motivi, <kbd>Esc</kbd> torna al comando. Oltre agli esempi capisce frasi sue su <code>MessageFilter</code> (stato, tipo, priorità, mittente, «non»).
+  <b>Riquadro</b>: la prima versione, per confronto.
+</div>
+
+<div class="app">
+  <section class="panel editor" id="editor">
+    <div class="bar">
+      <span class="tab">InboxScreen.java</span>
+      <span class="sp"></span>
+      <span class="seg" id="gseg" role="group" aria-label="Ghost"><button data-g="color" class="on">Ghost a colori</button><button data-g="gray">grigio</button></span>
+      <span class="seg" id="vseg" role="group" aria-label="Versione"><button data-v="inline" class="on">In linea</button><button data-v="box">Riquadro</button></span>
+      <span class="hint"><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> comando</span>
+    </div>
+    <div class="code" id="code"></div>
+
+    <div class="cmd" id="cmd" role="dialog" aria-label="Comando" tabindex="-1">
+      <div class="cmd-head">
+        <span class="ico">›_</span>
+        <input id="prompt" placeholder="es. lista messaggi bozza a11 · metodo che conta i messaggi per stato" autocomplete="off" spellcheck="false" aria-label="Comando">
+        <span class="mode" id="mode">espressione</span>
+      </div>
+      <div class="words" id="words" aria-live="polite"></div>
+      <div class="body" id="body"></div>
+      <div class="foot">
+        <span><kbd>↵</kbd> inserisci</span>
+        <span><kbd>↑</kbd><kbd>↓</kbd> / <kbd>1</kbd>–<kbd>3</kbd> scegli</span>
+        <span><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>… <span id="whyhint">perché</span></span>
+        <span><kbd>Esc</kbd> chiudi</span>
+        <span class="act"><button class="btn" id="cancel">Annulla</button><button class="btn primary" id="accept">Inserisci</button></span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel side">
+    <div class="bar"><span class="title">Esempi</span><span class="sp"></span><span class="hint">click per provarlo</span></div>
+    <div class="scen" id="scen"></div>
+    <div class="legend">
+      <span class="w verb">verbo</span><span class="w entity">service</span><span class="w field">campo</span><span class="w value">valore</span>
+      <span class="w var">variabile</span><span class="w neg">negazione</span><span class="w text">testo</span><span class="w fixed">corretta</span><span class="w unknown">sconosciuta</span>
+    </div>
+  </aside>
+</div>
+
+<script>
+/* The method being written: its variables are what a field without a value can take. */
+const SOURCE = [
+  [['kw','package'],' demo;'],'',
+  [['kw','import'],' java.util.List;'],'',
+  [['kw','public class '],['ty','InboxScreen'],' {'],
+  [['kw','    private final '],['ty','MessageService'],' messageService;'],
+  [['kw','    private final '],['ty','MessageMapper'],' messageMapper;'],
+  '',
+  [['kw','    void '],['fn','show'],'(',['ty','List'],'<',['ty','Message'],'> messages, ',['ty','MessageStatus'],' a, ',['ty','MessageStatus'],' b, ',['ty','Priority'],' min, ',['ty','Priority'],' max) {'],
+  ['cm','        // …'],
+  'CARET',
+  '    }',
+  '}',
+];
+
+/* The examples. Those marked `read` are answered by `readCommand` below (the engine of bench m15_sandbox, cut down to this
+   file's filter), like anything typed by hand; the others carry the outcome the bench gave. A question's options carry the
+   fragment that fills `{n}` in `code`. */
+const S = {
+  base: { group:'Espressioni', prompt:'lista messaggi bozza a11', note:'valori senza nominare i campi',
+    words:[['lista','verb'],['messaggi','entity','MessageService'],['bozza','value','status = DRAFT'],['a11','value','kind = A11']],
+    understood:'<b>lista</b> di <b>Message</b> da <b>messageService</b> con <b>status = DRAFT</b>, <b>kind = A11</b>',
+    code:'messageService.list(MessageFilter.builder().status(MessageStatus.DRAFT).kind(MessageKind.A11).build())',
+    why:[['−10%','MessageService scelto perché è già un campo qui (c’è anche MessageArchiveService)'],['−5%','«bozza» messo in status per il suo tipo'],['−5%','«a11» messo in kind per il suo tipo']] },
+  typo: { group:'Espressioni', prompt:'lsita mesaggi bozza', note:'refusi corretti, confidenza più bassa', read:true },
+  vars: { group:'Domande', prompt:'lista messaggi dello stato', note:'campo senza valore, due variabili del tipo', read:true },
+  amb: { group:'Domande', prompt:'elimina messaggi archiviati', note:'un valore di due enum', read:true },
+  two: { group:'Domande', prompt:'lista messaggi archiviati per priorità', note:'due domande insieme', read:true },
+  neg: { group:'Negazione', prompt:'lista messaggi non in bozza', note:'il filtro sa escludere: statusNot', read:true },
+  but: { group:'Negazione', prompt:'lista messaggi a11 tranne le bozze', note:'«tranne», con un altro valore', read:true },
+  negno: { group:'Negazione', prompt:'lista messaggi non priorità alta', note:'il filtro non sa escluderla: tace', read:true },
+  unk: { group:'Quando tace', prompt:'lista messaggi priorità urgentissima', note:'valore sconosciuto: i valori ammessi', read:true },
+  code: { group:'Quando tace', prompt:'lista messaggi a12', note:'i codici non si correggono mai, si suggeriscono', read:true },
+  multi: { group:'Più istruzioni e metodi', prompt:'lista messaggi bozza e mappali in dto', note:'due istruzioni, il risultato passa alla seconda', mode:'multi',
+    words:[['lista','verb'],['messaggi','entity','MessageService'],['bozza','value','status = DRAFT'],['e','sep','—'],['mappali','verb','mappa + li'],['in','filler'],['dto','entity','MessageMapper::toDto']],
+    understood:'<b>1.</b> lista di Message con status = DRAFT → <b>draftMessages</b> · <b>2.</b> mappa <b>draftMessages</b> in <b>MessageDto</b>',
+    code:'List<Message> draftMessages = messageService.list(MessageFilter.builder().status(MessageStatus.DRAFT).build());\nList<MessageDto> messageDtos = draftMessages.stream().map(messageMapper::toDto).toList();',
+    why:[['−10%','MessageService scelto perché è già un campo qui'],['−5%','«bozza» messo in status per il suo tipo'],['−10%','la lista mappata è «draftMessages»']] },
+  method: { group:'Più istruzioni e metodi', prompt:'metodo che conta i messaggi per stato', note:'campo senza valore → parametro', mode:'method',
+    words:[['metodo','sep','metodo'],['che','filler'],['conta','verb'],['i','filler'],['messaggi','entity','MessageService'],['per','filler'],['stato','field','→ parametro']],
+    understood:'nuovo metodo <b>countMessagesByStatus(MessageStatus status)</b> che restituisce il conteggio',
+    code:'public long countMessagesByStatus(MessageStatus status) {\n    return messageService.count(MessageFilter.builder().status(status).build());\n}', why:[] },
+  method2: { group:'Più istruzioni e metodi', prompt:'metodo che restituisce i messaggi in bozza come dto', note:'metodo di due istruzioni', mode:'method',
+    words:[['metodo','sep','metodo'],['che','filler'],['restituisce','verb'],['i','filler'],['messaggi','entity','MessageService'],['in','filler'],['bozza','value','status = DRAFT'],['come','sep','→ mappa'],['dto','entity','MessageMapper::toDto']],
+    understood:'nuovo metodo <b>findDraftMessagesAsDto()</b>: lista in bozza, poi mappata in MessageDto',
+    code:'public List<MessageDto> findDraftMessagesAsDto() {\n    List<Message> draftMessages = messageService.list(MessageFilter.builder().status(MessageStatus.DRAFT).build());\n    return draftMessages.stream().map(messageMapper::toDto).toList();\n}',
+    why:[['−10%','MessageService scelto perché è già un campo qui'],['−5%','«bozza» messo in status per il suo tipo'],['−10%','la lista mappata è «draftMessages»']] },
+  danger: { group:'Avvisi', prompt:'metodo che elimina tutti i messaggi', note:'eliminazione senza filtro: conferma esplicita', mode:'method',
+    words:[['metodo','sep','metodo'],['che','filler'],['elimina','verb'],['tutti','filler'],['i','filler'],['messaggi','entity','MessageService']],
+    understood:'nuovo metodo <b>deleteMessages()</b> — <b>senza nessun filtro</b>',
+    code:'public void deleteMessages() {\n    messageService.deleteAll(MessageFilter.builder().build());\n}',
+    why:[['−50%','elimina TUTTO: nessun valore restringe il filtro']], danger:true },
+  inject: { group:'Avvisi', prompt:'metodo che restituisce i clienti attivi', note:'service non presente: va iniettato', mode:'method',
+    words:[['metodo','sep','metodo'],['che','filler'],['restituisce','verb'],['i','filler'],['clienti','entity','CustomerService'],['attivi','value','active = true']],
+    understood:'nuovo metodo <b>findActiveCustomers()</b> su <b>customerService</b>',
+    code:'public List<Customer> findActiveCustomers() {\n    return customerService.find(CustomerQuery.builder().active(true).build());\n}',
+    why:[['−15%','CustomerService non è un campo qui: va iniettato'],['−5%','«attivi» letto come active = true']],
+    inject:'private final CustomerService customerService;' },
+  flc: { group:'Ghost text normale', prompt:'List<Message> drafts = messageService.', note:'completamento di riga: lo stesso stile',
+    flc:{ typed:'List<Message> drafts = messageService.', ghost:'list(MessageFilter.builder().status(MessageStatus.DRAFT).build());' } },
+  flc2: { group:'Ghost text normale', prompt:'if (messages.isEmpty()) {', note:'più righe',
+    flc:{ typed:'if (messages.isEmpty()) {', ghost:'\n            return;\n        }' } },
+};
+
+/* ---- the reader: the engine, cut down to MessageFilter ---- */
+const VERB = { lista:'list', elenca:'list', cerca:'list', trova:'list', conta:'count', elimina:'deleteAll', cancella:'deleteAll' };
+const VERB_SAID = { list:'lista', count:'conta', deleteAll:'elimina' };
+const ENTITY = ['messaggi', 'messaggio'];
+const FILLER = ['il','lo','la','i','gli','le','di','del','della','dei','delle','dello','in','con','per','a','da','un','una','tutti','tutte','che'];
+const NEG = ['non', 'tranne'];
+const FIELD = { stato:'status', tipo:'kind', priorità:'priority', priorita:'priority', visibilità:'visibility', mittente:'sender' };
+const TYPE = { status:'MessageStatus', kind:'MessageKind', visibility:'Visibility', priority:'Priority', sender:'String' };
+/* MessageFilter's fields in order (Lombok @Builder): statusNot is the one setter that excludes. */
+const ORDER = ['status', 'kind', 'visibility', 'priority', 'sender', 'statusNot'];
+const EXCLUDES = { status:'statusNot' };
+const ENUM = { MessageStatus:['DRAFT','SENT','ARCHIVED','FAILED'], MessageKind:['A11','B20'], Visibility:['PUBLIC','PRIVATE','ARCHIVED'], Priority:['HIGH','NORMAL','LOW'] };
+const VALUE = { bozza:'DRAFT', bozze:'DRAFT', inviati:'SENT', inviato:'SENT', archiviati:'ARCHIVED', falliti:'FAILED', a11:'A11', b20:'B20', pubblici:'PUBLIC', privati:'PRIVATE', alta:'HIGH', normale:'NORMAL', bassa:'LOW' };
+const SAY = { DRAFT:'bozza', SENT:'inviati', ARCHIVED:'archiviati', FAILED:'falliti', A11:'a11', B20:'b20', PUBLIC:'pubblici', PRIVATE:'privati', HIGH:'alta', NORMAL:'normale', LOW:'bassa' };
+/* The method's parameters, by type: a field named without a value takes one of them. */
+const VARS = { MessageStatus:['a', 'b'], Priority:['min', 'max'] };
+const KNOWN = [...Object.keys(VERB), ...ENTITY, ...FILLER, ...NEG, ...Object.keys(FIELD), ...Object.keys(VALUE), 'metodo', 'mappali', 'poi', 'e', 'dto', 'come'];
+
+function norm(text) { return text.trim().toLowerCase().replace(/\s+/g, ' '); }
+function distance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+/* A word one letter away from exactly one known word; codes (with digits) are never corrected. */
+function fuzzy(w) {
+  if (/\d/.test(w) || w.length < 4) return null;
+  const near = KNOWN.filter(k => k.length >= 4 && distance(w, k) === 1);
+  return near.length === 1 ? near[0] : null;
+}
+const fieldsOf = (k) => Object.keys(TYPE).filter(f => (ENUM[TYPE[f]] || []).includes(k));
+
+function readCommand(text) {
+  const prompt = norm(text);
+  const toks = prompt.split(' ').filter(Boolean);
+  if (!toks.length) return null;
+  const words = [], why = [], asks = [], told = [], set = {};
+  const silent = (reason, hint = '', chips = [], replace = '', into = '{chip}') => ({ prompt, words, silent: { why: reason, hint, chips, replace, into } });
+  if (['metodo', 'mappali', 'poi'].some(w => toks.includes(w))) return silent('Metodi e più istruzioni, in questo mock, solo dagli esempi a destra.');
+  let verb = null, entity = false, negAt = -1, negDone = false, field = null, fieldAt = -1, fieldWord = '';
+  // a field named and given no value: in a method body, the variable of its type (two of them: a question)
+  const resolveField = () => {
+    if (!field) return null;
+    const ty = TYPE[field], vars = VARS[ty] || [];
+    if (negAt >= 0 && negAt < fieldAt && !negDone) return silent(`«${field}» è negato, ma non c’è un valore da escludere.`);
+    if (ty === 'String') return silent(`«${field}» senza testo.`);
+    if (!vars.length) return silent(`«${field}» non ha un valore, e nel metodo non c’è nessun ${ty}.`, `${ty} accetta:`, ENUM[ty].map(k => SAY[k]), fieldWord, `${fieldWord} {chip}`);
+    if (vars.length === 1) { set[field] = `${field}(${vars[0]})`; told.push(`<b>${field}</b> = ${vars[0]}`); why.push(['−10%', `${field} preso dalla variabile «${vars[0]}»`]); }
+    else {
+      asks.push({ q: `«${field}»: quale ${ty}?`, opts: vars.map(v => [v, 'variabile del metodo', v]), remember: `Ricorda: in questo metodo «${fieldWord}» è «${vars[0]}»` });
+      set[field] = `${field}({${asks.length - 1}})`; told.push(`<b>${field}</b> = ?`);
+      why.push(['−10%', `${field} presa dalla variabile scelta`]);
+    }
+    field = null;
+    return null;
+  };
+  for (let i = 0; i < toks.length; i++) {
+    let t = toks[i];
+    let fixed = false;
+    if (!KNOWN.includes(t)) {
+      const fz = fuzzy(t);
+      if (fz) { words.push([toks[i], 'fixed', '→ ' + fz]); why.push(['−20%', `«${toks[i]}» letto come «${fz}» (una lettera)`]); t = fz; fixed = true; }
+      else if (field === 'sender') {
+        let j = i;
+        while (j < toks.length && !KNOWN.includes(toks[j])) j++;
+        const txt = toks.slice(i, j).join(' ');
+        toks.slice(i, j).forEach(x => words.push([x, 'text']));
+        if (negAt >= 0 && !negDone) return silent('Escludere un testo non è supportato.');
+        set.sender = `sender("${txt}")`; told.push(`<b>sender</b> = "${esc(txt)}"`); why.push(['−10%', `«${txt}» preso come testo per sender`]);
+        field = null; i = j - 1;
+        continue;
+      } else {
+        words.push([toks[i], 'unknown']);
+        if (/\d/.test(t)) {
+          const near = Object.values(ENUM).flat().map(k => SAY[k]).filter(k => /\d/.test(k) && distance(t, k) === 1);
+          return silent(`«${t}» non è un valore conosciuto. I codici non vengono corretti: potrebbe essere un codice nuovo.`, near.length ? 'Intendevi?' : '', near, t);
+        }
+        const ty = field && TYPE[field];
+        return ty && ENUM[ty]
+          ? silent(`«${t}» non è un valore di ${field}.`, `${ty} accetta:`, ENUM[ty].map(k => SAY[k]), t)
+          : silent(`Non capito: «${t}».`);
+      }
+    }
+    const tag = (role, note) => { if (!fixed) words.push([toks[i], role, note]); };
+    if (VERB[t]) { verb = VERB[t]; tag('verb'); continue; }
+    if (ENTITY.includes(t)) { entity = true; tag('entity', 'MessageService'); continue; }
+    if (NEG.includes(t)) { negAt = i; negDone = false; tag('neg', 'esclude'); continue; }
+    if (FIELD[t]) {
+      const r = resolveField(); if (r) return r;
+      field = FIELD[t]; fieldAt = i; fieldWord = toks[i]; tag('field', field);
+      continue;
+    }
+    if (VALUE[t]) {
+      const k = VALUE[t];
+      let fs = fieldsOf(k);
+      const named = !!field;
+      if (field) {
+        if (!fs.includes(field)) return silent(`«${toks[i]}» non è un valore di ${field}.`, `${TYPE[field]} accetta:`, (ENUM[TYPE[field]] || []).map(x => SAY[x]), toks[i]);
+        fs = [field];
+      }
+      field = null;
+      if (negAt >= 0 && !negDone) {
+        // «non X»: the setter that excludes; none, and the filter cannot say it — the user names what they want
+        negDone = true;
+        const f = fs[0];
+        if (!EXCLUDES[f]) {
+          const others = ENUM[TYPE[f]].filter(x => x !== k).map(x => SAY[x]);
+          const between = fieldAt > negAt && fieldAt < i;
+          tag('value', `${f} ≠ ${k}`);
+          return silent(`MessageFilter non sa escludere un valore di ${f}: non ha un setter che escluda (${f}Not) né uno che accetti più valori (${f}In).`,
+            'Nomina quelli che vuoi:', others, toks.slice(negAt, i + 1).join(' '), (between ? `${fieldWord} ` : '') + '{chip}');
+        }
+        set[EXCLUDES[f]] = `${EXCLUDES[f]}(${TYPE[f]}.${k})`; told.push(`<b>${f} ≠ ${k}</b>`);
+        tag('value', `${f} ≠ ${k}`);
+        why.push(['−5%', `«${toks[i]}» escluso da ${f} con ${EXCLUDES[f]}`]);
+        continue;
+      }
+      if (fs.length > 1) {
+        asks.push({ q: `«${toks[i]}» vale per due campi del filtro`, opts: fs.map(f => [`${f} = ${k}`, TYPE[f], `${f}(${TYPE[f]}.${k})`]), remember: `Ricorda: in questo progetto «${toks[i]}» è ${fs[0]}` });
+        set[fs[0]] = `{${asks.length - 1}}`; told.push(`<b>${toks[i]}</b> = ?`);
+        why.push(['−10%', 'scelta tua fra due campi']);
+        tag('value', '?');
+        continue;
+      }
+      const f = fs[0];
+      if (set[f]) return silent(`Due valori per ${f}: uno per campo.`);
+      set[f] = `${f}(${TYPE[f]}.${k})`; told.push(`<b>${f} = ${k}</b>`);
+      tag('value', `${f} = ${k}`);
+      if (!named) why.push(['−5%', `«${toks[i]}» messo in ${f} per il suo tipo`]);
+      continue;
+    }
+    tag('filler');
+  }
+  const r = resolveField(); if (r) return r;
+  if (negAt >= 0 && !negDone) return silent(`«${toks[negAt]}» non esclude niente: manca il valore dopo.`);
+  if (!entity) return silent('Di cosa? Nessun service nominato («messaggi»).');
+  if (!verb) { verb = 'list'; why.push(['−15%', 'nessun verbo: cerco']); }
+  why.unshift(['−10%', 'MessageService scelto perché è già un campo qui']);
+  const danger = verb === 'deleteAll' && !Object.keys(set).length;
+  if (danger) why.push(['−50%', 'elimina TUTTO: nessun valore restringe il filtro']);
+  const chain = ORDER.filter(f => set[f]).map(f => '.' + set[f]).join('');
+  return { prompt, words, why, danger, asks: asks.length ? asks : null,
+    code: `messageService.${verb}(MessageFilter.builder()${chain}.build())`,
+    understood: `<b>${VERB_SAID[verb]}</b> di <b>Message</b> da <b>messageService</b>${told.length ? ' con ' + told.join(', ') : ''}` };
+}
+
+/* An example answers as the bench did; anything else is read. */
+function outcomeFor(text) {
+  const t = norm(text);
+  const key = Object.keys(S).find(k => norm(S[k].prompt) === t && !S[k].flc);
+  if (key && !S[key].read) return { key, ...S[key] };
+  const o = readCommand(text);
+  return o && key ? { key, ...o, mode: S[key].mode } : o;
+}
+/* The code with each question's chosen option in its place. */
+function fill(o, choices) {
+  return o.asks ? o.code.replace(/\{(\d)\}/g, (_, n) => o.asks[n].opts[choices[n] || 0][2]) : o.code;
+}
+
+const $ = (id) => document.getElementById(id);
+let current = null, choices = [], qActive = 0, injectToo = true;
+
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function highlight(code) {
+  return esc(code)
+    .replace(/"[^"]*"/g, '<span class="st">$&</span>')
+    .replace(/\b(public|private|final|return|void|long|new|if)\b/g,'<span class="kw">$1</span>')
+    .replace(/\b(List|Message|MessageDto|MessageFilter|MessageStatus|MessageKind|Visibility|Priority|Customer|CustomerQuery|CustomerService)\b/g,'<span class="ty">$1</span>')
+    .replace(/\.(list|count|deleteAll|find|builder|status|statusNot|kind|visibility|priority|sender|active|build|stream|map|toList|isEmpty)\(/g,'.<span class="fn">$1</span>(')
+    .replace(/\b([A-Z][A-Z0-9_]{1,})\b/g,'<span class="cn">$1</span>');
+}
+
+/* ---- the editor ---- */
+let lines = [];
+function renderSource() {
+  lines = SOURCE.map(l => l);
+  drawCode();
+}
+function drawCode(insertedFrom = -1, insertedCount = 0) {
+  const code = $('code');
+  code.innerHTML = '';
+  lines.forEach((l, i) => {
+    const row = document.createElement('div');
+    row.className = 'ln' + (l === 'CARET' ? ' caret' : '') + (i >= insertedFrom && i < insertedFrom + insertedCount ? ' inserted' : '');
+    const no = document.createElement('span'); no.className = 'no'; no.textContent = i + 1; row.appendChild(no);
+    const txt = document.createElement('span');
+    if (l === 'CARET') { txt.innerHTML = '        <span class="cursor"></span>'; row.id = 'caretline'; }
+    else if (l && l.html !== undefined) txt.innerHTML = l.html;
+    else if (typeof l === 'string') txt.innerHTML = esc(l);
+    else if (Array.isArray(l) && typeof l[0] === 'string' && l.length === 2 && ['kw','ty','fn','cm','st'].includes(l[0])) txt.innerHTML = `<span class="${l[0]}">${esc(l[1])}</span>`;
+    else txt.innerHTML = l.map(p => typeof p === 'string' ? esc(p) : `<span class="${p[0]}">${esc(p[1])}</span>`).join('');
+    row.appendChild(txt);
+    code.appendChild(row);
+  });
+}
+
+/* ---- the popup (first version, for comparison) ---- */
+function open(key) {
+  const cmd = $('cmd');
+  cmd.classList.add('open');
+  const caret = $('caretline');
+  cmd.style.top = (caret ? caret.offsetTop + 74 : 120) + 'px';
+  if (key) { $('prompt').value = S[key].prompt; }
+  evaluate();
+  $('prompt').focus();
+}
+function close() { $('cmd').classList.remove('open'); markScenario(null); }
+
+function wordChips(words) {
+  return words.map(([w, role, note]) => `<span class="w ${role}" title="${note ? esc(note) : ''}">${esc(w)}${note && role !== 'filler' ? ` <small>${esc(note)}</small>` : ''}</span>`).join('');
+}
+function evaluate() {
+  const text = $('prompt').value;
+  current = outcomeFor(text);
+  choices = current && current.asks ? current.asks.map(() => 0) : []; qActive = 0;
+  markScenario(current && current.key);
+  $('words').innerHTML = current ? wordChips(current.words) : '';
+  const mode = (current && current.mode) || 'expr';
+  const m = $('mode');
+  m.className = 'mode' + (mode === 'method' ? ' method' : mode === 'multi' ? ' multi' : '');
+  m.textContent = mode === 'method' ? 'metodo' : mode === 'multi' ? 'più istruzioni' : 'espressione';
+  draw();
+}
+
+function confidence(why) { return Math.round(why.reduce((p, [d]) => p * (1 + parseInt(d.replace('−', '-'), 10) / 100), 1) * 100); }
+function level(pct) { return pct >= 80 ? 'ok' : pct >= 60 ? 'mid' : 'low'; }
+function meter(pct) {
+  const color = pct >= 80 ? 'var(--success)' : pct >= 60 ? 'var(--warning)' : 'var(--danger)';
+  return `<div class="conf"><div class="meter"><i style="width:${pct}%;background:${color}"></i></div><span class="pct" style="color:${color}">${pct}%</span>
+    <button class="why-toggle" id="whybtn" aria-expanded="false">perché ▾</button></div>`;
+}
+function whyList(why) {
+  if (!why.length) return '<ul class="why" id="why"><li><span>100%</span><span>nessuna incertezza: ogni parola ha un solo significato qui</span></li></ul>';
+  return `<ul class="why" id="why">${why.map(([d, t]) => `<li><span>${d}</span><span>${esc(t)}</span></li>`).join('')}</ul>`;
+}
+/* The questions, one block each; the active one is the one the arrows move. */
+function questionsHtml(asks, picks, active) {
+  return asks.map((a, qi) => `<div class="qblock${asks.length > 1 && qi === active ? ' on' : ''}" data-q="${qi}">
+      <div class="q">${asks.length > 1 ? `<span class="n">${qi + 1}/${asks.length}</span>` : ''}${esc(a.q)}</div>
+      <div class="opts" role="listbox" aria-label="${esc(a.q)}">${a.opts.map(([label, d], i) =>
+        `<button class="opt${i === picks[qi] ? ' sel' : ''}" role="option" aria-selected="${i === picks[qi]}" data-q="${qi}" data-i="${i}"><span class="k">${i + 1}</span><code>${esc(label)}</code><span class="d">${esc(d)}</span></button>`).join('')}</div>
+      <label class="remember"><input type="checkbox"> ${esc(a.remember)}</label></div>`).join('');
+}
+
+function draw() {
+  const body = $('body'), accept = $('accept');
+  accept.className = 'btn primary'; accept.textContent = 'Inserisci'; accept.disabled = false;
+  const c = current;
+  if (!c) {
+    body.innerHTML = `<div class="understood">Scrivi cosa vuoi: un'espressione («lista messaggi bozza»), più istruzioni («… e mappali in dto»), un metodo («metodo che …»).</div>`;
+    accept.disabled = true;
+    return;
+  }
+  if (c.silent) {
+    body.innerHTML = `<div class="card silent">${silentHtml(c)}</div>`;
+    accept.disabled = true;
+    wireChips(body, c, (prompt) => { $('prompt').value = prompt; evaluate(); });
+    return;
+  }
+  const pct = confidence(c.why);
+  body.innerHTML = `${c.asks ? `<div class="card ask">${questionsHtml(c.asks, choices, qActive)}</div>` : `<div class="understood">Ho capito: ${c.understood}</div>`}
+    ${meter(pct)}${whyList(c.why)}
+    ${c.danger ? `<div class="card danger"><div class="q">Elimina tutti i messaggi, senza nessun filtro.</div><div>Per inserirlo premi <kbd>Ctrl</kbd>+<kbd>↵</kbd>, oppure aggiungi un valore al comando (es. «… falliti»).</div></div>` : ''}
+    ${c.inject ? `<label class="card inject remember"><span><input type="checkbox" id="injbox" ${injectToo ? 'checked' : ''}> Aggiungi anche il campo <code>${esc(c.inject)}</code> alla classe</span></label>` : ''}
+    <div class="preview">${highlight(fill(c, choices))}</div>`;
+  if (c.danger) { accept.className = 'btn danger'; accept.textContent = 'Inserisci (Ctrl+↵)'; }
+  body.querySelectorAll('.opt').forEach(o => o.onclick = () => { qActive = +o.dataset.q; choices[qActive] = +o.dataset.i; draw(); });
+  const inj = $('injbox'); if (inj) inj.onchange = () => injectToo = inj.checked;
+  wireWhy();
+}
+function silentHtml(c) {
+  return `<div class="q">Non scrivo niente.</div><div>${esc(c.silent.why)}</div>${c.silent.chips.length ? `<div class="chips"><span class="hint">${esc(c.silent.hint)}</span>${c.silent.chips.map(x => `<button class="chip" data-chip="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}`;
+}
+/* A hint chip rewrites the command: the words that stopped it become the value picked. */
+function wireChips(root, c, then) {
+  root.querySelectorAll('.chip').forEach(ch => ch.onclick = () => then(c.prompt.replace(c.silent.replace, c.silent.into.replace('{chip}', ch.dataset.chip))));
+}
+function wireWhy() {
+  const b = $('whybtn'), l = $('why');
+  if (b) b.onclick = () => { l.classList.toggle('open'); b.setAttribute('aria-expanded', l.classList.contains('open')); b.textContent = l.classList.contains('open') ? 'perché ▴' : 'perché ▾'; };
+}
+
+/* ---- insert ---- */
+function accept(force) {
+  if (!current || current.silent) return;
+  if (current.danger && !force) { $('accept').animate([{ transform:'translateX(0)' },{ transform:'translateX(-4px)' },{ transform:'translateX(4px)' },{ transform:'translateX(0)' }], { duration:220 }); return; }
+  const code = fill(current, choices);
+  const at = lines.indexOf('CARET');
+  let block = code.split('\n');
+  if (current.mode !== 'method') {
+    block = block.map(l => '        ' + l + (l.trim().endsWith(';') ? '' : ';'));
+    lines.splice(at, 0, ...block.map(l => ({ html: highlight(l) })));
+    drawCode(at, block.length);
+  } else {
+    const end = lines.length - 1; // before the class's closing brace
+    const inserted = ['', ...block.map(l => '    ' + l)];
+    lines.splice(end, 0, ...inserted.map(l => ({ html: highlight(l) })));
+    let first = end;
+    if (current.inject && injectToo) {
+      lines.splice(5, 0, { html: highlight('    ' + current.inject) });
+      first = end + 1;
+    }
+    drawCode(first, inserted.length);
+  }
+  close();
+}
+
+/* ---- the inline version ---- */
+const DEBOUNCE = 200;
+let version = 'inline';
+/* phase: 'typing' (the field, the ghost below it as you type) · 'ghost' / 'ask' (after ↵: the ghost in the line) · 'silent' ·
+   'flc' (an ordinary line completion). `read` is the last reading of the command; `live` the last one that wrote code, kept —
+   faded — while a word is half typed, so the ghost does not blink out at every letter. */
+let inl = null;
+
+function markScenario(key) { document.querySelectorAll('.scen button').forEach(b => b.classList.toggle('on', b.dataset.key === key)); }
+function inlineOpen(key) {
+  close();
+  if (inl) clearTimeout(inl.timer);
+  const s = key ? S[key] : null;
+  inl = { phase: s && s.flc ? 'flc' : 'typing', flc: s && s.flc, text: s && !s.flc ? s.prompt : '', read: null, live: null, stale: false, pending: false,
+          choices: [], q: 0, whyOpen: false, timer: 0, field: null };
+  markScenario(key);
+  if (key && !s.flc) { liveRun(); finish(); } else renderInline();
+}
+function inlineClose() { if (inl) clearTimeout(inl.timer); inl = null; markScenario(null); drawCode(); }
+
+/* The engine, after the debounce. */
+function liveRun() {
+  clearTimeout(inl.timer);
+  inl.pending = false;
+  const o = outcomeFor(inl.text);
+  const midWord = inl.text && !/\s$/.test(inl.text);
+  const sameCommand = inl.live && o && !o.silent && inl.live.code === o.code;
+  inl.read = o;
+  if (o && !o.silent) {
+    if (!sameCommand) { inl.choices = o.asks ? o.asks.map(() => 0) : []; inl.q = 0; }
+    inl.live = o; inl.stale = false;
+  } else if (o && midWord && inl.live) {
+    inl.stale = true;
+  } else {
+    inl.live = null; inl.stale = false;
+  }
+  markScenario(o && o.key);
+  renderInline();
+}
+/* ↵: done writing — the question, the silence, or the ghost moved into the line. */
+function finish() {
+  const o = inl.read;
+  if (!o) return;
+  if (o.silent) { inl.phase = 'silent'; inl.live = null; inl.stale = false; }
+  else { inl.live = o; inl.stale = false; inl.phase = o.asks ? 'ask' : 'ghost'; }
+  renderInline();
+}
+
+function mirrorHtml(text, words) {
+  let n = 0;
+  return text.split(/(\s+)/).map(tok => {
+    if (!tok || /^\s+$/.test(tok)) return esc(tok || '');
+    const w = words && words[n++];
+    return w && w[0] === tok.toLowerCase() ? `<span class="${w[1]}">${esc(tok)}</span>` : esc(tok);
+  }).join('');
+}
+function badgeHtml(pct, extra) {
+  return `<span class="badge-c ${level(pct)}" id="badge" title="perché (Alt+Shift+W)">${pct}%${extra ? ` <span class="k">${esc(extra)}</span>` : ''} ▾</span>`;
+}
+/* What the field shows at its right end: thinking, sure-ish, a question, or nothing to write. */
+function stateOf() {
+  const o = inl.read, midWord = inl.text && !/\s$/.test(inl.text);
+  if (inl.pending) return ['', '…', 'sto leggendo'];
+  if (!o) return ['', '', ''];
+  if (o.silent) return midWord ? ['', '…', 'parola a metà'] : ['off', '⊘', 'non scrivo niente: ↵ per il motivo'];
+  if (o.asks) return ['ask', `? ${o.asks.length}`, o.asks.length > 1 ? `${o.asks.length} domande: ↵` : 'una domanda: ↵'];
+  const pct = confidence(o.why);
+  return [level(pct), pct + '%', 'Tab accetta'];
+}
+/* The field is built once per command and moved back into the line at every redraw: the caret stays where it was. */
+function fieldEl() {
+  if (inl.field) return inl.field;
+  const f = document.createElement('span');
+  f.className = 'ifield';
+  f.innerHTML = `<span class="ico">›_</span><span class="wrap"><span class="mirror"></span>
+    <input placeholder="lista messaggi bozza a11 · metodo che conta i messaggi per stato" autocomplete="off" spellcheck="false" aria-label="Comando"></span><span class="st"></span>`;
+  const input = f.querySelector('input');
+  input.value = inl.text;
+  input.addEventListener('input', () => {
+    inl.text = input.value;
+    if (inl.phase === 'silent') inl.phase = 'typing';
+    inl.pending = true;
+    if (inl.live) inl.stale = true;
+    clearTimeout(inl.timer);
+    inl.timer = setTimeout(liveRun, DEBOUNCE);
+    renderInline();
+  });
+  inl.field = f;
+  return f;
+}
+
+function renderInline() {
+  const input = inl && inl.field && inl.field.querySelector('input');
+  const sel = input && document.activeElement === input ? [input.selectionStart, input.selectionEnd] : null;
+  drawCode();
+  const code = $('code');
+  const caretRow = $('caretline');
+  if (!inl || !caretRow) return;
+  const text = caretRow.lastChild;
+  if (inl.phase === 'flc') {
+    // an ordinary completion: the rest of the line, and the lines after it, in the same faded colours
+    const [first, ...rest] = inl.flc.ghost.split('\n');
+    text.innerHTML = '        ' + highlight(inl.flc.typed) + '<span class="cursor"></span>' + (first ? `<span class="ghost">${highlight(first)}</span>` : '');
+    let after = caretRow;
+    rest.forEach(l => { const row = ghostRow(`<span class="ghost">${highlight(l)}</span>`); after.after(row); after = row; });
+    return;
+  }
+  const typing = inl.phase === 'typing' || inl.phase === 'silent';
+  const o = inl.live;
+  const method = o && o.mode === 'method';
+  if (typing) {
+    const f = fieldEl();
+    text.innerHTML = '        ';
+    text.appendChild(f);
+    f.querySelector('.mirror').innerHTML = mirrorHtml(inl.text, inl.read && inl.read.words);
+    const [cls, label, title] = stateOf();
+    const st = f.querySelector('.st');
+    st.className = 'st ' + cls; st.textContent = label; st.title = title; st.hidden = !label;
+    const inp = f.querySelector('input');
+    inp.focus();
+    const at = sel || [inp.value.length, inp.value.length];
+    inp.setSelectionRange(at[0], at[1]);
+  }
+  let anchor = caretRow;
+  if (o) {
+    const pct = confidence(o.why);
+    const extra = o.danger ? 'elimina TUTTO' : o.inject ? '+ campo' : '';
+    const body = fill(o, inl.choices).split('\n');
+    const cls = 'ghost' + (inl.stale ? ' stale' : '');
+    const g = (l) => `<span class="${cls}">${highlight(l)}</span>`;
+    if (!method) {
+      const stmts = body.map((l, i) => l + (i === body.length - 1 && !l.trim().endsWith(';') ? ';' : ''));
+      let after = caretRow;
+      if (typing) {
+        // while typing, the ghost is on the lines below the field
+        stmts.forEach((l, i) => { const row = ghostRow('        ' + g(l) + (i === 0 ? badgeHtml(pct, extra) : ''), o.danger); after.after(row); after = row; });
+      } else {
+        text.innerHTML = '        ' + g(stmts[0]) + badgeHtml(pct, extra);
+        caretRow.classList.add('ghostln'); if (o.danger) caretRow.classList.add('danger');
+        stmts.slice(1).forEach(l => { const row = ghostRow('        ' + g(l), o.danger); after.after(row); after = row; });
+      }
+      anchor = after;
+    } else {
+      // a method goes after the method being written: the command's line keeps a marker, the ghost is further down
+      if (!typing) text.innerHTML = `        <span class="marker">›_ ${esc(inl.text)} → nuovo metodo più sotto</span>`;
+      const closing = [...code.querySelectorAll('.ln')].pop();
+      const rows = ['', ...body.map(l => '    ' + l)].map((l, i) => ghostRow(l ? g(l) + (i === 1 ? badgeHtml(pct, extra) : '') : '', o.danger));
+      rows.forEach(r => closing.before(r));
+      if (o.inject) code.querySelectorAll('.ln')[5].before(ghostRow(`<span class="${cls}">${highlight('    ' + o.inject)}</span>`));
+      if (!typing) { anchor = rows[rows.length - 1]; anchor.scrollIntoView({ block: 'nearest' }); }
+    }
+    const badge = $('badge');
+    if (badge) badge.onclick = () => { inl.whyOpen = !inl.whyOpen; renderInline(); };
+  }
+  // the overlays: the questions, the silence, the reasons — never while typing, only after ↵ or a click on the badge
+  if (inl.phase === 'ask') {
+    const tip = tipBelow(anchor, 'ask', questionsHtml(o.asks, inl.choices, inl.q) +
+      `<div class="keys"><span><kbd>↑</kbd><kbd>↓</kbd> / <kbd>Alt</kbd>+<kbd>1</kbd>… scegli</span>${o.asks.length > 1 ? '<span><kbd>←</kbd><kbd>→</kbd> domanda</span>' : ''}<span><kbd>Tab</kbd> accetta</span><span><kbd>Esc</kbd> torna al comando</span></div>`);
+    tip.querySelectorAll('.opt').forEach(b => b.onclick = () => { inl.q = +b.dataset.q; inl.choices[inl.q] = +b.dataset.i; renderInline(); });
+  } else if (inl.phase === 'silent' && inl.read && inl.read.silent) {
+    const tip = tipBelow(caretRow, 'silent', silentHtml(inl.read) + `<div class="keys"><span>correggi e <kbd>↵</kbd></span><span><kbd>Esc</kbd> chiudi</span></div>`);
+    wireChips(tip, inl.read, (prompt) => { inl.text = prompt; inl.field.querySelector('input').value = prompt; inl.phase = 'typing'; liveRun(); });
+  }
+  if (o && inl.whyOpen) tipBelow(anchor, '', `<div class="understood">Ho capito: ${o.understood}</div>${whyList(o.why).replace('class="why"', 'class="why open"')}`);
+  if (o && !typing && o.danger) tipBelow(anchor, 'danger', `<div class="q">Elimina tutti i messaggi, senza nessun filtro.</div><div><kbd>Tab</kbd> non basta: <kbd>Ctrl</kbd>+<kbd>↵</kbd> per accettarlo, oppure <kbd>Esc</kbd> e aggiungi un valore («… falliti»).</div>`);
+  else if (o && !typing && o.inject && !inl.whyOpen) tipBelow(anchor, '', `<div>Accettando aggiungo anche <code>${esc(o.inject)}</code> fra i campi (in ghost sopra).</div>`);
+}
+function ghostRow(inner, danger) {
+  const row = document.createElement('div');
+  row.className = 'ln ghostln' + (danger ? ' danger' : '');
+  row.innerHTML = `<span class="no"></span><span>${inner}</span>`;
+  return row;
+}
+function tipBelow(row, cls, html) {
+  const tip = document.createElement('div');
+  tip.className = 'tip ' + cls;
+  tip.innerHTML = html;
+  const stacked = [...$('code').querySelectorAll('.tip')].reduce((h, t) => h + t.offsetHeight + 6, 0);
+  tip.style.top = (row.offsetTop + row.offsetHeight + 4 + stacked) + 'px';
+  tip.style.left = '98px';
+  $('code').appendChild(tip);
+  return tip;
+}
+function shake() { const b = $('badge'); if (b) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); } }
+function inlineAccept(force) {
+  if (inl.phase === 'flc') {
+    const at = lines.indexOf('CARET');
+    const block = (inl.flc.typed + inl.flc.ghost).split('\n').map((l, i) => i === 0 ? '        ' + l : l);
+    lines.splice(at, 0, ...block.map(l => ({ html: highlight(l) })));
+    inl = null; markScenario(null);
+    drawCode(at, block.length);
+    return;
+  }
+  const o = inl.live;
+  if (!o || inl.stale) return;
+  if (o.danger && !force) { shake(); return; }
+  current = o; choices = inl.choices; injectToo = true;
+  inl = null;
+  accept(true);
+}
+function inlineKeys(e) {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (inl.phase === 'typing' || inl.phase === 'silent' || inl.phase === 'flc') inlineClose();
+    else { inl.phase = 'typing'; renderInline(); }
+    return true;
+  }
+  if (inl.phase === 'flc') {
+    if (e.key === 'Tab') { e.preventDefault(); inlineAccept(false); }
+    return true;
+  }
+  if (inl.phase === 'typing' || inl.phase === 'silent') {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); liveRun(); if (inl.read && !inl.read.silent && !inl.read.asks) inlineAccept(true); else finish(); return true; }
+    if (e.key === 'Enter') { e.preventDefault(); liveRun(); finish(); return true; }
+    if (e.key === 'Tab') {
+      // Tab takes the ghost as it is; a question or a silence still needs ↵
+      e.preventDefault();
+      if (inl.pending || inl.stale) liveRun();
+      if (inl.read && !inl.read.silent && !inl.read.asks) inlineAccept(false); else finish();
+      return true;
+    }
+    if (e.altKey && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); inl.whyOpen = !inl.whyOpen; renderInline(); }
+    return true;
+  }
+  if (e.key === 'Tab') { e.preventDefault(); inlineAccept(false); return true; }
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); inlineAccept(true); return true; }
+  if (e.altKey && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); inl.whyOpen = !inl.whyOpen; renderInline(); return true; }
+  if (inl.phase === 'ask') {
+    const asks = inl.live.asks, n = asks[inl.q].opts.length;
+    if (e.key === 'ArrowDown') { e.preventDefault(); inl.choices[inl.q] = (inl.choices[inl.q] + 1) % n; renderInline(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); inl.choices[inl.q] = (inl.choices[inl.q] + n - 1) % n; renderInline(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); inl.q = (inl.q + 1) % asks.length; renderInline(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); inl.q = (inl.q + asks.length - 1) % asks.length; renderInline(); }
+    else if (e.altKey && /^Digit[1-9]$/.test(e.code)) { const i = +e.code.slice(5) - 1; if (i < n) { e.preventDefault(); inl.choices[inl.q] = i; renderInline(); } }
+  }
+  return true;
+}
+
+/* ---- wiring ---- */
+const scen = $('scen');
+let group = '';
+for (const [k, s] of Object.entries(S)) {
+  if (s.group !== group) { group = s.group; scen.insertAdjacentHTML('beforeend', `<h4>${esc(group)}</h4>`); }
+  const b = document.createElement('button');
+  b.dataset.key = k;
+  b.innerHTML = `<span>${esc(s.prompt)}</span><em>${esc(s.note)}</em>`;
+  b.onclick = () => (version === 'inline' || s.flc ? inlineOpen(k) : open(k));
+  scen.appendChild(b);
+}
+$('prompt').addEventListener('input', evaluate);
+$('cancel').onclick = close;
+$('accept').onclick = () => accept(false);
+document.querySelectorAll('#vseg button').forEach(b => b.onclick = () => {
+  version = b.dataset.v;
+  document.querySelectorAll('#vseg button').forEach(x => x.classList.toggle('on', x === b));
+  close(); if (inl) inlineClose();
+});
+document.querySelectorAll('#gseg button').forEach(b => b.onclick = () => {
+  $('code').classList.toggle('gray', b.dataset.g === 'gray');
+  document.querySelectorAll('#gseg button').forEach(x => x.classList.toggle('on', x === b));
+  if (inl) renderInline();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.altKey && e.shiftKey && e.code === 'KeyC') { e.preventDefault(); version === 'inline' ? inlineOpen() : open(); return; }
+  if (inl && inlineKeys(e)) return;
+  if (!$('cmd').classList.contains('open')) return;
+  if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); accept(e.ctrlKey || e.metaKey); return; }
+  if (e.altKey && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); const b = $('whybtn'); if (b) b.click(); return; }
+  if (current && current.asks) {
+    const asks = current.asks, n = asks[qActive].opts.length;
+    if (e.key === 'ArrowDown') { e.preventDefault(); choices[qActive] = (choices[qActive] + 1) % n; draw(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); choices[qActive] = (choices[qActive] + n - 1) % n; draw(); }
+    else if (e.key === 'Tab' && asks.length > 1) { e.preventDefault(); qActive = (qActive + (e.shiftKey ? asks.length - 1 : 1)) % asks.length; draw(); }
+    else if (/^Digit[1-9]$/.test(e.code) && e.altKey) { const i = +e.code.slice(5) - 1; if (i < n) { e.preventDefault(); choices[qActive] = i; draw(); } }
+  }
+});
+renderSource();
+</script>
+</body>
+</html>

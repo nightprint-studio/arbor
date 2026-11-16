@@ -5,7 +5,7 @@
 //! the prelude is the canonical call-site path.
 
 pub use crate::provider::{
-    declarable_type_at, declarable_type_detail, render_type_for_source, render_type_for_source_with, Declarable, DocumentSymbol, ImportChoices, IntelError, IntelProvider, LibraryMember, LibraryTarget,
+    class_stub, declarable_type_at, declarable_type_detail, render_type_for_source, render_type_for_source_with, Declarable, DocumentSymbol, ImportChoices, IntelError, IntelProvider, LibraryMember, LibraryTarget,
     CompletionOptions, Location, LspClientProvider, NativeJavaProvider, Position, ProjectMember,
     TextEdit,
 };

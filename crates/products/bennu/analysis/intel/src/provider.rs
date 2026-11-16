@@ -329,6 +329,17 @@ fn reads_as_type_name(text: &str) -> bool {
         && !text.ends_with('.')
 }
 
+/// The decompiled **Java stub** of one `.class` file, straight from its bytes — the same rendering
+/// a go-to into a dependency without sources opens.
+///
+/// For a caller that reads a whole jar (a text search over library classes): it decodes nothing
+/// through a resolver, so no class it reads is kept in the resolver's memory afterwards. `None` on
+/// malformed bytecode.
+pub fn class_stub(binary: &str, class_bytes: &[u8]) -> Option<String> {
+    let members = bennu_classpath::prelude::parse_class_members(class_bytes).ok()?;
+    Some(render_stub(binary, &bennu_query::prelude::convert_members(&members)))
+}
+
 /// Render a decompiled-from-bytecode **Java stub** (signatures only) for a type's members. A readable
 /// approximation of the class file's API surface — package, the type declaration with its
 /// `extends`/`implements`, then each field and method signature. Method bodies don't exist in

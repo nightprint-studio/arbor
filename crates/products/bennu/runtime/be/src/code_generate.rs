@@ -17,7 +17,7 @@ use std::path::Path;
 use bennu_core::prelude::BennuState;
 use bennu_generate::prelude::{
     all, annotation_insert, find, path_of, source_roots, type_names, ClassInfo, EndpointInfo, EndpointParam, Extra, FieldInfo, GenContext, Generator,
-    GeneratorMeta, MemberTarget, Output, ProjectInfo,
+    GeneratorMeta, MemberTarget, Output, ProjectInfo, Target,
 };
 use bennu_intentions::prelude::{format_source, FormatStyle};
 use bennu_java::prelude::TypeRef;
@@ -432,6 +432,24 @@ fn bennu_generate_preview(_ctx: &BennuState, args: PreviewArgs) -> Result<Previe
     let mut output = generator.generate(&args.options, &built.ctx)?;
     in_project_style(&args.site, &mut output);
     Ok(plan(&args.site, &built, output))
+}
+
+/// What a generator writes into the class at the caret, when that is all it writes: the members (laid out in the project's
+/// style) and the imports they need. A short command shows these as ghost text; a generator that creates files, adds
+/// annotations elsewhere or needs a dependency is not a ghost — the command opens its dialog instead.
+pub(crate) fn members_only(site: &Site, id: &str) -> Option<(String, Vec<String>)> {
+    let generator = find(id)?;
+    if !generator.meta().targets.contains(&Target::Class) {
+        return None;
+    }
+    let built = build(site, generator, None, false);
+    built.ctx.class.as_ref()?;
+    let options = generator.defaults(&built.ctx);
+    let mut output = generator.generate(&options, &built.ctx).ok()?;
+    in_project_style(site, &mut output);
+    let members = output.members.as_ref()?;
+    let only = output.files.is_empty() && output.wiring.is_empty() && output.dependencies.is_empty() && members.target == MemberTarget::Class;
+    (only && !members.text.trim().is_empty()).then(|| (members.text.clone(), members.imports.clone()))
 }
 
 /// Lay the generated Java out the way the project's formatter would.

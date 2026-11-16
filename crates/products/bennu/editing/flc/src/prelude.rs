@@ -9,6 +9,9 @@ pub use crate::comments::strip_commented_code;
 // Decoding constraints: which bytes may come next.
 pub use crate::constraint::{allowed_after, forced_prefix, names_constraint, ByteMask, Constraint};
 
+// How sure a count makes a suggestion.
+pub use crate::evidence::{confidence, set_strength as set_evidence_strength};
+
 // The project's repeated lines.
 pub use crate::freq::{LineIndex, LineSuggestion};
 

@@ -129,11 +129,12 @@ export const DEFAULT_KEYBINDINGS: Record<string, Keybinding> = {
   // layouts and the Win32 Alt-menu collision of bare Alt+V). No-op until a
   // plugin view has been opened at least once.
   toggle_plugin_view: { key: 'v',              shift: true, alt: true, description: 'Toggle plugin view', group: 'Panels' },
-  // "Show keyboard inputs" — the demo/screencast overlay. Alt+Shift+K
-  // mirrors the Alt+Shift+letter scheme used everywhere else (avoids the
-  // Ctrl+Alt AltGr trap on IT/DE/FR/ES layouts and the Win32 Alt-menu
-  // collision of bare Alt+K).
-  toggle_keystrokes: { key: 'k',               shift: true, alt: true, description: 'Toggle keyboard-inputs overlay', group: 'Panels' },
+  // "Show keyboard inputs" — the demo/screencast overlay. Alt+Shift+O
+  // (Overlay) mirrors the Alt+Shift+letter scheme used everywhere else (avoids
+  // the Ctrl+Alt AltGr trap on IT/DE/FR/ES layouts and the Win32 Alt-menu
+  // collision of bare Alt+O). Not Alt+Shift+K: that is Bennu's short command,
+  // and this one listens window-wide, so it would win in the editor.
+  toggle_keystrokes: { key: 'o',               shift: true, alt: true, description: 'Toggle keyboard-inputs overlay', group: 'Panels' },
   search:         { key: 'f',     ctrl: true,                description: 'Search commits',        group: 'Panels' },
   diff_split:     { key: '1',     alt: true,                 description: 'Split diff view',       group: 'Panels' },
   diff_unified:   { key: '2',     alt: true,                 description: 'Unified diff view',     group: 'Panels' },

@@ -8,6 +8,18 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Added
+- **Short commands in the Java editor** (`Alt+Shift+K`) — a few Italian or English words at the caret (`lista messaggi bozza a11`, `metodo che conta i messaggi per stato`, `apri vulnerabilità`) become code in ghost text with how sure Bennu is and why, a Spring Data query method, a sort (merge, quick, insertion or bubble sort as a reusable helper), a generator's members, or any palette action or manual page; what the words leave open is asked, all questions at once, and an answer can be remembered. A call the project already makes is written back its own way, constants and builders included.
+- **Short commands do more** — lists in scope filtered, grouped, counted, summed, deduplicated or cut to the first N; objects made or changed field by field; `… o errore`, null and empty guards, a loop over every page, batches, retries; dates in words; actions with what they act on (`rinomina in x`, `trova usi di y`, `chi chiama z`, `esegui i test di w`, `sostituisci a con b` through the structural replace's preview); a command written as a `//` comment; words and commands offered under the field.
+- **Short commands learn the project's words** — javadoc, enum labels, column names, `messages*.properties`, test names; your own templates and glossary in `.arbor/bennu/`; and, with *Learn from corrections* on, what you keep, change or dismiss.
+- **Short commands between members and questions** — outside a method a statement becomes a method, `campo …` and `costante …` write members; `cos'è X`, `statistiche`, `quanti service ci sono` answer under the field; `parola è Nome` teaches a word.
+- **Short commands you can tune** — rules in sentences (`pratica è Fascicolo`, `X solo con parola`, `per parola usa X`) in `.arbor/bennu/rules.txt`, terms read from the project's documentation, the generated code laid out by the formatter, settings for the field, and a *Short commands* window to see and change words, rules, templates and what was learned. A call only tests write is no longer offered to the code under test.
+- **Short commands: how the answer is chosen** — the *Short commands* window can tune the ranking per project or profile (Cautious, Balanced, Bold, thresholds, weights), measure it on the project's own calls, take one command apart with *Why*, and learn from *It was this one*.
+- **Short commands: Inspect a method** (`Alt+2` in the *Short commands* window) — what Bennu reads from a method: its action and subject, its slots and the values the project passes, the shapes it has seen, the words and rules that reach it, and which commands find it.
+- **Short commands: more rules in sentences** — `ordine è singolare`, `per ordini non usare OrderArchiveService.search`, `ignora subito`.
+- **The *Short commands* window, redesigned** — sections grouped as Understand, Teach and Tune with `Alt+1…8`, a filter with counts on every list (`Ctrl+F` or `/`), a guided tour (`F1`), and *Why* that folds the details under the answer, lets you correct how each word was read, and turns *Not this one…* into the rule that says when a call is used.
+- **Short commands write what the project already wrote** — a null check comes out the project's way (its check method or its `if` and exception), and `… o errore` calls the method that already fails when the value is missing instead of writing it again; a plain search no longer picks that method.
+- **Short commands: templates from your project** — the *Templates* section also lists the calls your project makes on a field with values as arguments, with their slots, the values seen and the files, a step from *Inspect* and *Try*.
+- **A line you keep turning down is not suggested again** — with *Learn from corrections* on; remembered across restarts without keeping the code itself, and cleared by *Forget*.
 - **Rust and Patina comments render as Markdown** — consecutive `//`, `///` or `//!` lines read as one document, live as in the Markdown editor: headings, emphasis, lists, callouts, code blocks, diagrams and editable tables.
 - **Imber checks and renders `.merula` files** — it lists a file's errors with their lines, and renders it to OGG or WAV through Merula, waiting for the file.
 - **Imber: write while it works** — a message sent during a run is read before its next request, without stopping it; it shows in the thread where it was read, and comes back to the box if the run ends first.
@@ -50,6 +62,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **Imber: highlighted diffs in Review** — the review window colours the code by language.
 
 ### Changed
+- **The keyboard-inputs overlay is on `Alt+Shift+O`** (was `Alt+Shift+K`, which now opens Bennu's short commands in every window).
+- **Ghost text in the code's own colours** — the suggested rest of a line is drawn faded in its syntax colours instead of plain grey.
+- **A sibling method's body follows the class too** — copied into another class, it takes that class's subject along with the change of name; a method with the same name in another class is no longer taken as a sibling.
+- **Ghost text learned from the project is surer and more local** — what is counted from the project is trusted less when it was seen only a few times and is not drawn below 70%; the file you are writing and its package weigh more than the rest of the project. On four projects the wrong suggestions fell by about a third while more characters were completed.
 - **Imber reaches for Bennu before a command** — it asks to run a program or a script only for what none of Bennu's tools (check, build, tests, search, files, recipes) does.
 - **MCP: `bennu_build` renamed `bennu_check`** — the tool that checks the project compiles is now `bennu_check`; `bennu_build` builds a Cargo project's files. A program you set up whose file lives in the project asks again when that file changes.
 - **Imber: answers as long as the model allows** — a response is no longer capped at 16,000 tokens: Imber asks for the model's own maximum (128K on the current models), less only when the conversation leaves no room in the window. Fewer edits cut off mid-file.
@@ -82,6 +98,20 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **Bennu: find and go-to-line overlays slide in** — a short slide/fade from the top when opened; go-to-line also slides out (respects reduced-motion).
 
 ### Fixed
+- **Short commands name the variable after what comes back** — `Order order = orders.getOrder(…)`, not after the class that answers, and never with the name of a field it would hide.
+- **Find in files reads the dependencies' classes too** — with *Project & dependencies* or *Dependencies*, a library class matches through its `-sources.jar`, or its decompiled stub when there are no sources; a new search stops the one it replaces.
+- **Find usages and Go to implementation from a library class** — in a dependency's source or decompiled view they list the project's call sites and the project's implementing classes, instead of nothing.
+- **Short commands know the project's libraries** — a filter, its builder or an enum that comes from a dependency jar can be said in a command (`cerca … in stato bozza`) like one the project declares; they are read again when the libraries are reloaded or the index is rebuilt.
+- **Short commands read label files and documentation again when they change**, instead of once per session.
+- **Short commands: a value goes through the factory a filter's setter needs** — a setter that takes a wrapper (`PredicateFilter<OrderState>`) accepts the constant said in the command, written through the project's factory (`exact(OrderState.DRAFT)`); calls that pass a fixed library value beside the filter (`Pageable.unpaged()`) are learned as the project writes them.
+- **Short commands: singular and plural count** — `ordine` prefers a method that gives one result, `ordini` one that gives a list or a page.
+- **Short commands: long ghost code is laid out** one builder or stream step per line.
+- **Short commands: fewer confident wrong filters** — a text constant whose name or javadoc speaks of another field no longer fills an unrelated one, and of two constants a word names the one the project uses wins.
+- **Short commands: a filter's factory is found in its library** — the factory a setter's wrapper type needs is also looked for beside the wrapper in its jar, and when none is found the *Why* says so.
+- **Short commands without a verb** (`bando scaduto`) reach a method whose name says the words (`isExpired`), taking the object it needs from the one at hand.
+- **Short commands: throw an exception and open the searches** — `lancia eccezione stato non valido messaggio …` writes the `throw`, `cerca nei file X`, `cerca nel file X` and `ricerca strutturale X` open the search on X.
+- **Short commands understand more words** — more Italian and English verbs, fillers, business nouns and states, and any inflected form of a listed word; a method can be named by its own name (`isTenderExpired`, `is tender expired`).
+- **Lines copied from the project are checked too** — a repeated line naming a variable the method does not have is no longer drawn.
 - **Fulcrum i18n: list translations are labels** — a key holding a list of strings (picked one at a time by the game) is known, hovered and completed like any other, and each element's markup is coloured and checked where it is written.
 - **Image zoom enlarges the picture** — zooming in the large image view used to move the picture to the top-left corner without enlarging it; it now zooms at the pointer (click, +/−, Ctrl/⌘ + wheel or pinch, up to 8×) and a zoomed picture pans by dragging.
 - **Imber: several conversations can work at once** — while one conversation works, another can be started and sent to; each keeps its own status, Stop and waiting messages, and the list marks the ones working.

@@ -19,6 +19,7 @@ use serde::Deserialize;
 
 use crate::index_service::IndexService;
 use crate::mybatis_nav::mapper_statement;
+use crate::references::library_origin;
 
 /// Args for [`bennu_implementations`].
 #[derive(Deserialize)]
@@ -29,6 +30,10 @@ pub struct ImplementationsArgs {
     pub source: String,
     /// UTF-8 byte offset of the caret.
     pub offset: usize,
+    /// For a caret inside a **library source view**: a file in the project the view was opened from
+    /// — the project whose classes implement the library type. See `ReferencesArgs::origin_file`.
+    #[serde(default)]
+    pub origin_file: Option<String>,
 }
 
 /// The implementations of the symbol at `file`:`offset`. `None` when no engine owns the file, the
@@ -41,7 +46,11 @@ fn bennu_implementations(
 ) -> Result<Option<UsagesResult>, String> {
     // The one engine that serves the file answers (see `engine`); the Java side adds the mapper statements.
     Ok(crate::engine::implementations(ctx, &args.file, &args.source, args.offset, || {
-        let (key, items) = IndexService::global().implementations(&args.file, &args.source, args.offset)?;
+        let service = IndexService::global();
+        let (key, items) = match library_origin(&args.file, args.origin_file.as_deref()) {
+            Some(origin) => service.implementations_from(origin, &args.file, &args.source, args.offset)?,
+            None => service.implementations(&args.file, &args.source, args.offset)?,
+        };
         let mut usages: Vec<UsageHit> = Vec::new();
         if let DeclKey::Method { owner, name } = &key {
             usages.extend(statement_hits(&args.file, owner, name, &items));

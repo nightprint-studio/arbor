@@ -1,0 +1,16 @@
+[package]
+name         = "bennu-commands"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+description  = "Short commands typed in the editor (`lista messaggi bozza`, `apri vulnerabilità`) turned into code, a repository query or an IDE action — deterministically, from a small Italian/English dictionary, the project's declarations and the scope at the caret. Every outcome says how sure it is and why; what it cannot settle it asks, what it cannot read it refuses."
+
+[dependencies]
+serde       = { workspace = true }
+bennu-java  = { path = "../../analysis/java" }
+tree-sitter = "0.25"
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -27,6 +27,7 @@ const generatorModal: SceneOverride = { props: () => ({ host: { site: () => null
 const GENERATOR_MODALS = ['Security', 'Converter', 'Jackson', 'HttpClient', 'DtoMapper', 'Builder', 'ValueMembers', 'TestSkeleton', 'TauriCommand', 'Bevy', 'RustHttpClient', 'RatatuiApp', 'RatatuiWidget', 'RatatuiList', 'RatatuiKeymap', 'RatatuiDialog', 'SoapCall', 'CxfRest'];
 
 export const bennuOverrides: Record<string, SceneOverride> = {
+  'bennu/commands-modal/BennuCommandsModal': { setup: seedProject, props: { onClose: noop } },
   ...Object.fromEntries(GENERATOR_MODALS.map((name) => [`bennu/generate/${name}GenerateModal`, generatorModal])),
   'bennu/BennuCustomizeRailsModal': {
     props: () => ({

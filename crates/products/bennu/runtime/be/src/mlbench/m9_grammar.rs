@@ -163,7 +163,7 @@ fn singular(w: &str) -> String {
 }
 
 /// The word groups of the neighbour that become ours: subject, then each condition, then the ordering.
-fn word_pairs(n: &Parsed, t: &Parsed) -> Vec<(Vec<String>, Vec<String>)> {
+pub(super) fn word_pairs(n: &Parsed, t: &Parsed) -> Vec<(Vec<String>, Vec<String>)> {
     let mut pairs = Vec::new();
     let mut push = |a: &[String], b: &[String]| {
         if !a.is_empty() && !b.is_empty() && a != b {
@@ -184,7 +184,7 @@ fn word_pairs(n: &Parsed, t: &Parsed) -> Vec<(Vec<String>, Vec<String>)> {
     pairs
 }
 
-fn substitute(stmt: &str, pairs: &[(Vec<String>, Vec<String>)]) -> String {
+pub(super) fn substitute(stmt: &str, pairs: &[(Vec<String>, Vec<String>)]) -> String {
     let toks = tokens(stmt);
     let base = stmt.as_ptr() as usize;
     let (mut out, mut last) = (String::new(), 0usize);

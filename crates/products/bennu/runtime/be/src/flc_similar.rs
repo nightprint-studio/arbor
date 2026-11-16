@@ -13,12 +13,14 @@
 //! change as the names do, and whether every identifier the substitution produced exists somewhere in the project —
 //! a `findByClienteAndStato` that becomes `findByFornitoreAndStato` is a method nobody wrote.
 //!
-//! Wiring (the caller owns it): feed `add_file`/`remove_file` from the same scan that counts the log statements and
-//! call `suggest` with the buffer and the caret before the model, after the project's repeated lines. Two caret
-//! shapes are answered: right after the `{` of a signature (with or without an auto-closed `}` after the caret), and
-//! on the empty line below it.
+//! When the method name changes, the class's subject changes with it: a sibling of `OrdineService` written in
+//! `ClienteService` also turns `ordine` into `cliente` where the name alone would not say so. A sibling by class alone —
+//! the same method name in two classes — is not offered: those are everywhere (`findById`, `toString`, `setUp`), and the
+//! replay of method bodies (`flc_quality::the_bodies_on_a_real_project`) drew mostly wrong bodies from them.
 //!
-//! This module is not wired yet; the allow keeps the build quiet until it is.
+//! Wiring: `flc.rs` feeds `add_file`/`remove_file` from the same scan that counts the log statements and calls `suggest`
+//! with the buffer and the caret before the model. Two caret shapes are answered: right after the `{` of a signature
+//! (with or without an auto-closed `}` after the caret), and on the empty line below it.
 
 
 use std::collections::{HashMap, HashSet};
@@ -81,6 +83,50 @@ fn words(name: &str) -> Vec<String> {
 
 /// `from` → `to` as word sequences.
 type Phrase = (Vec<String>, Vec<String>);
+
+/// Words of a class name that say what kind of class it is, not what it is about.
+const ROLE_WORDS: &[&str] = &[
+    "service", "impl", "controller", "repository", "repo", "dao", "mapper", "converter", "test", "tests", "it", "resource", "handler",
+    "client", "manager", "helper", "util", "utils", "factory", "builder", "config", "configuration", "component", "facade", "adapter",
+    "validator", "processor", "provider", "api", "rest", "endpoint", "abstract", "default", "base",
+];
+
+/// What a class is about: its name's words without the role words. Twins in two services differ by this and nothing else
+/// when their method names are the same — `findById` in `OrdineService` and in `ClienteService`.
+fn entity(class: &str) -> Vec<String> {
+    words(class).into_iter().filter(|w| !ROLE_WORDS.contains(&w.as_str())).collect()
+}
+
+static BY_ENTITY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Switches the class-entity substitution off or on — for the quality harness, which measures with and without it.
+#[cfg(test)]
+pub(crate) fn set_by_entity(on: bool) {
+    BY_ENTITY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The phrase that turns one class's entity into the other's, when they differ.
+fn entity_phrase(source: &[String], target: &[String]) -> Option<Phrase> {
+    if !BY_ENTITY.load(std::sync::atomic::Ordering::Relaxed) || source.is_empty() || target.is_empty() || source == target {
+        return None;
+    }
+    // the words the two entities share at either end are not a change (`codiceCliente` / `codiceFornitore`)
+    match diff_phrases(source, target) {
+        Some(p) if p.len() == 1 => p.into_iter().next(),
+        _ => Some((source.to_vec(), target.to_vec())),
+    }
+}
+
+/// The name of the class whose body holds `at`: the last class-like declaration before it.
+fn enclosing_class(source: &str, at: usize) -> String {
+    let head = &source[..at.min(source.len())];
+    ["class ", "interface ", "record ", "enum "]
+        .iter()
+        .filter_map(|k| head.rfind(k).map(|i| i + k.len()))
+        .max()
+        .map(|i| head[i..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect())
+        .unwrap_or_default()
+}
 
 /// Where two word lists differ, as phrases: the stretches between the words they share, in order. `None` when the
 /// lists share nothing, are equal, or differ by an insertion or a deletion rather than a replacement.
@@ -346,6 +392,8 @@ fn leading_ws(line: &str) -> &str {
 struct Method {
     name: String,
     words: Vec<String>,
+    /// The words of the class the method is in, without the ones that name its role: `OrdineServiceImpl` → `ordine`.
+    entity: Vec<String>,
     ret: String,
     params: Vec<(String, String)>,
     /// The body's lines with the body's own indentation taken off (blank lines are empty).
@@ -460,15 +508,20 @@ impl SimilarIndex {
         self.ids_by_file.insert(key.to_string(), ids);
 
         let mut mine = Vec::new();
-        let mut stack = vec![tree.root_node()];
-        while let Some(node) = stack.pop() {
+        let mut stack = vec![(tree.root_node(), String::new())];
+        while let Some((node, class)) = stack.pop() {
+            let class = if matches!(node.kind(), "class_declaration" | "interface_declaration" | "record_declaration" | "enum_declaration") {
+                node.child_by_field_name("name").map_or(class, |n| text_of(n, source).to_string())
+            } else {
+                class
+            };
             let mut cursor = node.walk();
             for child in node.children(&mut cursor) {
                 if child.kind() != "method_declaration" {
-                    stack.push(child);
+                    stack.push((child, class.clone()));
                     continue;
                 }
-                if let Some(entry) = self.method_of(child, source) {
+                if let Some(entry) = self.method_of(child, source, &class) {
                     if self.entries.len() >= MAX_METHODS && !self.entries.contains_key(&entry.0) {
                         continue;
                     }
@@ -478,13 +531,13 @@ impl SimilarIndex {
                     mine.push(entry.0);
                 }
                 // methods of an anonymous or inner class inside the body are found through the body
-                stack.push(child);
+                stack.push((child, class.clone()));
             }
         }
         self.by_file.insert(key.to_string(), mine);
     }
 
-    fn method_of(&self, node: tree_sitter::Node, src: &str) -> Option<(u64, Method)> {
+    fn method_of(&self, node: tree_sitter::Node, src: &str, class: &str) -> Option<(u64, Method)> {
         let body = node.child_by_field_name("body")?;
         let (name, ret, params) = signature_of(node, src)?;
         let name_node = node.child_by_field_name("name")?;
@@ -492,9 +545,10 @@ impl SimilarIndex {
         let inner = src.get(body.start_byte() + 1..body.end_byte().saturating_sub(1))?;
         let (lines, unit) = body_lines(inner, indent)?;
         let types: Vec<&str> = params.iter().map(|p| p.0.as_str()).collect();
-        let key = hash_of(&[&name, &ret, &types.join(","), &lines.join("\n")]);
+        let entity = entity(class);
+        let key = hash_of(&[&name, &ret, &types.join(","), &lines.join("\n"), &entity.join(" ")]);
         let words = words(&name);
-        Some((key, Method { name, words, ret, params, body: lines, unit }))
+        Some((key, Method { name, words, entity, ret, params, body: lines, unit }))
     }
 
     pub(crate) fn remove_file(&mut self, key: &str) {
@@ -561,7 +615,19 @@ impl SimilarIndex {
     fn transplant(&self, s: &Method, t: &Target, same_file: bool, local: &HashSet<String>) -> Option<(String, f32)> {
         let t_method = &t.method;
         let t_words = words(&t_method.name);
-        let phrases = diff_phrases(&s.words, &t_words)?;
+        // what changes between the two names and, on top, between the two classes: `findById` in `OrdineService` written
+        // for `ClienteService` changes no word of the name and every `ordine` of the body
+        let by_entity = entity_phrase(&s.entity, &t_method.entity);
+        let phrases: Vec<Phrase> = match (diff_phrases(&s.words, &t_words), by_entity) {
+            (Some(mut p), Some(e)) => {
+                if !p.iter().any(|(from, _)| from.iter().any(|w| e.0.contains(w))) {
+                    p.push(e);
+                }
+                p
+            }
+            (Some(p), None) => p,
+            _ => return None,
+        };
         let all_phrases: Vec<Phrase> = phrases.iter().cloned().chain(plural_phrases(&phrases)).collect();
 
         // whole-identifier changes the signatures show: parameter names, and the types in the parameters and result
@@ -774,7 +840,7 @@ fn target_at(source: &str, offset: usize) -> Option<Target> {
     let (name, ret, params) = signature_of(method, &wrapped)?;
     let name_at = begin + method.child_by_field_name("name")?.start_byte().saturating_sub("class _W {\n".len());
     let method_indent = line_indent(source, name_at).to_string();
-    let method = Method { words: words(&name), name, ret, params, body: Vec::new(), unit: String::new() };
+    let method = Method { words: words(&name), entity: entity(&enclosing_class(source, begin)), name, ret, params, body: Vec::new(), unit: String::new() };
     Some(Target { method, method_indent, shape })
 }
 
@@ -808,6 +874,26 @@ mod tests {
     const FORNITORE_REPO: &str = "package app;\n\npublic interface FornitoreRepository {\n    Optional<Fornitore> findByCodiceFornitore(String codiceFornitore);\n    List<Fornitore> findAll();\n}\n";
     const FORNITORE_EXCEPTION: &str = "package app;\n\npublic class FornitoreNotFoundException extends RuntimeException {\n    public FornitoreNotFoundException(String codice) { super(codice); }\n}\n";
     const FORNITORE_SERVICE_HEAD: &str = "package app;\n\npublic class FornitoreService {\n    private final FornitoreRepository fornitoreRepository;\n\n    public Fornitore findByCodiceFornitore(String codiceFornitore) {";
+
+    #[test]
+    fn a_twin_by_class_alone_is_not_offered_but_the_class_entity_follows_a_renamed_one() {
+        let mut ix = SimilarIndex::default();
+        ix.add_file(
+            "OrderService.java",
+            "class OrderService {\n    private final OrderRepository orderRepository;\n\n    public Order findOrderById(Long id) {\n        return orderRepository.findById(id).orElseThrow(OrderMissing::new);\n    }\n}\n",
+        );
+        ix.add_file("CustomerRepository.java", "interface CustomerRepository { Optional<Customer> findById(Long id); }\nclass CustomerMissing {}\n");
+        // the same name in another class: everywhere in a project (`findById`, `toString`), and the replay drew mostly wrong bodies
+        let same = "class CustomerService {\n    private final CustomerRepository customerRepository;\n\n    public Customer findOrderById(Long id) {";
+        assert!(ix.suggest("CustomerService.java", &format!("{same}\n        \n    }}\n}}\n"), same.len() + 9).is_none());
+        // a renamed method carries the class's entity with it
+        let renamed = "class CustomerService {\n    private final CustomerRepository customerRepository;\n\n    public Customer findCustomerById(Long id) {";
+        let got = ix.suggest("CustomerService.java", &format!("{renamed}\n        \n    }}\n}}\n"), renamed.len() + 9).expect("a renamed twin");
+        assert_eq!(got.text, "return customerRepository.findById(id).orElseThrow(CustomerMissing::new);");
+        assert_eq!(entity("OrderServiceImpl"), vec!["order".to_string()]);
+        let nested = "class A {\n class Inner {";
+        assert_eq!(enclosing_class(nested, nested.len()), "Inner");
+    }
 
     fn index() -> SimilarIndex {
         let mut ix = SimilarIndex::default();

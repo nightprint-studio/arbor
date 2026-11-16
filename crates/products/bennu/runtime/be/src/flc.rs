@@ -207,6 +207,39 @@ fn count_file(key: &str, source: &str) {
     }
 }
 
+/// Counts one file into the log profile, the line index and every layer's table — the one list of what a file feeds,
+/// shared by the scan, the watcher and the quality harness, so a new layer is wired in one place.
+fn count_everywhere(key: &str, text: &str) {
+    count_file(key, text);
+    crate::flc_names::add_file(key, text);
+    crate::flc_similar::add_file(key, text);
+    crate::flc_next::add_file(key, text);
+    crate::flc_habits::add_file(key, text);
+    crate::flc_annotations::add_file(key, text);
+    crate::flc_format::add_file(key, text);
+    crate::flc_sequence::add_file(key, text);
+    crate::flc_member_args::add_file(key, text);
+    crate::flc_created::add_file(key, text);
+    crate::flc_ngram::add_file(key, text);
+    crate::flc_chain_next::add_file(key, text);
+    crate::flc_catch::add_file(key, text);
+    crate::flc_lambda::add_file(key, text);
+    crate::flc_assert::add_file(key, text);
+    crate::commands::add_file(key, text);
+}
+
+/// The quality harness's leave-one-file-out: takes the file being "typed" out of every table, so a line cannot be
+/// suggested because the scan already read it in that very file. Put back with [`take_back_file`].
+#[cfg(test)]
+pub(crate) fn set_aside_file(key: &str) {
+    forget_file(&mut log_state().lock().unwrap_or_else(|p| p.into_inner()), key);
+}
+
+#[cfg(test)]
+pub(crate) fn take_back_file(key: &str, text: &str) {
+    count_everywhere(key, text);
+}
+
 /// Makes every project be read again at its next suggestion, as after a restart: what *Forget what Bennu learned* empties
 /// is only filled again by a pass over the files, and a project that was already passed over would otherwise stay empty
 /// until the backend restarted.
@@ -228,12 +261,19 @@ fn forget_file(st: &mut LogState, key: &str) {
     crate::flc_member_args::remove_file(key);
     crate::flc_created::remove_file(key);
     crate::flc_ngram::remove_file(key);
+    crate::flc_chain_next::remove_file(key);
     crate::flc_catch::remove_file(key);
     crate::flc_lambda::remove_file(key);
     crate::flc_assert::remove_file(key);
+    crate::commands::remove_file(key);
     st.seen.remove(key);
     st.fed.remove(key);
     st.dirty = true;
+}
+
+/// Every `.java` file of a project, skipping what the completion scan skips (build output, VCS, the user's excluded dirs).
+pub(crate) fn walk_java_files(root: &Path, out: &mut Vec<std::path::PathBuf>) {
+    walk_java(root, &settings().excluded_dirs, out);
 }
 
 fn walk_java(dir: &Path, skip: &[String], out: &mut Vec<std::path::PathBuf>) {
@@ -329,21 +369,8 @@ fn scan_root(root: &str, skip: &[String]) {
         let Ok(bytes) = std::fs::read(&path) else { continue };
         // legacy sources are not always UTF-8; a lossy read keeps the structure, which is all this needs
         let text = String::from_utf8_lossy(&bytes);
-        count_file(&key, &text);
         // the names the project gives its types: read in the background only, a parse per keystroke is not worth it
-        crate::flc_names::add_file(&key, &text);
-        crate::flc_similar::add_file(&key, &text);
-        crate::flc_next::add_file(&key, &text);
-        crate::flc_habits::add_file(&key, &text);
-        crate::flc_annotations::add_file(&key, &text);
-        crate::flc_format::add_file(&key, &text);
-        crate::flc_sequence::add_file(&key, &text);
-        crate::flc_member_args::add_file(&key, &text);
-        crate::flc_created::add_file(&key, &text);
-        crate::flc_ngram::add_file(&key, &text);
-        crate::flc_catch::add_file(&key, &text);
-        crate::flc_lambda::add_file(&key, &text);
-        crate::flc_assert::add_file(&key, &text);
+        count_everywhere(&key, &text);
     }
     {
         let mut st = log_state().lock().unwrap_or_else(|p| p.into_inner());
@@ -456,20 +483,7 @@ fn apply_changes(batch: Vec<Change>) {
             match std::fs::read(&path) {
                 Ok(bytes) if readable => {
                     let text = String::from_utf8_lossy(&bytes);
-                    count_file(&key, &text);
-                    crate::flc_names::add_file(&key, &text);
-                    crate::flc_similar::add_file(&key, &text);
-                    crate::flc_next::add_file(&key, &text);
-                    crate::flc_habits::add_file(&key, &text);
-                    crate::flc_annotations::add_file(&key, &text);
-                    crate::flc_format::add_file(&key, &text);
-                    crate::flc_sequence::add_file(&key, &text);
-                    crate::flc_member_args::add_file(&key, &text);
-                    crate::flc_created::add_file(&key, &text);
-                    crate::flc_ngram::add_file(&key, &text);
-                    crate::flc_catch::add_file(&key, &text);
-                    crate::flc_lambda::add_file(&key, &text);
-                    crate::flc_assert::add_file(&key, &text);
+                    count_everywhere(&key, &text);
                 }
                 _ => forget_file(&mut log_state().lock().unwrap_or_else(|p| p.into_inner()), &key),
             }
@@ -547,6 +561,7 @@ pub(crate) fn memory_items() -> Vec<arbor_be::prelude::MemoryItem> {
         ("layout", crate::flc_format::sizes()),
         ("types created under a name", crate::flc_created::sizes()),
         ("lines copied from the project", crate::flc_ngram::sizes()),
+        ("next steps of call chains", crate::flc_chain_next::sizes()),
         ("how exceptions are handled", crate::flc_catch::sizes()),
         ("functions passed to calls", crate::flc_lambda::sizes()),
         ("assertions in tests", crate::flc_assert::sizes()),
@@ -903,6 +918,8 @@ pub(crate) fn suggest(args: FlcArgs) -> Result<Option<FlcReply>, String> {
     let (file, offset, given) = (args.file.clone(), args.offset, args.source.clone());
     Ok(suggest_from_layers(args)?
         .filter(|reply| !drawn_where_it_cannot_fit(&file, given.as_deref(), offset, &reply.text))
+        .filter(|reply| !crate::flc_rejections::turned_down(&reply.origin, &reply.text))
+        .filter(|reply| !counted(&reply.origin) || reply.confidence >= counted_floor())
         .and_then(|reply| calibrated(reply, min, &context))
         .map(|reply| laid_out(reply, lay_out)))
 }
@@ -963,6 +980,37 @@ fn calibrated(reply: FlcReply, min: f32, context: &str) -> Option<FlcReply> {
 fn calibrate(confidence: f32, useful: f32, min: f32) -> Option<f32> {
     let scaled = confidence * (0.7 + 0.3 * useful.clamp(0.0, 1.0));
     (confidence < min || scaled >= min).then_some(scaled)
+}
+
+/// The least confidence a suggestion from a **counting** layer is drawn with. "Confidence needed" in the settings is the model's
+/// own threshold; these layers had none and were drawn however thin their evidence. Their confidence is now the share discounted
+/// for how little was seen (`bennu_flc::evidence`), so a floor means something: at 0.7, on the replay (four projects, written in
+/// order), wrong ghosts fell by about a third and the characters saved rose by about an eighth against no floor at all.
+const COUNTED_MIN_CONFIDENCE: f32 = 0.7;
+
+/// The floor in use: [`COUNTED_MIN_CONFIDENCE`], unless the quality harness lowered it to see what lies under it.
+static COUNTED_FLOOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(70);
+
+#[cfg(test)]
+pub(crate) fn set_counted_floor(floor: f32) {
+    COUNTED_FLOOR.store((floor * 100.0).round() as u32, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn counted_floor() -> f32 {
+    let _ = COUNTED_MIN_CONFIDENCE;
+    COUNTED_FLOOR.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0
+}
+
+/// The layers whose confidence is a count of what the project does, as opposed to the model's probability, a log profile with its
+/// own rule, or a fixed value for something derived from the code (an accessor body, a constructor, a mapping).
+fn counted(origin: &str) -> bool {
+    matches!(origin, "project" | "ngram" | "habit" | "sequence" | "catch" | "assert" | "lambda" | "annotation" | "chain")
+}
+
+/// What a layer may draw after Bennu's check: the text, or nothing when the check is on and says the text invents something
+/// (see `flc_check::invents`). The one door every layer's suggestion goes through.
+fn checked(settings: &Settings, file: &str, source: &str, offset: usize, text: String) -> Option<String> {
+    (!(settings.check && crate::flc_check::invents(file, source, offset, &text))).then_some(text)
 }
 
 fn suggest_from_layers(args: FlcArgs) -> Result<Option<FlcReply>, String> {
@@ -1038,12 +1086,10 @@ fn suggest_from_layers(args: FlcArgs) -> Result<Option<FlcReply>, String> {
                 .or_else(|| crate::flc_arglist::class_literal(&args.file, &without, args.offset)
                 .map(|a| FlcReply { text: a.text, confidence: a.confidence, origin: "arguments".into() }))
                 .or_else(|| crate::flc_member_args::suggest(&args.file, &without, args.offset)
-                .filter(|m| !(settings.check && crate::flc_check::invents(&args.file, &without, args.offset, &m.text)))
-                .map(|m| FlcReply { text: m.text, confidence: m.confidence, origin: "habit".into() }))
+                .and_then(|m| checked(&settings, &args.file, &without, args.offset, m.text).map(|text| FlcReply { text, confidence: m.confidence, origin: "habit".into() })))
                 .or_else(|| crate::flc_habits::suggest(&args.file, &without, args.offset)
                 .filter(|_| settings.layer_habits)
-                .filter(|h| !(settings.check && crate::flc_check::invents(&args.file, &without, args.offset, &h.text)))
-                .map(|h| FlcReply { text: h.text, confidence: h.confidence, origin: "habit".into() }))
+                .and_then(|h| checked(&settings, &args.file, &without, args.offset, h.text).map(|text| FlcReply { text, confidence: h.confidence, origin: "habit".into() })))
                 .or_else(|| model_suggestion(&settings, &again, &without, line_prefix, line_end - rest.len()));
             return Ok(reply.and_then(|mut r| {
                 // a model line may end with the closer that is already there; an expression built here never does
@@ -1080,24 +1126,24 @@ fn suggest_from_layers(args: FlcArgs) -> Result<Option<FlcReply>, String> {
     // what this project usually does first when it catches this exception, on the empty line after the `catch (…) {`
     if line_prefix.trim().is_empty() {
         if let Some(c) = crate::flc_catch::suggest(&source, args.offset) {
-            if !(settings.check && crate::flc_check::invents(&args.file, &source, args.offset, &c.text)) {
-                return Ok(Some(FlcReply { text: c.text, confidence: c.confidence, origin: "catch".into() }));
+            if let Some(text) = checked(&settings, &args.file, &source, args.offset, c.text) {
+                return Ok(Some(FlcReply { text, confidence: c.confidence, origin: "catch".into() }));
             }
         }
     }
     // the next statement of a method, from the structure already written and the methods of this project that began alike
     if line_prefix.trim().is_empty() {
         if let Some(n) = crate::flc_next::suggest(&args.file, &source, args.offset) {
-            if !(settings.check && crate::flc_check::invents(&args.file, &source, args.offset, &n.text)) {
-                return Ok(Some(FlcReply { text: n.text, confidence: n.confidence, origin: "next".into() }));
+            if let Some(text) = checked(&settings, &args.file, &source, args.offset, n.text) {
+                return Ok(Some(FlcReply { text, confidence: n.confidence, origin: "next".into() }));
             }
         }
     }
     // what this project usually writes after the statement above, on an empty line
     if line_prefix.trim().is_empty() {
-        if let Some(q) = crate::flc_sequence::suggest(&source, args.offset) {
-            if !(settings.check && crate::flc_check::invents(&args.file, &source, args.offset, &q.text)) {
-                return Ok(Some(FlcReply { text: q.text, confidence: q.confidence, origin: "sequence".into() }));
+        if let Some(q) = crate::flc_sequence::suggest(&args.file, &source, args.offset) {
+            if let Some(text) = checked(&settings, &args.file, &source, args.offset, q.text) {
+                return Ok(Some(FlcReply { text, confidence: q.confidence, origin: "sequence".into() }));
             }
         }
     }
@@ -1105,6 +1151,14 @@ fn suggest_from_layers(args: FlcArgs) -> Result<Option<FlcReply>, String> {
     let chain_start = line_prefix.trim().is_empty();
     if chain_start && !continues_chain(&source[..line_start]) {
         return Ok(None);
+    }
+    // the step this project writes next on a chain written one step per line, before the model's guess
+    if chain_start {
+        if let Some(c) = crate::flc_chain_next::suggest(&source, args.offset) {
+            if let Some(text) = checked(&settings, &args.file, &source, args.offset, c.text) {
+                return Ok(Some(FlcReply { text, confidence: c.confidence, origin: "chain".into() }));
+            }
+        }
     }
 
     // the log profile: counted once per project in the background, then one file at a time
@@ -1117,8 +1171,8 @@ fn suggest_from_layers(args: FlcArgs) -> Result<Option<FlcReply>, String> {
         let _layers = crate::perf::phase("ghost", "argument/habit/log layers");
         // the type this project always creates under the name being declared (`val bao = new B|`)
         if let Some(c) = crate::flc_created::suggest(line_prefix) {
-            if !(settings.check && crate::flc_check::invents(&args.file, &source, args.offset, &c.text)) {
-                return Ok(Some(FlcReply { text: c.text, confidence: c.confidence, origin: "habit".into() }));
+            if let Some(text) = checked(&settings, &args.file, &source, args.offset, c.text) {
+                return Ok(Some(FlcReply { text, confidence: c.confidence, origin: "habit".into() }));
             }
         }
         // Re-counts the WHOLE edited buffer into the line index and the log profile on every request (the hash
@@ -1134,14 +1188,17 @@ fn suggest_from_layers(args: FlcArgs) -> Result<Option<FlcReply>, String> {
             }
         }
         // what the project already writes the same way in several files comes before any guess
-        if let Some(s) = st.lines.suggest(&args.file, line_prefix) {
+        let repeated = st.lines.suggest(&args.file, line_prefix);
+        drop(st);
+        if let Some(s) = repeated {
             // a repeated line written under another receiver may chain onto the `)` of a call here that does not have the
-            // member (`foo(x.build()` + `).get();`): kept only as far as the index can follow it
-            if let Some(text) = without_unproven_chain(&args.file, &source, args.offset, s.text) {
-                return Ok(Some(FlcReply { text, confidence: s.share, origin: "project".into() }));
+            // member (`foo(x.build()` + `).get();`): kept only as far as the index can follow it. Checked like every other
+            // layer: a line repeated elsewhere can still name a variable this method does not have.
+            let kept = without_unproven_chain(&args.file, &source, args.offset, s.text).and_then(|text| checked(&settings, &args.file, &source, args.offset, text));
+            if let Some(text) = kept {
+                return Ok(Some(FlcReply { text, confidence: bennu_flc::prelude::confidence(s.share, s.files as u32), origin: "project".into() }));
             }
         }
-        drop(st);
         // the argument the project always passes at this place (`.filter(Boolean.FALSE::equals)`)
         // `list.toArray(` wants `Item[]::new`: the collection knows its element type
         if let Some(a) = crate::flc_arglist::array_constructor(&args.file, &source, args.offset) {
@@ -1153,20 +1210,20 @@ fn suggest_from_layers(args: FlcArgs) -> Result<Option<FlcReply>, String> {
         }
         // the position wants a class: how this code makes one, before any guess
         if let Some(a) = crate::flc_arglist::creation(&args.file, &source, args.offset).filter(|_| settings.layer_creation) {
-            if !(settings.check && crate::flc_check::invents(&args.file, &source, args.offset, &a.text)) {
-                return Ok(Some(FlcReply { text: a.text, confidence: a.confidence, origin: "arguments".into() }));
+            if let Some(text) = checked(&settings, &args.file, &source, args.offset, a.text) {
+                return Ok(Some(FlcReply { text, confidence: a.confidence, origin: "arguments".into() }));
             }
         }
         // (a habit written for another method may name a variable this one does not have: the code checks decide)
         if let Some(h) = crate::flc_habits::suggest(&args.file, &source, args.offset).filter(|_| settings.layer_habits) {
-            if !(settings.check && crate::flc_check::invents(&args.file, &source, args.offset, &h.text)) {
-                return Ok(Some(FlcReply { text: h.text, confidence: h.confidence, origin: "habit".into() }));
+            if let Some(text) = checked(&settings, &args.file, &source, args.offset, h.text) {
+                return Ok(Some(FlcReply { text, confidence: h.confidence, origin: "habit".into() }));
             }
         }
         // the usual call on a variable (`bao.toByteArray()`), with the nearest variable that has the method
         if let Some(m) = crate::flc_member_args::suggest(&args.file, &source, args.offset) {
-            if !(settings.check && crate::flc_check::invents(&args.file, &source, args.offset, &m.text)) {
-                return Ok(Some(FlcReply { text: m.text, confidence: m.confidence, origin: "habit".into() }));
+            if let Some(text) = checked(&settings, &args.file, &source, args.offset, m.text) {
+                return Ok(Some(FlcReply { text, confidence: m.confidence, origin: "habit".into() }));
             }
         }
         // the arguments after the first, where the caret follows a comma: each as certain as its own type makes it
@@ -1186,8 +1243,8 @@ fn suggest_from_layers(args: FlcArgs) -> Result<Option<FlcReply>, String> {
     // The bench first read this layer as stealing lines from the model; judged as far as it writes, it is right more often than the
     // model on the lines it takes (75% against 41%), and its confidence tracks its precision.
     let copied = if settings.enabled && settings.layer_ngram {
-        crate::flc_ngram::suggest(line_prefix)
-            .filter(|g| !(settings.check && crate::flc_check::invents(&args.file, &source, args.offset, &g.text)))
+        crate::flc_ngram::suggest(&args.file, &crate::flc_locality::without_caret_line(&source, args.offset), line_prefix)
+            .and_then(|g| checked(&settings, &args.file, &source, args.offset, g.text).map(|text| crate::flc_ngram::Copied { text, confidence: g.confidence }))
     } else {
         None
     };
@@ -1345,6 +1402,9 @@ mod tests {
         let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
         let mut config = BennuConfig::default();
         config.flc_logs = true;
+        // the buffer below names a `repository` it does not declare: Bennu's check would rightly drop the line, and this test is
+        // about the repeated-lines layer, not the check
+        config.flc_check = false;
         apply_flc_settings(&config);
         let guard = "class G {\n    Order find(long id) {\n        return repository.findOrderById(id).orElseThrow(OrderNotFoundException::new);\n    }\n}\n";
         for name in ["G1", "G2", "G3"] {

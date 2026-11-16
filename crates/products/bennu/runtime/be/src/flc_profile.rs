@@ -81,6 +81,10 @@ impl Store {
     }
 
     fn standard() -> Self {
+        // a test never writes into the user's data folder: every scan in a test would leave a profile there
+        if cfg!(test) {
+            return Store::new(std::env::temp_dir().join(format!("arbor-flc-profiles-test-{}", std::process::id())));
+        }
         Store::new(arbor_core::prelude::bennu_data_dir().join("flc"))
     }
 
@@ -355,6 +359,7 @@ fn bennu_flc_forget(_ctx: &BennuState) -> Result<(), String> {
     crate::flc_member_args::clear();
     crate::flc_created::clear();
     crate::flc_ngram::clear();
+    crate::flc_chain_next::clear();
     crate::flc_catch::clear();
     crate::flc_lambda::clear();
     crate::flc_assert::clear();

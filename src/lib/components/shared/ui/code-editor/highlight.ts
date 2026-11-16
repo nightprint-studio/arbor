@@ -47,6 +47,30 @@ function point(doc: EditorState['doc'], pos: number) {
  *  tree this editor already maintains instead of parsing a second copy. */
 const HIGHLIGHTERS = new WeakMap<EditorView, TreeSitterHighlighter>();
 
+/** The colours `text` would take at `pos` in `view`'s document (see {@link TreeSitterHighlighter.snippet}). */
+export function highlightSnippet(view: EditorView, pos: number, text: string): LeafSpan[] | null {
+  return HIGHLIGHTERS.get(view)?.snippet(pos, text) ?? null;
+}
+
+/** Fills `into` with `text`, its coloured parts as `cm-tok-<class>` spans. Text only — never markup. */
+export function renderTokens(into: HTMLElement, text: string, spans: LeafSpan[] | null): void {
+  if (!spans || spans.length === 0) {
+    into.textContent = text;
+    return;
+  }
+  let at = 0;
+  for (const sp of spans) {
+    if (sp.from < at) continue;
+    if (sp.from > at) into.append(text.slice(at, sp.from));
+    const span = document.createElement('span');
+    span.className = `cm-tok-${sp.cls}`;
+    span.textContent = text.slice(sp.from, sp.to);
+    into.append(span);
+    at = sp.to;
+  }
+  if (at < text.length) into.append(text.slice(at));
+}
+
 /** The live syntax tree of an editor built from a tree-sitter descriptor (null until the grammar has loaded
  *  and the first parse has run, or for a `cmExtension` language). */
 export function highlightTreeOf(view: EditorView): Tree | null {
@@ -78,6 +102,35 @@ class TreeSitterHighlighter {
   }
 
   destroy() { this.destroyed = true; HIGHLIGHTERS.delete(this.view); }
+
+  /** The colours `text` would take if it stood at `pos`: the document is parsed with it there, so a fragment reads as
+   *  the code around it makes it (a type in a declaration, a call after a dot). Offsets relative to `text`. `null`
+   *  until the grammar has loaded, and for a masked language, whose parse input is not the document. */
+  snippet(pos: number, text: string): LeafSpan[] | null {
+    if (!this.parser || this.lang.parseText || !text) return null;
+    const src = this.source.slice(0, pos) + text + this.source.slice(pos);
+    let tree: Tree | null = null;
+    try { tree = this.parser.parse(src); } catch { return null; }
+    if (!tree) return null;
+    const end = pos + text.length;
+    const out: LeafSpan[] = [];
+    const stack: { node: Node; parentType: string | null; field: string | null }[] = [{ node: tree.rootNode, parentType: null, field: null }];
+    while (stack.length > 0) {
+      const { node, parentType, field } = stack.pop()!;
+      if (node.endIndex <= pos || node.startIndex >= end) continue;
+      if (node.childCount === 0) {
+        const cls = this.lang.classify(node, node.isNamed, field, parentType);
+        if (cls) out.push({ from: Math.max(node.startIndex, pos) - pos, to: Math.min(node.endIndex, end) - pos, cls });
+        continue;
+      }
+      for (let i = node.childCount - 1; i >= 0; i--) {
+        const child = node.child(i);
+        if (child) stack.push({ node: child, parentType: node.type, field: node.fieldNameForChild(i) });
+      }
+    }
+    (tree as unknown as { delete?: () => void }).delete?.();
+    return out;
+  }
 
   update(u: ViewUpdate) {
     if (!this.parser) return;

@@ -37,7 +37,7 @@ export {
   inlineCompletionActive,
   type InlineCompletionOutcomeKind,
 } from './inline-completion';
-export { type SettledProposal, type SettledHandler } from './accepted-tracking';
+export { trackAccepted, type SettledProposal, type SettledHandler } from './accepted-tracking';
 // Semantic highlighting — the token layer only something that knows the types can supply
 // (a language server). Painted OVER the base highlight, never instead of it.
 export {
@@ -72,7 +72,7 @@ export {
   type CaretPreferences, type CaretStyle, type CaretWidth, type CaretBlink,
 } from './caret';
 export { intellijEditingKeymap } from './intellij-keymap';
-export { createHighlightPlugin, highlightTreeOf, streamTokenSpans, makeByteToU16, makeU16ToByte, parserReady } from './highlight';
+export { createHighlightPlugin, highlightTreeOf, highlightSnippet, renderTokens, streamTokenSpans, makeByteToU16, makeU16ToByte, parserReady } from './highlight';
 // Tab stops of an inserted completion — see `snippet-stops.ts` for why this is not CodeMirror's own
 // `snippet()`.
 export { insertWithStops, snippetStops } from './snippet-stops';

@@ -178,7 +178,7 @@ fn usual(place: &Place) -> Option<(String, f32)> {
     let key = format!("{}#{}", place.0, place.1);
     let (shape, count) = row.iter().filter(|(shape, _)| !crate::learned_rules::hidden("member_args", &key, shape)).max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))?;
     let share = *count as f32 / total as f32;
-    (*count >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| (shape.clone(), share))
+    (*count >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| (shape.clone(), bennu_flc::prelude::confidence(share, *count)))
 }
 
 /// A variable in scope whose type has the method the shape calls: the nearest one declared, as `(name, declaration)`.
@@ -273,7 +273,7 @@ mod tests {
         }
         let place = ("new ByteArrayInputStream".to_string(), 0usize);
         let (shape, share) = usual(&place).expect("a habit");
-        assert_eq!((shape.as_str(), share), (".toByteArray()", 1.0));
+        assert_eq!((shape.as_str(), share), (".toByteArray()", bennu_flc::prelude::confidence(1.0, 6)));
         (0..6).for_each(|i| remove_file(&format!("ma/U{i}.java")));
         assert!(usual(&place).is_none(), "forgotten with its files");
     }

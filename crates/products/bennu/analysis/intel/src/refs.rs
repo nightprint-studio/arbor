@@ -616,6 +616,36 @@ pub(crate) fn walk_file(
     }
 }
 
+/// The use sites in ONE file of any of `wanted` — keys whose owner is a **library** type, which the
+/// project-wide walk deliberately does not record (see [`FileWalker::records_owner`]).
+///
+/// The on-demand half of "find usages from a library class": the index cannot answer it, so the
+/// files that could contain such a use are walked again, one at a time, with library edges kept.
+/// The caller narrows the files first (a word match on the member's name); this only walks.
+pub(crate) fn foreign_usages_in(
+    path: &str,
+    source: &str,
+    resolver: &dyn TypeResolver,
+    project_types: &HashMap<String, String>,
+    wanted: &HashSet<DeclKey>,
+) -> Vec<UsageLocation> {
+    let Some(tree) = bennu_java::prelude::parse_java(source) else {
+        return Vec::new();
+    };
+    let root = tree.root_node();
+    let _parents = ParentTable::arm(root);
+    let symbols = extract_symbols_from_root(&root, source);
+    let mut walker = FileWalker::new(path, source, resolver, project_types);
+    walker.record_foreign = true;
+    walker.walk(&root, &symbols);
+    walker
+        .edges
+        .into_iter()
+        .filter(|(key, _)| wanted.contains(key))
+        .map(|(_, usage)| usage)
+        .collect()
+}
+
 /// Fold the per-file cache map into the queryable [`ReferenceIndex`].
 ///
 /// With `keep_cache` the map is also handed back as the [`RefCache`](crate::refcache::RefCache) to
@@ -897,6 +927,10 @@ struct FileWalker<'a> {
     type_binaries: std::cell::RefCell<HashMap<usize, Option<String>>>,
     /// Whether the file has any `import static` — set by [`walk`](Self::walk).
     has_static_imports: bool,
+    /// Record edges into LIBRARY members too. Off for the project-wide walk (see
+    /// [`records_owner`](Self::records_owner)); on only for [`foreign_usages_in`], which walks a
+    /// handful of files on demand to answer a question about one library member.
+    record_foreign: bool,
 }
 
 impl<'a> FileWalker<'a> {
@@ -934,6 +968,7 @@ impl<'a> FileWalker<'a> {
             scope_bindings: ScopeBindings::new(LangLevel(0)),
             type_binaries: Default::default(),
             has_static_imports: false,
+            record_foreign: false,
         }
     }
 
@@ -949,6 +984,9 @@ impl<'a> FileWalker<'a> {
     ///
     /// Resolve widely, record narrowly.
     fn records_owner(&mut self, binary: &str) -> bool {
+        if self.record_foreign {
+            return true;
+        }
         if let Some(known) = self.owner_is_project.get(binary) {
             return *known;
         }

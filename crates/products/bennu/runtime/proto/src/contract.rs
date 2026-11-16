@@ -1135,6 +1135,11 @@ pub struct FindHit {
     pub col: usize,
     /// The trimmed matching line, for the results-list preview (capped ~300 chars).
     pub preview: String,
+    /// The dependency jar the match came from, when `file` is a library class's view (its sources
+    /// or decompiled stub, written to the view cache) rather than a project file. A hit inside a jar
+    /// RESOURCE needs none: its `file` is `<jar>!/<entry>` and says so itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<String>,
 }
 
 // ── spell-check (editor niceties) ────────────────────────────────────────────

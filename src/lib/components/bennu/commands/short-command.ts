@@ -1,0 +1,941 @@
+/**
+ * The short command, in the editor: `Alt+Shift+K` opens a field in the caret's line; what is typed there is read as it is
+ * typed (after a short pause) and the code it comes to stands as ghost text under the field — or after the current method,
+ * for a new method — with how sure the engine is. `Tab` takes it, `↵` stops typing and opens what needs an answer (the
+ * questions, the reason for a silence), `Esc` goes back to the command and then closes it. A command that names an IDE
+ * action (`apri vulnerabilità`) runs it.
+ *
+ * Questions and silences never open while typing — that would be a flicker at every letter; the field's end says there is
+ * one (`? 2`, `⊘`) and `↵` shows it. While a word is half typed the last code shown stays, faded, instead of blinking out.
+ */
+
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Annotation, Prec, StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
+import { indentUnit } from '@codemirror/language';
+import { makeByteToU16, makeU16ToByte } from '$lib/components/shared/ui/code-editor/highlight';
+import { trackAccepted } from '$lib/components/shared/ui/code-editor/accepted-tracking';
+import { commandMeta, learnDismissed } from './command-learn';
+import { commandHints, commandLearnWord, commandRemember, commandRun, type CommandCode, type CommandHint, type CommandReply } from '$lib/ipc/bennu/commands';
+import { projectStore } from '$lib/stores/bennu/project.svelte';
+import { bennuSettingsStore } from '$lib/stores/bennu/settings.svelte';
+import { bennuUiStore } from '$lib/stores/bennu/ui.svelte';
+import { formatBuffer } from '$lib/ipc/bennu/format';
+import { bennuCommandsStore } from '$lib/stores/bennu/commands.svelte';
+import { applyChip, fillTemplate, percent, planInsert } from './command-text';
+import { badge, buildField, el, ghostLine, kbd, paintHints, paintMirror, questions, reasons, type Field } from './command-panel';
+import { commandIconElement } from './command-icon';
+
+/** The pause before the field asks what to offer under it. */
+const HINT_MS = 120;
+/** What the command draws. In a state field, not the plugin: block widgets (the ghost under the line, the panel) change
+ *  the editor's height, and CodeMirror takes those only from the state. */
+const setDecos = StateEffect.define<DecorationSet>();
+const decoField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setDecos)) return e.value;
+    return tr.docChanged ? value.map(tr.changes) : value;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+/** Marks the edit that writes an accepted command, so the plugin does not take it for the user typing elsewhere. */
+const written = Annotation.define<boolean>();
+
+type Phase = 'typing' | 'ghost' | 'ask' | 'silent' | 'actions';
+
+/** A widget whose DOM is built by the plugin; `version` makes a changed one redraw. */
+class DomWidget extends WidgetType {
+  constructor(readonly build: () => HTMLElement, readonly version: number, readonly id: string) {
+    super();
+  }
+  eq(other: DomWidget): boolean {
+    return other.version === this.version && other.id === this.id;
+  }
+  toDOM(): HTMLElement {
+    return this.build();
+  }
+  /** Buttons and the badge are ours; a click must not move the editor's caret (which would close the command). */
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** The field: always the same element, so the input keeps its focus and caret across redraws. */
+class FieldWidget extends WidgetType {
+  constructor(readonly field: Field) {
+    super();
+  }
+  eq(other: FieldWidget): boolean {
+    return other.field === this.field;
+  }
+  toDOM(): HTMLElement {
+    return this.field.root;
+  }
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+let lastFocused: EditorView | null = null;
+
+class ShortCommand {
+  open = false;
+  anchor = 0;
+  phase: Phase = 'typing';
+  text = '';
+  /** The last reading of the command. */
+  read: CommandReply | null = null;
+  /** The last reading that wrote code or named actions: what the ghost shows. */
+  live: CommandReply | null = null;
+  stale = false;
+  pending = false;
+  choices: number[] = [];
+  remember: boolean[] = [];
+  q = 0;
+  hit = 0;
+  whyOpen = false;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  seq = 0;
+  version = 0;
+  field: Field | null = null;
+  decorations: DecorationSet = Decoration.none;
+  /** What the field offers under it, and which one Tab takes. */
+  hints: CommandHint[] = [];
+  hintAt = 0;
+  hintTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A command written as a comment (`// lista messaggi bozza`): the comment gives way to the code. */
+  comment: { from: number; to: number } | null = null;
+
+  constructor(readonly view: EditorView) {}
+
+  update(u: ViewUpdate) {
+    if (u.focusChanged && this.view.hasFocus) lastFocused = this.view;
+    if (!this.open) return;
+    if (u.docChanged) {
+      if (u.transactions.some((tr) => tr.annotation(written))) return;
+      // typing elsewhere while the code stands in ghost: the command is over; while typing it, the line just moves (the
+      // drawing is mapped by the state field)
+      if (this.phase !== 'typing' && this.phase !== 'silent') {
+        this.close(false, true);
+        return;
+      }
+      this.anchor = u.changes.mapPos(this.anchor);
+      if (this.comment) this.comment = { from: u.changes.mapPos(this.comment.from, -1), to: u.changes.mapPos(this.comment.to, 1) };
+    } else if (u.selectionSet && this.view.hasFocus && (this.phase === 'ghost' || this.phase === 'ask' || this.phase === 'actions')) {
+      this.close(false, true);
+    }
+  }
+
+  destroy() {
+    clearTimeout(this.timer);
+    if (lastFocused === this.view) lastFocused = null;
+  }
+
+  start() {
+    if (this.open) this.close(false, false);
+    const sel = this.view.state.selection.main;
+    this.open = true;
+    this.anchor = sel.head;
+    this.phase = 'typing';
+    this.text = '';
+    this.comment = null;
+    // the caret on a comment that says what to write: the comment is the command, and the code takes its place
+    const line = this.view.state.doc.lineAt(sel.head);
+    const said = bennuSettingsStore.commands.comment ? /^(\s*)\/\/\s*(\S.*?)\s*$/.exec(line.text) : null;
+    if (said) {
+      this.comment = { from: line.from + said[1].length, to: line.to };
+      this.anchor = this.comment.from;
+      this.text = said[2];
+    }
+    this.read = this.live = null;
+    this.stale = this.pending = this.whyOpen = false;
+    this.hints = [];
+    this.field = buildField('lista messaggi bozza · metodo che conta i messaggi per stato · apri vulnerabilità');
+    this.field.input.value = this.text;
+    this.wireField(this.field);
+    void bennuCommandsStore.publish(true);
+    this.refresh();
+    requestAnimationFrame(() => {
+      this.field?.input.focus();
+      if (this.text) void this.run();
+    });
+    this.scheduleHints(0);
+  }
+
+  /** Ends the command. `later` from inside an editor update, where a dispatch is not allowed: the drawing goes next tick. */
+  close(focusEditor: boolean, later = false) {
+    clearTimeout(this.hintTimer);
+    this.hints = [];
+    // closed with an answer standing and nothing written: passed over
+    const shown = this.live?.outcome;
+    if (focusEditor && this.open && shown?.kind === 'code') learnDismissed(shown);
+    clearTimeout(this.timer);
+    this.open = false;
+    this.seq++;
+    this.field = null;
+    this.decorations = Decoration.none;
+    this.view.dom.classList.remove('cm-sc-stale');
+    const clear = () => { if (!this.open) this.view.dispatch({ effects: setDecos.of(Decoration.none) }); };
+    if (later) queueMicrotask(clear);
+    else clear();
+    if (focusEditor) this.view.focus();
+  }
+
+  /** Rebuild the decorations and make the editor draw them. */
+  refresh() {
+    this.rebuild();
+    this.view.dispatch({ effects: setDecos.of(this.decorations) });
+  }
+
+  private wireField(f: Field) {
+    f.input.addEventListener('input', () => {
+      this.text = f.input.value;
+      if (this.phase === 'silent') this.phase = 'typing';
+      this.pending = true;
+      if (this.live) this.stale = true;
+      this.view.dom.classList.toggle('cm-sc-stale', this.stale);
+      paintMirror(f.mirror, this.text, this.read?.words ?? null);
+      this.paintState();
+      clearTimeout(this.timer);
+      // the ghost is not redrawn per keystroke (it is parsed for its colours): it only fades until the reading comes back
+      this.timer = setTimeout(() => void this.run(), bennuSettingsStore.commands.debounceMs);
+      this.scheduleHints(HINT_MS);
+    });
+    f.input.addEventListener('keydown', (e) => this.fieldKey(e));
+    f.input.addEventListener('scroll', () => { f.mirror.scrollLeft = f.input.scrollLeft; });
+  }
+
+  /** Asks what the field offers for what is typed now, after `wait`. */
+  private scheduleHints(wait: number) {
+    clearTimeout(this.hintTimer);
+    this.hintTimer = setTimeout(() => void this.loadHints(), wait);
+  }
+
+  private async loadHints() {
+    const f = this.field;
+    if (!f || !this.open) return;
+    const text = this.text;
+    const src = this.view.state.doc.toString();
+    const root = projectStore.project?.root ?? '';
+    const file = projectStore.activeFilePath ?? '';
+    const got = await commandHints(root, file, src, makeU16ToByte(src)(this.anchor), text).catch(() => null);
+    if (!got || f !== this.field || text !== this.text) return;
+    const wanted = bennuSettingsStore.commands;
+    this.hints = text.trim() ? (wanted.hints ? got.complete : []) : wanted.suggest ? got.suggest : [];
+    this.hintAt = 0;
+    this.paintHints();
+  }
+
+  private paintHints() {
+    if (this.field) paintHints(this.field.hints, this.hints, this.hintAt, (i) => this.takeHint(i));
+  }
+
+  /** A hint taken: a word finishes the one typed; a command fills the field (its `…` is where to go on). */
+  private takeHint(i: number) {
+    const h = this.hints[i];
+    const f = this.field;
+    if (!h || !f) return;
+    this.text = h.kind === 'command' ? h.text.replace(/\s*…$/, ' ').replace(/…/, '').trimStart() : this.text.replace(/\S*$/, `${h.text} `);
+    f.input.value = this.text;
+    f.input.setSelectionRange(this.text.length, this.text.length);
+    f.input.dispatchEvent(new Event('input'));
+    this.hints = [];
+    this.paintHints();
+  }
+
+  private fieldKey(e: KeyboardEvent) {
+    const mod = e.ctrlKey || e.metaKey;
+    // editing the text is the input's own: word moves and selections (Ctrl/Option+arrows, Shift, Home/End), deleting, the
+    // clipboard and undo go to it and no further — the editor and the window would take them for themselves
+    const editing = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Backspace', 'Delete'].includes(e.key)
+      || (mod && ['a', 'c', 'v', 'x', 'z', 'y'].includes(e.key.toLowerCase()));
+    if (editing) {
+      e.stopPropagation();
+      return;
+    }
+    // the hints under the field take the arrows and Tab while they show
+    if (this.hints.length > 0 && !mod) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); e.stopPropagation();
+        const n = this.hints.length;
+        this.hintAt = (this.hintAt + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+        this.paintHints();
+        return;
+      }
+      // Tab or Enter on an open list takes the word picked; Enter runs the command once the list is gone
+      if ((e.key === 'Tab' && !e.shiftKey) || e.key === 'Enter') {
+        e.preventDefault(); e.stopPropagation();
+        this.takeHint(this.hintAt);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        this.hints = [];
+        this.paintHints();
+        return;
+      }
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      this.close(true);
+    } else if (e.key === 'Enter') {
+      e.preventDefault(); e.stopPropagation();
+      // the answer takes the place under the field: the hints go, or they would cover it
+      this.hints = [];
+      this.paintHints();
+      void this.finish(mod);
+    } else if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault(); e.stopPropagation();
+      void this.tab();
+    } else if (e.altKey && e.shiftKey && e.code === 'KeyW') {
+      e.preventDefault(); e.stopPropagation();
+      this.whyOpen = !this.whyOpen;
+      this.refresh();
+    } else if (e.altKey && e.shiftKey && e.code === 'KeyY') {
+      e.preventDefault(); e.stopPropagation();
+      this.openWhy();
+    }
+  }
+
+  /** Reads the command now. */
+  async run(): Promise<void> {
+    clearTimeout(this.timer);
+    const mine = ++this.seq;
+    const text = this.text;
+    if (!text.trim()) {
+      this.read = this.live = null;
+      this.pending = this.stale = false;
+      this.afterRead();
+      return;
+    }
+    this.pending = true;
+    const src = this.view.state.doc.toString();
+    const root = projectStore.project?.root ?? '';
+    const file = projectStore.activeFilePath ?? '';
+    let reply: CommandReply | null = null;
+    try {
+      reply = await commandRun(root, file, src, makeU16ToByte(src)(this.anchor), text);
+    } catch {
+      reply = null;
+    }
+    if (mine !== this.seq || !this.open) return;
+    this.pending = false;
+    const midWord = !/\s$/.test(text);
+    this.read = reply;
+    if (reply && reply.outcome.kind !== 'silent') {
+      const same = this.live?.outcome.kind === reply.outcome.kind && JSON.stringify(this.live.outcome) === JSON.stringify(reply.outcome);
+      if (!same) {
+        const asks = reply.outcome.kind === 'code' ? reply.outcome.asks : [];
+        this.choices = asks.map((a) => a.preselect);
+        this.remember = asks.map(() => false);
+        this.q = 0;
+        this.hit = 0;
+      }
+      this.live = reply;
+      this.stale = false;
+    } else if (reply && midWord && this.live) {
+      this.stale = true;
+    } else {
+      this.live = null;
+      this.stale = false;
+    }
+    this.afterRead();
+  }
+
+  private afterRead() {
+    this.view.dom.classList.toggle('cm-sc-stale', this.stale);
+    if (this.field) paintMirror(this.field.mirror, this.text, this.read?.words ?? null);
+    this.refresh();
+  }
+
+  /** ↵ while typing: done — the question, the silence, the code moved into the line, or the action. */
+  async finish(force: boolean) {
+    if (this.pending || this.stale || this.read === null) await this.run();
+    const o = this.read?.outcome;
+    if (!o) return;
+    // an answer is read where it stands; a word taught is kept on ↵
+    if (o.kind === 'answer') {
+      if (o.learn) {
+        const [word, name] = o.learn;
+        void commandLearnWord(projectStore.project?.root ?? '', word, name).catch(() => {});
+      }
+      this.close(true);
+      return;
+    }
+    if (o.kind === 'silent') {
+      this.phase = 'silent';
+      this.live = null;
+      this.refresh();
+      return;
+    }
+    this.live = this.read;
+    this.stale = false;
+    if (o.kind === 'actions') {
+      if (o.hits.length === 1) {
+        this.runAction();
+        return;
+      }
+      this.phase = 'actions';
+    } else if (force && o.asks.length === 0) {
+      this.accept(true);
+      return;
+    } else {
+      this.phase = o.asks.length > 0 ? 'ask' : 'ghost';
+    }
+    this.view.focus();
+    this.refresh();
+  }
+
+  /** Tab while typing takes the ghost as it is; a question, a silence or several actions still need ↵. */
+  async tab() {
+    if (this.pending || this.stale || this.read === null) await this.run();
+    const o = this.read?.outcome;
+    if (o?.kind === 'code' && o.asks.length === 0) this.accept(false);
+    else if (o?.kind === 'actions' && o.hits.length === 1) this.runAction();
+    else await this.finish(false);
+  }
+
+  accept(force: boolean): boolean {
+    const o = this.live?.outcome;
+    if (!o) return false;
+    if (o.kind === 'actions') return this.runAction();
+    if (o.kind !== 'code') return false;
+    if (o.danger && !force) {
+      const b = this.view.dom.querySelector('.cm-sc-badge');
+      b?.classList.remove('cm-sc-shake');
+      void (b as HTMLElement | null)?.offsetWidth;
+      b?.classList.add('cm-sc-shake');
+      return true;
+    }
+    this.write(o);
+    return true;
+  }
+
+  private write(code: CommandCode) {
+    const state = this.view.state;
+    const src = state.doc.toString();
+    const plan = planInsert(code, this.choices, src, this.anchor, state.facet(indentUnit));
+    // a command written as a comment: the comment goes, the code stands in its place
+    if (this.comment) {
+      const c = this.comment;
+      const here = plan.here ? plan.changes.find((ch) => ch.from === this.anchor && ch.to === this.anchor) : undefined;
+      if (here) here.to = c.to;
+      else plan.changes.push({ from: c.from, to: c.to, insert: '' });
+    }
+    const root = projectStore.project?.root ?? '';
+    code.asks.forEach((a, i) => {
+      const opt = a.options[this.choices[i] ?? a.preselect];
+      if (opt) void commandRemember(root, a.key, opt.label, this.remember[i] ?? false).catch(() => {});
+    });
+    this.close(false, true);
+    const changes = state.changes(plan.changes);
+    const caret = plan.here ? changes.mapPos(plan.here.at, 1) : state.selection.main.head;
+    // the code written at the caret is followed until the user is done with it: what became of it is learned from
+    const effects: StateEffect<unknown>[] = [setDecos.of(Decoration.none)];
+    if (plan.here) {
+      const from = changes.mapPos(plan.here.at, -1);
+      const ghost = plan.changes[0]?.insert ?? '';
+      effects.push(trackAccepted.of({ from, to: from + ghost.length, ghost, meta: commandMeta(code, this.read?.words ?? [], root) }));
+    }
+    this.view.dispatch({ changes, selection: { anchor: caret }, effects, annotations: written.of(true), scrollIntoView: true, userEvent: 'input.complete' });
+    // the code written, laid out in the project's style
+    const main = plan.here ? plan.changes[0] : plan.changes.find((c) => c.insert.includes(fillTemplate(code.template, code.asks, this.choices).split('\n')[0]));
+    if (main && bennuSettingsStore.commands.format) {
+      const from = changes.mapPos(main.from, -1);
+      void this.formatWritten(from, from + main.insert.length);
+    }
+    this.view.focus();
+  }
+
+  /** «Why?» in the Short commands window: every call this command could be, here, with its score — to say which was
+   *  meant. */
+  openWhy(): boolean {
+    if (!this.open || !this.text.trim()) return false;
+    const src = this.view.state.doc.toString();
+    const file = projectStore.activeFilePath ?? '';
+    bennuUiStore.openCommands({ command: this.text, context: { file, source: src, offset: makeU16ToByte(src)(this.anchor) } });
+    this.close(false, true);
+    return true;
+  }
+
+  /** Lays out `from..to` with the formatter, if the document has not moved on meanwhile. */
+  private async formatWritten(from: number, to: number) {
+    const view = this.view;
+    const file = projectStore.activeFilePath;
+    if (!file) return;
+    const src = view.state.doc.toString();
+    const toByte = makeU16ToByte(src);
+    const edits = await formatBuffer(file, src, undefined, undefined, { start: toByte(from), end: toByte(to) }).catch(() => []);
+    if (!edits.length || view.state.doc.toString() !== src) return;
+    const toU16 = makeByteToU16(src);
+    view.dispatch({ changes: edits.map((e) => ({ from: toU16(e.start), to: toU16(e.end), insert: e.new_text })), annotations: written.of(true), userEvent: 'input.format' });
+  }
+
+  runAction(): boolean {
+    const o = this.live?.outcome ?? this.read?.outcome;
+    if (o?.kind !== 'actions') return false;
+    const hit = o.hits[this.hit] ?? o.hits[0];
+    this.close(true);
+    if (hit && !bennuCommandsStore.run(hit.id, hit.arg)) {
+      // the window has no such action now (its condition is false): say so where the command was
+      console.warn(`short command: action ${hit.id} is not available here`);
+    }
+    return true;
+  }
+
+  /** Keys while the ghost stands (the editor has the focus). */
+  key(name: string): boolean {
+    if (!this.open || this.phase === 'typing' || this.phase === 'silent') return false;
+    const o = this.live?.outcome;
+    if (name === 'Escape') {
+      this.phase = 'typing';
+      this.refresh();
+      requestAnimationFrame(() => this.field?.input.focus());
+      return true;
+    }
+    if (name === 'Tab' || name === 'Enter') return this.accept(false);
+    if (name === 'Mod-Enter') return this.accept(true);
+    if (name === 'Alt-Shift-w') {
+      this.whyOpen = !this.whyOpen;
+      this.refresh();
+      return true;
+    }
+    if (this.phase === 'actions' && o?.kind === 'actions') {
+      const n = o.hits.length;
+      if (name === 'ArrowDown') this.hit = (this.hit + 1) % n;
+      else if (name === 'ArrowUp') this.hit = (this.hit + n - 1) % n;
+      else return false;
+      this.refresh();
+      return true;
+    }
+    if (this.phase === 'ask' && o?.kind === 'code' && o.asks.length > 0) {
+      const asks = o.asks;
+      const n = asks[this.q].options.length;
+      const cur = this.choices[this.q] ?? asks[this.q].preselect;
+      if (name === 'ArrowDown') this.choices[this.q] = (cur + 1) % n;
+      else if (name === 'ArrowUp') this.choices[this.q] = (cur + n - 1) % n;
+      else if (name === 'ArrowRight') this.q = (this.q + 1) % asks.length;
+      else if (name === 'ArrowLeft') this.q = (this.q + asks.length - 1) % asks.length;
+      else if (/^Alt-[1-9]$/.test(name)) {
+        const i = Number(name.slice(4)) - 1;
+        if (i >= n) return false;
+        this.choices[this.q] = i;
+      } else return false;
+      this.refresh();
+      return true;
+    }
+    return false;
+  }
+
+  private paintState() {
+    const f = this.field;
+    if (!f) return;
+    const o = this.read?.outcome;
+    const midWord = this.text && !/\s$/.test(this.text);
+    let cls = '';
+    let label = '';
+    let title = '';
+    if (this.pending) [label, title] = ['…', 'sto leggendo'];
+    else if (!o) [label, title] = ['', ''];
+    else if (o.kind === 'silent') [cls, label, title] = midWord ? ['', '…', 'parola a metà'] : ['off', '⊘', 'non scrivo niente: ↵ per il motivo'];
+    else if (o.kind === 'answer') [cls, label, title] = ['act', o.learn ? '✎' : 'ℹ', o.learn ? '↵ la impara' : 'una risposta: ↵ chiude'];
+    else if (o.kind === 'actions') [cls, label, title] = ['act', o.hits.length > 1 ? `▶ ${o.hits.length}` : '▶', o.hits.length > 1 ? 'più azioni: ↵ per scegliere' : '↵ la esegue'];
+    else if (o.asks.length > 0) [cls, label, title] = ['ask', `? ${o.asks.length}`, o.asks.length > 1 ? `${o.asks.length} domande: ↵` : 'una domanda: ↵'];
+    else [cls, label, title] = [o.confidence >= 0.8 ? 'ok' : o.confidence >= 0.6 ? 'mid' : 'low', percent(o.confidence), 'Tab accetta'];
+    f.state.className = `cm-sc-state${cls ? ` cm-sc-st-${cls}` : ''}`;
+    f.state.textContent = label;
+    f.state.title = title;
+    f.state.hidden = !label;
+  }
+
+  private rebuild() {
+    if (!this.open) {
+      this.decorations = Decoration.none;
+      return;
+    }
+    this.version++;
+    const v = this.version;
+    const view = this.view;
+    const doc = view.state.doc;
+    const decos: Range<Decoration>[] = [];
+    const typing = this.phase === 'typing' || this.phase === 'silent';
+    const anchorLine = doc.lineAt(this.anchor);
+    const indent = /^[ \t]*/.exec(anchorLine.text)?.[0] ?? '';
+    if (typing && this.field) {
+      decos.push(Decoration.widget({ widget: new FieldWidget(this.field), side: 1 }).range(this.anchor));
+      this.paintState();
+    }
+    const o = this.live?.outcome;
+    let panelAt = anchorLine.to;
+    if (o?.kind === 'code') {
+      const code = fillTemplate(o.template, o.asks, this.choices);
+      const lines = code.split('\n');
+      const extra = o.danger ? 'elimina TUTTO' : o.inject ? '+ campo' : '';
+      const badgeEl = () => {
+        const b = badge(o.confidence, extra);
+        b.addEventListener('mousedown', (e) => { e.preventDefault(); this.whyOpen = !this.whyOpen; this.refresh(); });
+        return b;
+      };
+      const rowCls = `cm-sc-row${o.danger ? ' cm-sc-danger' : ''}`;
+      if (o.placement === 'here') {
+        const stmts = lines;
+        if (typing) {
+          decos.push(Decoration.widget({
+            widget: new DomWidget(() => {
+              const box = el('div', rowCls);
+              stmts.forEach((l, i) => {
+                const row = el('div');
+                row.append(ghostLine(view, l, this.anchor, indent));
+                if (i === 0) row.append(badgeEl());
+                box.append(row);
+              });
+              return box;
+            }, v, 'ghost'),
+            block: true,
+            side: 1,
+          }).range(anchorLine.to));
+        } else {
+          decos.push(Decoration.widget({
+            widget: new DomWidget(() => {
+              const span = el('span', 'cm-sc-inline');
+              span.append(ghostLine(view, stmts[0], this.anchor, ''), badgeEl());
+              return span;
+            }, v, 'ghost-inline'),
+            side: 1,
+          }).range(this.anchor));
+          if (stmts.length > 1) {
+            decos.push(Decoration.widget({
+              widget: new DomWidget(() => {
+                const box = el('div', rowCls);
+                stmts.slice(1).forEach((l) => { const row = el('div'); row.append(ghostLine(view, l, this.anchor, indent)); box.append(row); });
+                return box;
+              }, v, 'ghost-rest'),
+              block: true,
+              side: 1,
+            }).range(anchorLine.to));
+          }
+        }
+      }
+      // where a new member goes: the method asked for, and/or the helper the code calls (a sorting algorithm)
+      const memberLines = [...(o.placement === 'member' ? lines : []), ...(o.extra_member ? [...(o.placement === 'member' ? [''] : []), ...o.extra_member.split('\n')] : [])];
+      if (memberLines.length > 0) {
+        const src = doc.toString();
+        const at = Math.min(makeByteToU16(src)(o.member_at), doc.length);
+        const beforeBrace = src[at] === '}';
+        const memberLine = doc.lineAt(at);
+        const mIndent = (/^[ \t]*/.exec(memberLine.text)?.[0] ?? '') + (beforeBrace ? view.state.facet(indentUnit) : '');
+        if (!typing && o.placement === 'member') {
+          decos.push(Decoration.widget({
+            widget: new DomWidget(() => {
+              const m = el('span', 'cm-sc-marker');
+              m.append(commandIconElement(12), ` ${this.text} → nuovo membro più sotto`);
+              return m;
+            }, v, 'marker'),
+            side: 1,
+          }).range(this.anchor));
+        }
+        const pos = beforeBrace ? memberLine.from : memberLine.to;
+        decos.push(Decoration.widget({
+          widget: new DomWidget(() => {
+            const box = el('div', rowCls);
+            if (!beforeBrace) box.append(el('div', '', ' '));
+            memberLines.forEach((l, i) => {
+              const row = el('div');
+              row.append(ghostLine(view, l, pos, l ? mIndent : ''));
+              // the badge sits on the first line of the code asked for: here at the caret when only the helper comes down here
+              if (i === 0 && o.placement === 'member') row.append(badgeEl());
+              box.append(row);
+            });
+            return box;
+          }, v, 'member'),
+          block: true,
+          side: beforeBrace ? -1 : 1,
+        }).range(pos));
+        if (!typing && o.placement === 'member') panelAt = beforeBrace ? memberLine.from : memberLine.to;
+      }
+      if (o.inject) {
+        const src = doc.toString();
+        const at = Math.min(makeByteToU16(src)(o.inject_at), doc.length);
+        const line = doc.lineAt(at);
+        decos.push(Decoration.widget({
+          widget: new DomWidget(() => {
+            const box = el('div', 'cm-sc-row');
+            const fieldIndent = /^[ \t]*/.exec(line.text)?.[0] || view.state.facet(indentUnit);
+            for (const l of (o.inject ?? '').split('\n')) {
+              const row = el('div');
+              row.append(ghostLine(view, l, line.to, fieldIndent));
+              box.append(row);
+            }
+            return box;
+          }, v, 'inject'),
+          block: true,
+          side: 1,
+        }).range(line.to));
+      }
+    } else if (o?.kind === 'actions' && (typing || this.phase === 'actions')) {
+      decos.push(Decoration.widget({
+        widget: new DomWidget(() => {
+          const box = el('div', 'cm-sc-row cm-sc-action');
+          const hits = this.phase === 'actions' ? o.hits : o.hits.slice(0, 1);
+          hits.forEach((h, i) => {
+            const row = el('div', `cm-sc-hit${this.phase === 'actions' && i === this.hit ? ' cm-sc-sel' : ''}`);
+            row.append(indent, el('span', 'cm-sc-play', '▶ '), el('span', '', h.title));
+            if (i === 0 && this.phase !== 'actions') row.append(el('span', 'cm-sc-hint', o.hits.length > 1 ? `  e altre ${o.hits.length - 1}: ↵ per scegliere` : '  ↵ per eseguirla'));
+            row.addEventListener('mousedown', (e) => { e.preventDefault(); this.hit = i; this.runAction(); });
+            box.append(row);
+          });
+          return box;
+        }, v, 'actions'),
+        block: true,
+        side: 1,
+      }).range(anchorLine.to));
+    }
+    const panel = this.panel();
+    if (panel) {
+      decos.push(Decoration.widget({ widget: new DomWidget(panel, v, 'panel'), block: true, side: 2 }).range(panelAt));
+    }
+    this.decorations = Decoration.set(decos, true);
+  }
+
+  /** The panel under the ghost, or `null` when nothing needs saying. */
+  private panel(): (() => HTMLElement) | null {
+    const o = this.live?.outcome;
+    const r = this.read?.outcome;
+    // an answer shows as it is typed: it costs nothing to read
+    if (r?.kind === 'answer') {
+      return () => {
+        const p = el('div', 'cm-sc-panel cm-sc-answer');
+        p.append(el('div', 'cm-sc-title', r.title));
+        for (const l of r.lines) p.append(el('div', 'cm-sc-answer-line', l));
+        const keys = el('div', 'cm-sc-keys-row');
+        keys.append(kbd('↵'), el('span', '', r.learn ? ' la impara  ·  ' : ' chiude  ·  '), kbd('Esc'), el('span', '', ' torna al codice'));
+        p.append(keys);
+        return p;
+      };
+    }
+    if (this.phase === 'silent' && r?.kind === 'silent') {
+      return () => {
+        const p = el('div', 'cm-sc-panel');
+        p.append(el('div', 'cm-sc-title', 'Non scrivo niente.'), el('div', '', r.why));
+        if (r.chips.length > 0) {
+          const chips = el('div', 'cm-sc-chips');
+          if (r.hint) chips.append(el('span', 'cm-sc-hint', r.hint));
+          for (const c of r.chips) {
+            const b = el('button', 'cm-sc-chip', c);
+            b.type = 'button';
+            b.addEventListener('mousedown', (e) => {
+              e.preventDefault();
+              this.text = applyChip(this.text, r.replace, r.into, c);
+              if (this.field) this.field.input.value = this.text;
+              this.phase = 'typing';
+              void this.run();
+              requestAnimationFrame(() => this.field?.input.focus());
+            });
+            chips.append(b);
+          }
+          p.append(chips);
+        }
+        const keys = el('div', 'cm-sc-keys-row');
+        keys.append(el('span', '', 'correggi e '), kbd('↵'), el('span', '', '  ·  '), kbd('Esc'), el('span', '', ' chiude'));
+        p.append(keys);
+        return p;
+      };
+    }
+    if (this.phase === 'ask' && o?.kind === 'code' && o.asks.length > 0) {
+      return () => {
+        const p = el('div', 'cm-sc-panel cm-sc-ask');
+        p.append(questions(o.asks, this.choices, this.q, this.remember, (q, i) => { this.q = q; this.choices[q] = i; this.refresh(); }, (q, on) => { this.remember[q] = on; }));
+        const keys = el('div', 'cm-sc-keys-row');
+        keys.append(kbd('↑', '↓'), el('span', '', ' / '), kbd('Alt', '1'), el('span', '', ' scegli  ·  '));
+        if (o.asks.length > 1) keys.append(kbd('←', '→'), el('span', '', ' domanda  ·  '));
+        keys.append(kbd('Tab'), el('span', '', ' accetta  ·  '), kbd('Esc'), el('span', '', ' torna al comando'));
+        p.append(keys);
+        if (this.whyOpen) p.append(reasons(o.understood, o.why, o.imports));
+        return p;
+      };
+    }
+    if (!o || o.kind === 'silent') return null;
+    const why = this.whyOpen;
+    const danger = o.kind === 'code' && o.danger && this.phase === 'ghost';
+    const inject = o.kind === 'code' && o.inject && this.phase === 'ghost' && !why;
+    if (!why && !danger && !inject) return null;
+    return () => {
+      const p = el('div', `cm-sc-panel${danger ? ' cm-sc-danger-panel' : ''}`);
+      if (why) p.append(o.kind === 'code' ? reasons(o.understood, o.why, o.imports) : reasons('', o.why, []));
+      if (danger) {
+        const d = el('div');
+        d.append(el('b', '', 'Nessun valore restringe il filtro: elimina tutto. '), kbd('Tab'), el('span', '', ' non basta: '), kbd('Ctrl', '↵'), el('span', '', ' per accettarlo, oppure '), kbd('Esc'), el('span', '', ' e aggiungi un valore.'));
+        p.append(d);
+      }
+      if (inject && o.kind === 'code') {
+        const ctor = (o.extra_edits?.length ?? 0) > 0 ? ' e al costruttore (parametro e assegnazione)' : '';
+        p.append(el('div', 'cm-sc-note', `Accettando aggiungo anche ${(o.inject ?? '').replace('\n', ' ')} fra i campi${ctor}.`));
+      }
+      return p;
+    };
+  }
+}
+
+const shortCommandPlugin = ViewPlugin.fromClass(ShortCommand);
+
+/** «Why?» with no command typed: the window's Why, at the caret, for a command to write there. */
+function openWhyHere(view: EditorView): boolean {
+  if (!bennuSettingsStore.commands.enabled) return false;
+  const src = view.state.doc.toString();
+  bennuUiStore.openCommands({ tab: 'why', context: { file: projectStore.activeFilePath ?? '', source: src, offset: makeU16ToByte(src)(view.state.selection.main.head) } });
+  return true;
+}
+
+/** Opens the field at the caret of `view`. */
+export function openShortCommand(view: EditorView): boolean {
+  if (!bennuSettingsStore.commands.enabled) return false;
+  const p = view.plugin(shortCommandPlugin);
+  if (!p) return false;
+  p.start();
+  return true;
+}
+
+bennuCommandsStore.bindOpener(() => (lastFocused ? openShortCommand(lastFocused) : false));
+
+const ghostKey = (name: string) => (view: EditorView) => view.plugin(shortCommandPlugin)?.key(name) ?? false;
+
+const theme = EditorView.baseTheme({
+  '.cm-sc-field': {
+    display: 'inline-flex', alignItems: 'center', gap: '6px', verticalAlign: 'middle',
+    background: 'var(--bg-input, #111c2d)', border: '1px solid var(--border-focus, var(--accent))', borderRadius: '5px',
+    padding: '0 5px', margin: '0 2px', lineHeight: 'inherit', position: 'relative',
+  },
+  '.cm-sc-icon': { color: 'var(--accent)', display: 'inline-flex', userSelect: 'none' },
+  // the spark of the field's mark turns slowly and bobs a little. The periods are the app's fast duration scaled (6 s and
+  // 2.4 s at the default speed), so the app's animation setting slows them, and switching animations off stops them
+  '@keyframes cm-sc-spin': { from: { transform: 'rotate(0deg)' }, to: { transform: 'rotate(360deg)' } },
+  '@keyframes cm-sc-bob': { '0%, 100%': { transform: 'translateY(0.6px)' }, '50%': { transform: 'translateY(-1.4px)' } },
+  '.cm-sc-spark-spin, .cm-sc-spark-bob': { transformBox: 'fill-box', transformOrigin: 'center' },
+  '.cm-sc-icon .cm-sc-spark-spin': { animation: 'cm-sc-spin calc(var(--anim-dur-fast, 80ms) * 75) linear infinite' },
+  '.cm-sc-icon .cm-sc-spark-bob': { animation: 'cm-sc-bob calc(var(--anim-dur-fast, 80ms) * 30) ease-in-out infinite' },
+  '.cm-sc-wrap': { position: 'relative', display: 'inline-block' },
+  '.cm-sc-mirror': { position: 'absolute', inset: '0', whiteSpace: 'pre', pointerEvents: 'none', overflow: 'hidden', font: 'inherit' },
+  '.cm-sc-input': {
+    font: 'inherit', background: 'transparent', border: '0', outline: 'none', color: 'transparent', caretColor: 'var(--text-primary)',
+    width: '46ch', padding: '0', margin: '0',
+  },
+  '.cm-sc-input::placeholder': { color: 'var(--text-disabled)', fontStyle: 'italic' },
+  // CodeMirror sets a focused element's caret to its text colour, !important: ours is transparent (the coloured words are
+  // the mirror under it), so the caret would vanish
+  '.cm-content .cm-sc-input:focus': { caretColor: 'var(--text-primary) !important' },
+  '.cm-sc-hints': { display: 'none' },
+  '.cm-sc-hints.cm-sc-hints-on': {
+    display: 'flex', flexDirection: 'column', position: 'absolute', top: '100%', left: '22px', zIndex: '20', marginTop: '3px', minWidth: '260px', maxWidth: '520px',
+    background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: '6px', boxShadow: 'var(--shadow-md, 0 6px 18px rgba(0,0,0,.35))', padding: '3px',
+  },
+  '.cm-sc-sugg': { display: 'flex', gap: '10px', alignItems: 'baseline', padding: '2px 8px', borderRadius: '4px', cursor: 'pointer', whiteSpace: 'nowrap' },
+  '.cm-sc-sugg-sel': { background: 'var(--bg-selected, var(--accent-subtle))' },
+  '.cm-sc-sugg-text': { color: 'var(--text-primary)' },
+  '.cm-sc-sugg-detail': { marginLeft: 'auto', fontSize: '0.85em', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis' },
+  '.cm-sc-h-value .cm-sc-sugg-text': { color: 'var(--success)' },
+  '.cm-sc-h-field .cm-sc-sugg-text': { color: 'var(--warning)' },
+  '.cm-sc-h-verb .cm-sc-sugg-text, .cm-sc-h-command .cm-sc-sugg-text': { color: 'var(--info)' },
+  '.cm-sc-state': { fontSize: '0.8em', fontWeight: '600', padding: '0 7px', borderRadius: '99px', color: 'var(--text-muted)', background: 'var(--bg-hover)', minWidth: '24px', textAlign: 'center' },
+  '.cm-sc-st-ok': { color: 'var(--success)', background: 'var(--success-subtle)' },
+  '.cm-sc-st-mid': { color: 'var(--warning)', background: 'var(--warning-subtle)' },
+  '.cm-sc-st-low': { color: 'var(--error)', background: 'var(--error-subtle)' },
+  '.cm-sc-st-ask': { color: 'var(--info)', background: 'var(--info-subtle)' },
+  '.cm-sc-st-act': { color: 'var(--accent)', background: 'var(--accent-subtle)' },
+  '.cm-sc-st-off': { color: 'var(--error)', background: 'transparent' },
+  '.cm-sc-w-verb, .cm-sc-w-action': { color: 'var(--info)' },
+  '.cm-sc-w-entity': { color: 'var(--syntax-type, #4d9be6)' },
+  '.cm-sc-w-field': { color: 'var(--syntax-field, #9876aa)' },
+  '.cm-sc-w-value, .cm-sc-w-var': { color: 'var(--success)' },
+  '.cm-sc-w-text': { color: 'var(--syntax-string, #6a8759)' },
+  '.cm-sc-w-filler, .cm-sc-w-sep': { color: 'var(--text-muted)' },
+  '.cm-sc-w-neg': { color: 'var(--error)', fontWeight: '600' },
+  '.cm-sc-w-fixed': { color: 'var(--warning)', textDecoration: 'underline dotted' },
+  '.cm-sc-w-unknown': { color: 'var(--error)', textDecoration: 'underline wavy' },
+  // the ghost: the real colours, faded; a bar on its lines says it is not written yet
+  '.cm-sc-row': { boxShadow: 'inset 2px 0 var(--accent)', background: 'var(--accent-subtle)', whiteSpace: 'pre' },
+  '.cm-sc-row.cm-sc-danger': { boxShadow: 'inset 2px 0 var(--error)', background: 'var(--error-subtle)' },
+  '.cm-sc-ghost': { opacity: '0.55', fontStyle: 'italic', color: 'var(--text-secondary)', transition: 'opacity .12s' },
+  '&.cm-sc-stale .cm-sc-ghost': { opacity: '0.25' },
+  '.cm-sc-inline': { whiteSpace: 'pre' },
+  '.cm-sc-marker': { color: 'var(--text-muted)', fontSize: '0.9em', border: '1px dashed var(--border)', borderRadius: '5px', padding: '0 6px', display: 'inline-flex', alignItems: 'center', gap: '4px' },
+  '.cm-sc-badge': {
+    display: 'inline-flex', alignItems: 'center', marginLeft: '12px', fontSize: '0.8em', fontWeight: '600', fontStyle: 'normal',
+    padding: '0 8px', borderRadius: '99px', border: '1px solid currentColor', cursor: 'pointer', opacity: '0.95',
+  },
+  '.cm-sc-badge.cm-sc-ok': { color: 'var(--success)', background: 'var(--success-subtle)' },
+  '.cm-sc-badge.cm-sc-mid': { color: 'var(--warning)', background: 'var(--warning-subtle)' },
+  '.cm-sc-badge.cm-sc-low': { color: 'var(--error)', background: 'var(--error-subtle)' },
+  '.cm-sc-badge-extra': { fontWeight: '400', color: 'var(--text-muted)' },
+  '.cm-sc-shake': { animation: 'cm-sc-shake .22s' },
+  '@keyframes cm-sc-shake': { '25%': { transform: 'translateX(-4px)' }, '75%': { transform: 'translateX(4px)' } },
+  '.cm-sc-action': { color: 'var(--text-primary)' },
+  '.cm-sc-hit': { cursor: 'pointer', padding: '0 4px' },
+  '.cm-sc-hit.cm-sc-sel': { background: 'var(--accent-subtle)', outline: '1px solid var(--accent)' },
+  '.cm-sc-play': { color: 'var(--accent)' },
+  '.cm-sc-hint': { color: 'var(--text-muted)', fontStyle: 'italic' },
+  '.cm-sc-panel': {
+    margin: '4px 0 6px 2.5em', maxWidth: '680px', padding: '8px 11px', borderRadius: '8px', whiteSpace: 'normal',
+    background: 'var(--bg-elevated)', border: '1px solid var(--border)', boxShadow: '0 8px 24px rgba(0,0,0,.35)',
+    fontFamily: 'var(--font-ui, system-ui, sans-serif)', fontSize: '12.5px', lineHeight: '1.45', display: 'flex', flexDirection: 'column', gap: '7px',
+  },
+  '.cm-sc-ask': { borderColor: 'var(--info)' },
+  '.cm-sc-danger-panel': { borderColor: 'var(--error)' },
+  '.cm-sc-title, .cm-sc-qhead': { fontWeight: '600' },
+  '.cm-sc-n': { color: 'var(--text-muted)', fontWeight: '400' },
+  '.cm-sc-q': { display: 'flex', flexDirection: 'column', gap: '4px', padding: '5px 7px', borderRadius: '6px', border: '1px solid transparent' },
+  '.cm-sc-q.cm-sc-on': { borderColor: 'var(--info)', background: 'var(--info-subtle)' },
+  '.cm-sc-opts': { display: 'flex', flexDirection: 'column', gap: '2px' },
+  '.cm-sc-opt': {
+    display: 'flex', gap: '10px', alignItems: 'center', textAlign: 'left', padding: '3px 8px', borderRadius: '6px',
+    border: '1px solid transparent', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', font: 'inherit',
+  },
+  '.cm-sc-opt:hover': { background: 'var(--bg-hover)' },
+  '.cm-sc-opt.cm-sc-sel': { borderColor: 'var(--accent)', background: 'var(--accent-subtle)' },
+  '.cm-sc-k': { color: 'var(--text-muted)', width: '12px', fontFamily: 'var(--font-mono, monospace)' },
+  '.cm-sc-d': { color: 'var(--text-muted)' },
+  '.cm-sc-remember': { display: 'flex', gap: '6px', alignItems: 'center', color: 'var(--text-muted)', cursor: 'pointer' },
+  '.cm-sc-chips': { display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center' },
+  '.cm-sc-chip': { padding: '1px 9px', borderRadius: '99px', border: '1px solid var(--border)', background: 'var(--bg-base)', color: 'var(--text-primary)', cursor: 'pointer', font: 'inherit' },
+  '.cm-sc-chip:hover': { borderColor: 'var(--accent)' },
+  '.cm-sc-keys-row': { color: 'var(--text-muted)', fontSize: '11.5px' },
+  '.cm-sc-keys kbd': { fontFamily: 'var(--font-mono, monospace)', fontSize: '10.5px', padding: '0 4px', border: '1px solid var(--border)', borderBottomWidth: '2px', borderRadius: '4px', marginRight: '2px' },
+  '.cm-sc-why ul': { listStyle: 'none', margin: '4px 0 0', padding: '0' },
+  '.cm-sc-why li': { display: 'flex', gap: '8px', color: 'var(--text-secondary)' },
+  '.cm-sc-cost': { color: 'var(--warning)', width: '40px', textAlign: 'right', flex: 'none', fontFamily: 'var(--font-mono, monospace)' },
+  '.cm-sc-understood': { color: 'var(--text-secondary)' },
+  '.cm-sc-note': { color: 'var(--text-muted)' },
+  '.cm-sc-answer-line': { color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' },
+});
+
+/** The short command: `Alt+Shift+K` in a Java editor. */
+export function shortCommands(): Extension {
+  return [
+    decoField,
+    shortCommandPlugin,
+    theme,
+    // the chords with Alt by the key's place, not by what it types: on a Mac Option+Shift+K types «», Option+2 «™», and a
+    // keymap matching the character never sees them
+    Prec.highest(EditorView.domEventHandlers({
+      keydown(e, view) {
+        if (!e.altKey || e.ctrlKey || e.metaKey) return false;
+        let handled = false;
+        if (e.shiftKey && e.code === 'KeyK') handled = openShortCommand(view);
+        else if (e.shiftKey && e.code === 'KeyW') handled = ghostKey('Alt-Shift-w')(view);
+        else if (e.shiftKey && e.code === 'KeyY') handled = view.plugin(shortCommandPlugin)?.openWhy() || openWhyHere(view);
+        else if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) handled = ghostKey(`Alt-${e.code.slice(5)}`)(view);
+        if (handled) e.preventDefault();
+        return handled;
+      },
+    })),
+    Prec.highest(keymap.of([
+      { key: 'Tab', run: ghostKey('Tab') },
+      { key: 'Enter', run: ghostKey('Enter') },
+      { key: 'Mod-Enter', run: ghostKey('Mod-Enter') },
+      { key: 'Escape', run: ghostKey('Escape') },
+      { key: 'ArrowUp', run: ghostKey('ArrowUp') },
+      { key: 'ArrowDown', run: ghostKey('ArrowDown') },
+      { key: 'ArrowLeft', run: ghostKey('ArrowLeft') },
+      { key: 'ArrowRight', run: ghostKey('ArrowRight') },
+    ])),
+  ];
+}

@@ -1,0 +1,1515 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Short commands window — redesign mock</title>
+<style>
+  /* ── Tokens: Arbor's dark fallbacks from src/app.css ─────────────────────────────────────────── */
+  :root {
+    --bg-base:#1e1f22; --bg-elevated:#2b2d30; --bg-overlay:#3c3f41; --bg-hover:#313436; --bg-selected:#2d4b72;
+    --bg-input:#1a1b1e; --bg-modal:#23252a;
+    --border:#404348; --border-focus:#4d78cc; --border-subtle:#2e3035;
+    --text-primary:#dfe1e5; --text-secondary:#9da0a8; --text-muted:#83868d; --text-disabled:#5c5f66;
+    --accent:#3d7fff; --accent-hover:#5590ff; --accent-subtle:rgba(77,120,204,.15);
+    --success:#4dc94d; --success-subtle:rgba(95,173,86,.12);
+    --warning:#ffb52a; --warning-subtle:rgba(226,163,53,.12);
+    --error:#c75450; --error-subtle:rgba(199,84,80,.12);
+    --info:#4d78cc; --info-subtle:rgba(77,120,204,.12);
+    --sans:'Segoe UI','Inter',system-ui,-apple-system,sans-serif;
+    --mono:'JetBrains Mono','Cascadia Code','Fira Code',ui-monospace,monospace;
+    --radius-sm:4px; --radius-md:6px; --radius-lg:10px;
+    /* Modal chrome, as src/app.css + shared/Modal.svelte define it */
+    --modal-chrome-bg:var(--bg-elevated); --modal-footer-padding:7px 14px;
+    --font-size-3xs:9px; --font-size-2xs:10px; --font-size-xs:11px; --font-size-sm:12px; --font-size-md:13px;
+    --transition-fast:120ms ease;
+    /* syntax, as the editor colours Java */
+    --syn-type:#c9a26d; --syn-const:#9876aa; --syn-kw:#cc7832; --syn-str:#6a8759; --syn-ph:#5cb8c4;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; }
+  body { background:var(--bg-elevated); color:var(--text-primary); font:13px/1.5 var(--sans); }
+  button,input,textarea,select { font:inherit; color:inherit; }
+  kbd { font:10.5px/1 var(--mono); padding:2px 5px 3px; border:1px solid var(--border); border-bottom-width:2px; border-radius:var(--radius-sm);
+        color:var(--text-secondary); background:var(--bg-elevated); white-space:nowrap; }
+  code, .mono { font-family:var(--mono); font-size:12px; }
+  :focus-visible { outline:2px solid var(--border-focus); outline-offset:1px; }
+
+  /* ── Mock strip (outside the window) ─────────────────────────────────────────────────────────── */
+  .strip { height:34px; display:flex; align-items:center; gap:14px; padding:0 14px; background:#141517; border-bottom:1px solid var(--border-subtle);
+           font-size:12px; color:var(--text-secondary); }
+  .strip b { color:var(--text-primary); font-weight:600; }
+  .strip .tag { font:600 10px var(--mono); letter-spacing:.08em; color:var(--warning); border:1px solid rgba(255,181,42,.4); padding:2px 6px; border-radius:var(--radius-sm); }
+  .strip .sp { flex:1; }
+  .strip span { display:inline-flex; gap:5px; align-items:center; }
+
+  /* ── Editor backdrop ─────────────────────────────────────────────────────────────────────────── */
+  .stage { position:relative; height:calc(100vh - 34px); min-height:780px; padding:0 6px 6px; display:flex; flex-direction:column; }
+  .ide-tabs { height:34px; display:flex; align-items:center; gap:4px; padding:0 8px; color:var(--text-secondary); font-size:12px; }
+  .ide-tabs .t { padding:4px 10px; border-radius:var(--radius-md); }
+  .ide-tabs .t.on { background:var(--bg-base); color:var(--text-primary); }
+  .ide { flex:1; background:var(--bg-base); border-radius:var(--radius-lg); overflow:hidden; font:12.5px/1.8 var(--mono); padding:12px 0; color:#a9b7c6; }
+  .ide .l { display:flex; white-space:pre; }
+  .ide .n { width:52px; text-align:right; padding-right:16px; color:var(--text-disabled); flex:none; }
+  .ide .l.cur { background:rgba(77,120,204,.07); }
+  .ide .gh { color:var(--text-disabled); font-style:italic; }
+  .k { color:var(--syn-kw); } .ty { color:var(--syn-type); } .cn { color:var(--syn-const); font-style:italic; } .s { color:var(--syn-str); }
+  .ph { color:var(--syn-ph); background:rgba(92,184,196,.10); border-radius:3px; padding:0 2px; }
+  .cm { color:var(--text-muted); font-style:italic; }
+
+  .scrim { position:absolute; inset:0; background:rgba(0,0,0,.7); } /* Modal.svelte backdrop */
+  .reopen { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); display:none; text-align:center; color:var(--text-secondary); }
+  .reopen.on { display:block; }
+
+  /* ── Window ──────────────────────────────────────────────────────────────────────────────────── */
+  /* Modal.svelte: outer chrome on --bg-elevated, 1px --border-subtle, --radius-lg; the body floats on it as a --bg-base card. */
+  .win { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:1100px; height:720px; max-width:calc(100vw - 32px);
+         background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--radius-lg); box-shadow:0 24px 64px rgba(0,0,0,.5);
+         display:flex; flex-direction:column; overflow:hidden; }
+  .win.closed { display:none; }
+  /* .modal-header: 5px 14px on the chrome, no border */
+  .titlebar { flex:none; display:flex; align-items:center; gap:8px; padding:5px 14px; min-height:38px; background:var(--modal-chrome-bg); }
+  .logo { width:20px; height:20px; border-radius:5px; background:var(--accent-subtle); color:var(--accent); display:grid; place-items:center; font:700 11px var(--mono); }
+  .titlebar h1 { margin:0; font-size:var(--font-size-md); font-weight:500; }
+  .titlebar .crumb { color:var(--text-muted); font-size:12px; }
+  .titlebar .sp { flex:1; }
+  /* app.css .close-btn */
+  .close-btn { position:relative; width:20px; height:20px; border-radius:var(--radius-sm); background:transparent; color:var(--text-muted); border:0; cursor:pointer; flex:none; padding:0;
+               transition:background var(--transition-fast), color var(--transition-fast); }
+  .close-btn::before, .close-btn::after { content:''; position:absolute; left:5px; right:5px; top:50%; height:1.5px; background:currentColor; border-radius:1px; }
+  .close-btn::before { transform:translateY(-50%) rotate(45deg); }
+  .close-btn::after { transform:translateY(-50%) rotate(-45deg); }
+  .close-btn:hover { background:var(--bg-hover); color:var(--text-primary); }
+
+  .body { flex:1; min-height:0; display:flex; }
+  /* .modal-body: the --bg-base card floating on the chrome (margin 0 4px when a footer follows) */
+
+  /* nav */
+  .nav { width:184px; flex:none; padding:4px 6px 8px 8px; display:flex; flex-direction:column; gap:2px; background:transparent; }
+  .nav h3 { margin:12px 8px 4px; font:600 10.5px var(--sans); text-transform:uppercase; letter-spacing:.07em; color:var(--text-muted); }
+  .nav h3:first-child { margin-top:2px; }
+  .nav button { height:30px; display:flex; align-items:center; gap:8px; padding:0 8px; border:0; border-radius:var(--radius-md); background:transparent; cursor:pointer;
+                color:var(--text-secondary); text-align:left; }
+  .nav button svg { flex:none; opacity:.85; }
+  .nav button[data-p] { font-size:var(--font-size-md); }
+  .nav button:hover { background:var(--bg-hover); color:var(--text-primary); }
+  .nav button.on { background:var(--bg-selected); color:var(--text-primary); }
+  .nav button .lbl { flex:1; }
+  .nav button .key { font:10.5px var(--mono); color:var(--text-disabled); }
+  .nav button.on .key { color:var(--text-secondary); }
+  .nav .count { font:600 10.5px var(--mono); color:var(--warning); }
+  .nav .grow { flex:1; }
+  .nav .help { padding-top:6px; }
+
+  /* content */
+  .main { flex:1; min-width:0; display:flex; flex-direction:column; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:var(--radius-lg); margin:0 4px 0 0; overflow:hidden; }
+  .page { display:none; flex:1; min-height:0; flex-direction:column; }
+  .page.on { display:flex; }
+  .ph-head { flex:none; display:flex; align-items:flex-start; gap:16px; padding:14px 20px 12px; }
+  .ph-head h2 { margin:0; font-size:15px; font-weight:600; }
+  .ph-head p { margin:2px 0 0; color:var(--text-secondary); font-size:12.5px; max-width:620px; }
+  .ph-head .act { margin-left:auto; display:flex; gap:8px; align-items:center; flex:none; }
+  .scroll { flex:1; min-height:0; overflow:auto; padding:0 20px 20px; }
+
+  /* .modal-footer + ModalFooter's .footer-hint: on the chrome, hint in --text-secondary at --font-size-xs */
+  .statusbar { flex:none; display:flex; align-items:center; gap:14px; padding:var(--modal-footer-padding); background:var(--modal-chrome-bg);
+               color:var(--text-secondary); font-size:var(--font-size-xs); white-space:nowrap; overflow:hidden; }
+  .statusbar span { display:inline-flex; gap:5px; align-items:center; }
+  .statusbar .sp { flex:1; }
+
+  /* ── Components (one per concept) ────────────────────────────────────────────────────────────── */
+  /* app.css .btn / .btn-secondary / .btn-primary / .btn-ghost / .btn-danger, Button.svelte sizes */
+  .btn { padding:5px 12px; font-size:var(--font-size-sm); line-height:1; border:1px solid var(--border); background:var(--bg-overlay); border-radius:var(--radius-md); cursor:pointer;
+         color:var(--text-secondary); display:inline-flex; gap:6px; align-items:center; white-space:nowrap; transition:background var(--transition-fast), border-color var(--transition-fast); }
+  .btn:hover:not(:disabled) { background:var(--bg-hover); color:var(--text-primary); }
+  .btn:disabled { opacity:.45; cursor:default; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.primary:hover:not(:disabled) { background:var(--accent-hover); border-color:var(--accent-hover); color:#fff; }
+  .btn.ghost { border-color:transparent; background:transparent; color:var(--text-secondary); }
+  .btn.ghost:hover:not(:disabled) { background:var(--bg-hover); color:var(--text-primary); }
+  .btn.sm { padding:3px 9px; font-size:var(--font-size-xs); gap:5px; }
+  .btn.danger-text { background:transparent; border-color:transparent; color:var(--error); }
+  .btn.danger-text:hover:not(:disabled) { background:var(--error-subtle); border-color:var(--error); color:var(--error); }
+  .btn kbd { margin-left:2px; }
+  .btn.primary kbd { background:transparent; color:rgba(255,255,255,.85); border-color:rgba(255,255,255,.35); }
+
+  /* Input.svelte */
+  .input { height:28px; padding:0 9px; background:var(--bg-input); border:1px solid var(--border); border-radius:var(--radius-md); outline:none; min-width:0; font-size:var(--font-size-sm); color:var(--text-primary); }
+  .input:focus { border-color:var(--border-focus); }
+  .input::placeholder { color:var(--text-disabled); }
+
+  /* FilterInput.svelte — 24px, bg-input, border-subtle, search icon, clear, plus a count beside it */
+  .fbar { display:flex; align-items:center; gap:8px; margin:0 0 8px; flex-wrap:wrap; }
+  .filter-input { flex:1; min-width:160px; display:flex; align-items:center; gap:6px; height:24px; padding:0 7px; background:var(--bg-input);
+                  border:1px solid var(--border-subtle); border-radius:var(--radius-md); color:var(--text-muted); }
+  .filter-input:focus-within { border-color:var(--border-focus); }
+  .filter-input input { flex:1; min-width:0; background:transparent; border:0; outline:none; color:var(--text-primary); font-size:var(--font-size-sm); }
+  .filter-input input::placeholder { color:var(--text-disabled); }
+  .filter-input kbd { font-size:9.5px; padding:1px 4px 2px; }
+  .filter-input:focus-within kbd, .filter-input.has-q kbd { display:none; }
+  .fi-clear { display:none; align-items:center; justify-content:center; width:16px; height:16px; flex:none; background:transparent; border:0; border-radius:50%; color:var(--text-muted); cursor:pointer; padding:0; font-size:12px; line-height:1; }
+  .filter-input.has-q .fi-clear { display:flex; }
+  .fi-clear:hover { background:var(--bg-hover); color:var(--text-primary); }
+  .fcount { font-size:var(--font-size-xs); color:var(--text-muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .fcount b { color:var(--text-primary); font-weight:600; }
+  .fchips { display:inline-flex; gap:4px; flex-wrap:wrap; }
+  .fchip { height:22px; padding:0 8px; border:1px solid var(--border-subtle); border-radius:99px; background:transparent; color:var(--text-secondary); font-size:var(--font-size-xs); cursor:pointer; display:inline-flex; align-items:center; gap:5px; }
+  .fchip:hover { background:var(--bg-hover); color:var(--text-primary); }
+  .fchip.on { background:var(--accent-subtle); border-color:color-mix(in srgb, var(--accent) 35%, transparent); color:var(--text-primary); }
+  .fchip .n { color:var(--text-muted); font-variant-numeric:tabular-nums; }
+  .fhide { display:none !important; }
+  .fdim { opacity:.28; }
+  .fempty { padding:14px; text-align:center; color:var(--text-muted); font-size:var(--font-size-sm); }
+  .input.mono { font:12.5px var(--mono); }
+
+  .seg { display:inline-flex; padding:2px; background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:var(--radius-md); flex:none; }
+  .seg button { height:24px; padding:0 10px; border:0; border-radius:4px; background:transparent; cursor:pointer; color:var(--text-secondary); font-size:12px; }
+  .seg button.on { background:var(--bg-overlay); color:var(--text-primary); }
+
+  /* source badge: where something comes from — neutral, never a state colour */
+  /* Badge.svelte variant="pill" + dot */
+  .src { display:inline-flex; align-items:center; gap:4px; height:16px; padding:1px 6px; border-radius:999px; font-size:var(--font-size-2xs); font-weight:600; line-height:1;
+         background:rgba(255,255,255,.06); color:var(--text-secondary); white-space:nowrap; flex:none; }
+  .src::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--text-disabled); }
+  .src.project::before { background:var(--accent); }
+  .src.profile::before { background:var(--text-secondary); }
+  .src.learned::before { background:var(--success); }
+
+  /* state pill: right / asked / silent / wrong / error */
+  /* Badge.svelte variant="tone" (chip shape) */
+  .state { display:inline-flex; align-items:center; height:16px; padding:1px 6px; border:1px solid transparent; border-radius:var(--radius-sm); font-size:var(--font-size-2xs); font-weight:600; line-height:1; white-space:nowrap; flex:none; }
+  .state.right { background:color-mix(in srgb, var(--success) 14%, transparent); color:var(--success); border-color:color-mix(in srgb, var(--success) 32%, transparent); }
+  .state.asked { background:color-mix(in srgb, var(--info) 14%, transparent); color:var(--info); border-color:color-mix(in srgb, var(--info) 32%, transparent); }
+  .state.silent { background:var(--bg-overlay); color:var(--text-secondary); border-color:var(--border-subtle); }
+  .state.wrong, .state.error { background:color-mix(in srgb, var(--error) 14%, transparent); color:var(--error); border-color:color-mix(in srgb, var(--error) 32%, transparent); }
+  .state.warn { background:color-mix(in srgb, var(--warning) 14%, transparent); color:var(--warning); border-color:color-mix(in srgb, var(--warning) 32%, transparent); }
+  /* Badge.svelte variant="count" */
+  .cnt { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:1px 5px; border-radius:999px; font-size:var(--font-size-2xs); font-weight:600;
+         background:color-mix(in srgb, var(--text-primary) 8%, transparent); color:var(--text-muted); font-variant-numeric:tabular-nums; }
+
+  /* confidence: the only place a number turns into a colour */
+  .conf { display:inline-flex; align-items:center; gap:8px; }
+  .conf .bar { width:64px; height:4px; border-radius:99px; background:var(--border-subtle); overflow:hidden; }
+  .conf .bar i { display:block; height:100%; border-radius:99px; }
+  .conf b { font:600 12px var(--mono); min-width:32px; }
+  .conf.hi i { background:var(--success); } .conf.hi b { color:var(--success); }
+  .conf.mid i { background:var(--warning); } .conf.mid b { color:var(--warning); }
+  .conf.lo i { background:var(--text-muted); } .conf.lo b { color:var(--text-secondary); }
+
+  pre.code, .code-inline { margin:0; font:12.5px/1.65 var(--mono); color:#a9b7c6; background:var(--bg-input); border:1px solid var(--border-subtle);
+                           border-radius:var(--radius-md); padding:9px 12px; white-space:pre; overflow-x:auto; }
+  .code-inline { display:inline-block; padding:1px 7px; font-size:12px; }
+
+  /* collapsible section — summary line always visible */
+  details.sect { border:1px solid var(--border-subtle); border-radius:var(--radius-md); background:var(--bg-base); margin-top:10px; overflow:hidden; }
+  details.sect > summary { list-style:none; display:flex; align-items:center; gap:10px; height:36px; padding:0 12px; cursor:pointer; user-select:none; background:var(--bg-elevated); }
+  details.sect > summary::-webkit-details-marker { display:none; }
+  details.sect > summary .chev { width:10px; color:var(--text-muted); transition:transform .12s; }
+  details.sect[open] > summary .chev { transform:rotate(90deg); }
+  details.sect > summary .t { font-weight:600; }
+  details.sect > summary .meta { color:var(--text-secondary); font-size:12px; }
+  details.sect > summary .right { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  details.sect > summary:hover { background:var(--bg-hover); }
+  details.sect > .in { padding:10px 12px 12px; border-top:1px solid var(--border-subtle); }
+
+  .card { border:1px solid var(--border-subtle); background:var(--bg-elevated); border-radius:var(--radius-lg); padding:14px; }
+  .label { font:600 10.5px var(--sans); text-transform:uppercase; letter-spacing:.07em; color:var(--text-muted); margin:14px 0 6px; }
+  .label:first-child { margin-top:0; }
+  .muted { color:var(--text-secondary); }
+  .faint { color:var(--text-muted); }
+  .row { display:flex; align-items:center; gap:10px; }
+  .grow { flex:1; min-width:0; }
+
+  /* list rows */
+  .list { border:1px solid var(--border-subtle); border-radius:var(--radius-md); background:var(--bg-base); overflow:hidden; }
+  .li { display:flex; align-items:center; gap:12px; min-height:34px; padding:4px 12px; border-top:1px solid color-mix(in srgb, var(--border-subtle) 50%, transparent); }
+  .li:first-child, .in > .li:first-child { border-top:0; }
+  .li:hover { background:var(--bg-hover); }
+  .li .hover-act { display:flex; gap:4px; opacity:0; }
+  .li:hover .hover-act, .li:focus-within .hover-act { opacity:1; }
+
+  /* rule line: sentence → how it was read */
+  .rule { display:grid; grid-template-columns:minmax(0,1fr) 84px minmax(0,1.1fr); gap:12px; align-items:center; }
+  .rule .sent { font:12.5px var(--mono); color:var(--text-primary); }
+  .kind { font:600 10.5px var(--mono); color:var(--text-secondary); text-transform:lowercase; }
+  .rule .read { color:var(--text-secondary); font-size:12.5px; }
+  .rule.bad .sent { color:var(--error); text-decoration:underline wavy rgba(199,84,80,.6); text-underline-offset:3px; }
+
+  /* the rule a correction will save */
+  .saves { display:flex; align-items:center; gap:10px; padding:8px 10px; border:1px dashed var(--border); border-radius:var(--radius-md); background:var(--bg-input); font-size:12px; color:var(--text-secondary); }
+  .saves code { color:var(--text-primary); font-size:12.5px; }
+
+  /* word chip — one shape everywhere: the word, and how it was read underneath */
+  .words { display:flex; flex-wrap:wrap; gap:6px; }
+  .wchip { display:inline-flex; flex-direction:column; align-items:flex-start; gap:1px; padding:5px 10px 5px; border:1px solid var(--border-subtle); border-radius:var(--radius-md);
+           background:var(--bg-elevated); cursor:pointer; text-align:left; min-width:56px; }
+  .wchip.static { cursor:default; }
+  .wchip.names { border-color:color-mix(in srgb, var(--accent) 45%, transparent); }
+  .wchip.names .r { color:var(--text-primary); }
+  .wchip:hover { border-color:var(--text-muted); }
+  .wchip .w { font:13px var(--mono); color:var(--text-primary); }
+  .wchip .r { font-size:10.5px; color:var(--text-muted); white-space:nowrap; }
+  .wchip .r em { font-style:normal; color:var(--text-secondary); }
+  .wchip.filler { background:transparent; border-style:dashed; border-color:var(--border-subtle); }
+  .wchip.filler .w { color:var(--text-muted); }
+  .wchip.unknown { border-color:rgba(255,181,42,.55); background:var(--warning-subtle); }
+  .wchip.unknown .r { color:var(--warning); }
+  .wchip.sel { border-color:var(--border-focus); box-shadow:0 0 0 1px var(--border-focus); }
+  .wchip.fixed .r::after { content:' · corrected'; color:var(--success); }
+
+  .fix { margin-top:12px; padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); background:var(--bg-elevated); }
+  .opt.discouraged > span:first-of-type { color:var(--text-secondary); }
+  .opt .hint { display:block; font-size:var(--font-size-xs); color:var(--text-muted); }
+  .opt .hint.warn { color:var(--warning); }
+  .opt.top { align-items:flex-start; padding-top:6px; padding-bottom:6px; }
+  .opt.top input[type=radio] { margin-top:3px; }
+  .readout { margin:4px 0 10px 30px; padding:10px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); background:var(--bg-base); display:flex; flex-direction:column; gap:8px; }
+  .readout .verdict { font-size:var(--font-size-sm); color:var(--text-secondary); }
+  .readout .verdict b { color:var(--text-primary); font-weight:600; }
+  .fix h4 { margin:0 0 8px; font-size:12.5px; font-weight:600; }
+  .opts { display:flex; flex-direction:column; gap:2px; margin-bottom:10px; }
+  .opt { display:flex; align-items:center; gap:10px; min-height:30px; padding:3px 8px; border-radius:var(--radius-md); cursor:pointer; }
+  .opt:hover { background:var(--bg-hover); }
+  .opt input[type=radio] { accent-color:var(--accent); margin:0; }
+  .opt .d { color:var(--text-muted); font-size:12px; margin-left:auto; }
+  .opt .input { height:26px; }
+
+  /* switch */
+  /* Toggle.svelte: track bg-overlay + 1px border, accent when checked */
+  .switch { position:relative; width:32px; height:18px; border-radius:999px; background:var(--bg-overlay); border:1px solid var(--border); cursor:pointer; flex:none; padding:0;
+            transition:background var(--transition-fast), border-color var(--transition-fast); }
+  .switch::after { content:''; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:50%; background:var(--text-secondary); transition:left .12s; }
+  .switch.on { background:var(--accent); border-color:var(--accent); }
+  .switch.on::after { left:17px; background:#fff; }
+  .switch:disabled { opacity:.4; cursor:default; }
+
+  .empty { display:flex; flex-direction:column; align-items:center; gap:6px; padding:22px 16px; text-align:center; color:var(--text-secondary); font-size:12.5px; }
+  .empty b { color:var(--text-primary); font-weight:600; }
+
+  .alert { display:flex; gap:10px; padding:9px 12px; border-radius:var(--radius-md); font-size:12.5px; }
+  .alert.warn { background:var(--warning-subtle); border:1px solid rgba(255,181,42,.3); }
+  .alert.err { background:var(--error-subtle); border:1px solid rgba(199,84,80,.35); }
+  .alert .ic { font-weight:700; }
+  .alert.warn .ic { color:var(--warning); } .alert.err .ic { color:var(--error); }
+
+  /* ── Why ─────────────────────────────────────────────────────────────────────────────────────── */
+  .askbar { display:flex; gap:8px; align-items:center; }
+  .askbar .input { flex:1; height:32px; font:13px var(--mono); }
+  .ctx { display:inline-flex; align-items:center; gap:6px; color:var(--text-secondary); font-size:12px; white-space:nowrap; }
+  .answer { margin-top:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-lg); background:var(--bg-elevated); padding:14px; }
+  .answer .top { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .answer .top .t { font-weight:600; }
+  .answer .top .lbl { font:12px var(--mono); color:var(--text-secondary); }
+  .answer .because { margin:10px 0 0; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12px; color:var(--text-secondary); }
+  .answer .because li::before { content:'· '; color:var(--text-disabled); }
+
+  .cand { border-top:1px solid var(--border-subtle); padding:12px 0; }
+  .cand:first-child { border-top:0; padding-top:8px; }
+  .cand .head { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+  .cand .rank { font:600 11px var(--mono); color:var(--text-muted); width:16px; }
+  .cand .name { font:12.5px var(--mono); }
+  .cand .tags { display:flex; gap:6px; }
+  .cand .acts { margin-left:auto; display:flex; gap:4px; }
+  .breakdown { display:grid; grid-template-columns:110px 1fr 46px; gap:3px 10px; align-items:center; margin-top:10px; font-size:12px; }
+  .breakdown .f { font:11.5px var(--mono); color:var(--text-secondary); }
+  .breakdown .track { position:relative; height:6px; background:var(--border-subtle); border-radius:99px; }
+  .breakdown .track i { position:absolute; top:0; bottom:0; left:0; border-radius:99px; background:var(--text-muted); }
+  .breakdown .track i.neg { background:var(--error); }
+  .breakdown .v { font:11.5px var(--mono); color:var(--text-secondary); text-align:right; }
+  .breakdown .zero { color:var(--text-disabled); }
+  .linkish { border:0; background:none; padding:0; color:var(--accent); cursor:pointer; font-size:12px; }
+  .linkish:hover { text-decoration:underline; }
+
+  .aside-row { display:grid; grid-template-columns:240px 1fr; gap:14px; padding:8px 0; border-top:1px solid var(--border-subtle); align-items:baseline; }
+  .aside-row:first-child { border-top:0; }
+
+  .weights-mini { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px 18px; font-size:12px; }
+  .weights-mini div { display:flex; justify-content:space-between; color:var(--text-secondary); }
+  .weights-mini code { color:var(--text-primary); }
+
+  /* ── Rules ───────────────────────────────────────────────────────────────────────────────────── */
+  .rules-wrap { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); border:1px solid var(--border-subtle); border-radius:var(--radius-md); overflow:hidden; background:var(--bg-base); }
+  .rules-ed { border-right:1px solid var(--border-subtle); font:12.5px/30px var(--mono); padding:6px 0; background:var(--bg-input); }
+  .rules-ed .ln, .rules-read .ln { height:30px; display:flex; align-items:center; white-space:pre; }
+  .rules-ed .no { width:36px; text-align:right; padding-right:12px; color:var(--text-disabled); flex:none; }
+  .rules-ed .cm { color:var(--text-muted); }
+  .rules-ed .ln.bad { background:var(--error-subtle); }
+  .rules-ed .ln.bad .tx { text-decoration:underline wavy rgba(199,84,80,.7); text-underline-offset:4px; }
+  .rules-ed .caret { display:inline-block; width:1.5px; height:15px; background:var(--text-primary); vertical-align:-2px; }
+  .rules-read { padding:6px 14px; font-size:12.5px; }
+  .rules-read .ln { gap:12px; }
+  .rules-read .kind { width:64px; flex:none; }
+  .rules-read .ln.bad { color:var(--error); }
+  .rules-read .ln.bad .fixit { color:var(--text-secondary); }
+  .grammar { display:grid; grid-template-columns:76px minmax(0,1fr) minmax(0,1.2fr); gap:6px 14px; font-size:12.5px; align-items:baseline; }
+  .grammar code { color:var(--text-primary); }
+
+  /* ── Templates ───────────────────────────────────────────────────────────────────────────────── */
+  .tpl { display:grid; grid-template-columns:270px minmax(0,1fr); gap:14px; height:100%; min-height:0; }
+  .tpl-side { display:flex; flex-direction:column; min-height:0; gap:6px; }
+  .tpl-side .fbar { margin:0; }
+  .tpl-list { flex:1; border:1px solid var(--border-subtle); border-radius:var(--radius-md); background:var(--bg-base); overflow:auto; padding:6px; }
+  .tpl-list h5 { margin:10px 8px 4px; font:600 10.5px var(--sans); text-transform:uppercase; letter-spacing:.07em; color:var(--text-muted); }
+  .tpl-list h5:first-child { margin-top:4px; }
+  .tpl-item { width:100%; display:flex; align-items:center; gap:8px; height:30px; padding:0 8px; border:0; border-radius:var(--radius-md); background:transparent; cursor:pointer; text-align:left; }
+  .tpl-item:hover { background:var(--bg-hover); }
+  .tpl-item.on { background:var(--bg-selected); }
+  .tpl-item .id { font:12px var(--mono); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tpl-item.alt .id { color:var(--text-secondary); padding-left:12px; }
+  .tpl-item .use { font-size:10.5px; color:var(--success); }
+  .tpl-detail { min-height:0; overflow:auto; display:flex; flex-direction:column; gap:12px; }
+  .kv { display:grid; grid-template-columns:96px 1fr; gap:8px 12px; font-size:12.5px; align-items:baseline; }
+  .kv dt { color:var(--text-muted); }
+  .kv dd { margin:0; display:flex; flex-wrap:wrap; gap:5px; }
+  .token { font:11.5px var(--mono); padding:1px 7px; border-radius:var(--radius-sm); background:var(--bg-elevated); border:1px solid var(--border-subtle); }
+  textarea.tpl-edit { width:100%; min-height:110px; resize:vertical; background:var(--bg-input); border:1px solid var(--border-focus); border-radius:var(--radius-md); padding:9px 12px; font:12.5px/1.65 var(--mono); outline:none; }
+
+  /* ── Reasoning ───────────────────────────────────────────────────────────────────────────────── */
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .slider { display:flex; align-items:center; gap:12px; }
+  .slider input[type=range] { flex:1; accent-color:var(--accent); }
+  .slider output { font:600 12px var(--mono); width:40px; text-align:right; }
+  .wtable { width:100%; border-collapse:collapse; font-size:12.5px; }
+  .wtable th { text-align:left; font:600 10.5px var(--sans); text-transform:uppercase; letter-spacing:.07em; color:var(--text-muted); padding:6px 8px; border-bottom:1px solid var(--border-subtle); }
+  .wtable td { padding:4px 8px; border-bottom:1px solid var(--border-subtle); }
+  .wtable tr:last-child td { border-bottom:0; }
+  .wtable td.num { font:12px var(--mono); color:var(--text-secondary); width:70px; }
+  .wtable input { width:62px; height:24px; padding:0 6px; background:var(--bg-input); border:1px solid var(--border); border-radius:var(--radius-sm); font:12px var(--mono); outline:none; }
+  .wtable input:focus { border-color:var(--border-focus); }
+  .stack { display:flex; height:8px; border-radius:99px; overflow:hidden; background:var(--border-subtle); }
+  .stack i { display:block; height:100%; }
+  .stack .r { background:var(--success); } .stack .a { background:var(--info); } .stack .s { background:var(--text-disabled); } .stack .w { background:var(--error); }
+  .legend { display:flex; gap:14px; font-size:12px; color:var(--text-secondary); }
+  .legend span::before { content:''; display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; vertical-align:0; background:var(--c); }
+  .measure-row { display:grid; grid-template-columns:110px 1fr 230px; gap:12px; align-items:center; font-size:12.5px; padding:6px 0; }
+  .measure-row .nums { font:12px var(--mono); color:var(--text-secondary); }
+
+  /* ── Settings ────────────────────────────────────────────────────────────────────────────────── */
+  .set { display:flex; align-items:flex-start; gap:16px; padding:12px 14px; border-top:1px solid var(--border-subtle); }
+  .set:first-child { border-top:0; }
+  .set .tx { flex:1; }
+  .set .tx b { font-weight:600; display:block; }
+  .set .tx span { color:var(--text-secondary); font-size:12.5px; }
+  .set.off .tx { opacity:.5; }
+  .stepper { display:inline-flex; align-items:center; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--bg-input); height:28px; }
+  .stepper button { width:26px; height:100%; border:0; background:transparent; cursor:pointer; color:var(--text-secondary); }
+  .stepper output { font:12px var(--mono); width:58px; text-align:center; }
+
+  /* ── Inspect ─────────────────────────────────────────────────────────────────────────────────── */
+  .facts { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-top:12px; }
+  .fact { border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:10px 12px; background:var(--bg-elevated); }
+  .fact .k { font:600 10.5px var(--sans); text-transform:uppercase; letter-spacing:.07em; color:var(--text-muted); }
+  .fact .v { margin-top:4px; font-size:13px; }
+  .shape { padding:10px 0; border-top:1px solid var(--border-subtle); }
+  .shape:first-child { border-top:0; padding-top:4px; }
+  .shape .meta { display:flex; gap:10px; align-items:center; font-size:12px; color:var(--text-secondary); margin-top:6px; }
+  .probe { display:grid; grid-template-columns:minmax(0,1fr) 64px minmax(0,1.3fr) 18px; gap:12px; align-items:center; padding:8px 12px; border-top:1px solid color-mix(in srgb, var(--border-subtle) 50%, transparent); cursor:pointer; }
+  .probe:first-of-type { border-top:0; }
+  .probe:hover { background:var(--bg-hover); }
+  .probe .cmd { font:12.5px var(--mono); }
+  .probe .got { font:11.5px var(--mono); color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  /* ── Tour ────────────────────────────────────────────────────────────────────────────────────── */
+  .tour-dim { position:absolute; inset:0; background:rgba(0,0,0,.55); display:none; z-index:20; }
+  .tour-spot { position:absolute; display:none; z-index:21; border-radius:var(--radius-lg); box-shadow:0 0 0 2px var(--accent), 0 0 0 4000px rgba(0,0,0,.55); pointer-events:none; transition:all .18s; }
+  .tour-card { position:absolute; display:none; z-index:22; width:380px; background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--radius-lg);
+               box-shadow:0 18px 48px rgba(0,0,0,.55); padding:16px; }
+  .tour-card .step { font:600 10.5px var(--sans); text-transform:uppercase; letter-spacing:.07em; color:var(--accent); }
+  .tour-card h3 { margin:4px 0 6px; font-size:14px; }
+  .tour-card p { margin:0; color:var(--text-secondary); font-size:12.5px; }
+  .tour-card .illus { margin-top:12px; }
+  .tour-card .nav-row { display:flex; align-items:center; gap:8px; margin-top:14px; }
+  .dots { display:flex; gap:5px; margin-right:auto; }
+  .dots i { width:6px; height:6px; border-radius:50%; background:var(--border); }
+  .dots i.on { background:var(--accent); }
+  .mini { font:12px/1.7 var(--mono); background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:8px 10px; color:#a9b7c6; white-space:pre; overflow:hidden; }
+  .mini .field { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--border-focus); background:var(--bg-input); border-radius:4px; padding:0 6px; }
+  .mini .gh { color:var(--text-disabled); font-style:italic; }
+  .mini .q { display:block; margin-top:6px; padding:6px 8px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); background:var(--bg-elevated); font-family:var(--sans); white-space:normal; color:var(--text-primary); }
+  .mini .q div { display:flex; gap:8px; align-items:center; padding:2px 0; font-family:var(--mono); color:var(--text-secondary); }
+  .mini .q .sel { color:var(--text-primary); }
+</style>
+</head>
+<body>
+
+<!-- ═══ Mock strip — not part of the app ═══ -->
+<div class="strip">
+  <span class="tag">MOCK</span>
+  <b>Short commands — redesign stub</b>
+  <span>static HTML, fake data</span>
+  <span class="sp"></span>
+  <span><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>8</kbd> sections</span>
+  <span><kbd>F1</kbd> How it works</span>
+  <span><kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>/</kbd> filter</span>
+  <span><kbd>Esc</kbd> close (filter → popover → tour → window)</span>
+  <span><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> reopen on Why</span>
+</div>
+
+<div class="stage">
+  <!-- editor backdrop -->
+  <div class="ide-tabs"><span class="t">OrderService.java</span><span class="t on">OrderController.java</span><span class="t">CustomerService.java</span></div>
+  <div class="ide" aria-hidden="true">
+    <div class="l"><span class="n">36</span><span class="k">public class</span> <span class="ty">OrderController</span> {</div>
+    <div class="l"><span class="n">37</span></div>
+    <div class="l"><span class="n">38</span>    <span class="k">private final</span> <span class="ty">OrderService</span> orderService;</div>
+    <div class="l"><span class="n">39</span>    <span class="k">private final</span> <span class="ty">CustomerService</span> customerService;</div>
+    <div class="l"><span class="n">40</span></div>
+    <div class="l"><span class="n">41</span>    <span class="k">public</span> <span class="ty">List</span>&lt;<span class="ty">Order</span>&gt; drafts() {</div>
+    <div class="l cur"><span class="n">42</span>        <span class="k">return</span> <span class="gh">orderService.search(OrderFilter.builder().state(exact(OrderState.DRAFT)).build())</span>;</div>
+    <div class="l"><span class="n">43</span>    }</div>
+    <div class="l"><span class="n">44</span></div>
+    <div class="l"><span class="n">45</span>    <span class="k">public long</span> activeCustomers() {</div>
+    <div class="l"><span class="n">46</span>        <span class="cm">// conta clienti attivi</span></div>
+    <div class="l"><span class="n">47</span>    }</div>
+    <div class="l"><span class="n">48</span>}</div>
+  </div>
+  <div class="scrim"></div>
+  <div class="reopen" id="reopen">
+    <p>Window closed.</p>
+    <button class="btn" id="reopenBtn">Reopen on Why <kbd>Alt+Shift+Y</kbd></button>
+  </div>
+
+  <!-- ═══ The window ═══ -->
+  <div class="win" id="win" role="dialog" aria-label="Short commands" tabindex="-1">
+    <div class="titlebar">
+      <span class="logo">K</span>
+      <h1>Short commands</h1>
+      <span class="crumb">· sample-orders</span>
+      <span class="sp"></span>
+      <button class="btn ghost sm" id="tourBtn" title="How it works (F1)">How it works <kbd>F1</kbd></button>
+      <button class="close-btn" id="closeBtn" title="Close (Esc)" aria-label="Close"></button>
+    </div>
+
+    <div class="body">
+      <!-- ── Nav ── -->
+      <nav class="nav" aria-label="Sections">
+        <h3>Understand</h3>
+        <button data-p="why" class="on"><svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6.3 6.3a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.4M8 11.4v.1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span class="lbl">Why</span><span class="key">Alt 1</span></button>
+        <button data-p="inspect"><svg width="14" height="14" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.4 10.4L14 14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span class="lbl">Inspect</span><span class="key">Alt 2</span></button>
+        <div id="nav-teach">
+          <h3>Teach</h3>
+          <button data-p="words"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 3.5h10M3 8h10M3 12.5h6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span class="lbl">Words</span><span class="key">Alt 3</span></button>
+          <button data-p="rules"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M4 3h8M4 6.5h8M4 10h5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M11 10.5l1.2 1.2L14.5 9.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span class="lbl">Rules</span><span class="count" title="1 line not understood">1</span><span class="key">Alt 4</span></button>
+          <button data-p="templates"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M5.5 3.5L2 8l3.5 4.5M10.5 3.5L14 8l-3.5 4.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span class="lbl">Templates</span><span class="key">Alt 5</span></button>
+          <button data-p="learned"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 12.5V5l5-2.5L13 5v7.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 12.5V9h4v3.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="lbl">Learned</span><span class="key">Alt 6</span></button>
+        </div>
+        <div id="nav-tune">
+          <h3>Tune</h3>
+          <button data-p="reasoning"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="6" cy="4" r="1.6" fill="var(--bg-elevated)" stroke="currentColor" stroke-width="1.3"/><circle cx="10.5" cy="8" r="1.6" fill="var(--bg-elevated)" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="12" r="1.6" fill="var(--bg-elevated)" stroke="currentColor" stroke-width="1.3"/></svg><span class="lbl">Reasoning</span><span class="key">Alt 7</span></button>
+          <button data-p="settings"><svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span class="lbl">Settings</span><span class="key">Alt 8</span></button>
+        </div>
+        <div class="grow"></div>
+        <div class="help">
+          <button id="tourNav"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 3.5h4.5c.8 0 .5.5.5 1.2V13c0-.7-.4-1.2-1.2-1.2H3zM13 3.5H8.5c-.8 0-.5.5-.5 1.2V13c0-.7.4-1.2 1.2-1.2H13z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span class="lbl">How it works</span><span class="key">F1</span></button>
+        </div>
+      </nav>
+
+      <main class="main">
+
+        <!-- ════════════════ WHY ════════════════ -->
+        <section class="page on" data-page="why" data-hints="Enter explain|↑↓ candidates|Space expand|Enter on a candidate: It was this one">
+          <div class="ph-head">
+            <div><h2>Why</h2><p>How one command was read where it was typed, which calls it could have been, and why the others were set aside.</p></div>
+          </div>
+          <div class="scroll">
+            <div class="askbar">
+              <input class="input" id="whyInput" value="cerca subito ordini in stato bozza" aria-label="Command">
+              <span class="ctx" title="Where the command was typed">in <code>OrderController.java:42</code></span>
+              <button class="btn ghost sm" title="Read it in a neutral Java stub instead">Neutral stub</button>
+              <button class="btn primary sm" id="whyRun">Explain <kbd>↵</kbd></button>
+            </div>
+
+            <div class="answer" id="winner">
+              <div class="top">
+                <span class="t">Answer</span>
+                <span class="lbl">OrderService.search</span>
+                <span class="state right">written in the project</span>
+                <span class="grow"></span>
+                <span id="winConf"></span>
+              </div>
+              <pre class="code" data-hl>orderService.search(OrderFilter.builder().state(exact(OrderState.DRAFT)).build())</pre>
+              <ul class="because">
+                <li>understood as <b>find Order where state = DRAFT</b></li>
+                <li>35 points ahead of the next: no question asked</li>
+                <li><button class="linkish" data-goto-inspect>Inspect OrderService.search</button></li>
+              </ul>
+            </div>
+
+            <details class="sect" id="reading">
+              <summary><span class="chev">▸</span><span class="t">Reading</span><span class="meta" id="readingMeta"></span>
+                <span class="right faint">click a word to correct it</span></summary>
+              <div class="in">
+                <div class="label" style="margin-top:12px">Each word and what it was read as</div>
+                <div class="words" id="wordChips"></div>
+                <div id="wordFix"></div>
+              </div>
+            </details>
+
+            <details class="sect" id="cands">
+              <summary><span class="chev">▸</span><span class="t">Candidates</span><span class="meta">3 · best 62%</span></summary>
+              <div class="in">
+                <div class="fbar" data-target="#candList" data-items=".cand" data-ph="Filter by call or code" data-noun="candidates"></div>
+                <div id="candList"></div>
+              </div>
+            </details>
+
+            <details class="sect">
+              <summary><span class="chev">▸</span><span class="t">Set aside</span><span class="meta">4 · could not be this command</span></summary>
+              <div class="in">
+                <div class="fbar" data-target="#asideList" data-items=".aside-row" data-ph="Filter by call or reason" data-noun="set aside"></div>
+                <div id="asideList">
+                <div class="aside-row"><code>OrderService.count</code><span class="muted">the verb says another action — «cerca» is find, this counts</span></div>
+                <div class="aside-row"><code>OrderService.searchPage</code><span class="muted">takes a page, and the command does not ask for one</span></div>
+                <div class="aside-row"><code>CustomerService.search</code><span class="muted">its subject is Customer; the command says «ordini»</span></div>
+                <div class="aside-row"><code>InvoiceService.findByState</code><span class="muted">«bozza» is not a value of «state» on Invoice</span></div>
+                </div>
+              </div>
+            </details>
+
+            <details class="sect">
+              <summary><span class="chev">▸</span><span class="t">Weights in use</span><span class="meta">Bennu's order · learned weights on</span>
+                <span class="right"><button class="btn ghost sm" data-goto="reasoning">Tune <kbd>Alt 7</kbd></button></span></summary>
+              <div class="in">
+                <div class="weights-mini" style="margin-top:12px" id="weightsMini"></div>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <!-- ════════════════ INSPECT ════════════════ -->
+        <section class="page" data-page="inspect" data-hints="Enter inspect|Enter on a probe: open its Why">
+          <div class="ph-head">
+            <div><h2>Inspect</h2><p>Everything Bennu reads about one method and makes of it — like a debugger for the commands that should reach it.</p></div>
+          </div>
+          <div class="scroll">
+            <div class="askbar">
+              <input class="input" id="inspInput" value="OrderService.search" aria-label="Method">
+              <button class="btn primary sm" id="inspRun">Inspect <kbd>↵</kbd></button>
+            </div>
+
+            <div id="inspEmpty" style="display:none" class="card" >
+              <div class="empty"><b>Nothing declares «<span id="inspName"></span>»</b>Try <code>Type.method</code> or a bare method name, e.g. <code>OrderService.search</code>.</div>
+            </div>
+
+            <div id="inspBody">
+              <div class="facts">
+                <div class="fact"><div class="k">Action</div><div class="v">find <span class="faint">· from «search»</span></div></div>
+                <div class="fact"><div class="k">Subject</div><div class="v"><span class="token">order</span></div></div>
+                <div class="fact"><div class="k">Called</div><div class="v">37 times <span class="faint">in 12 files</span></div></div>
+                <div class="fact"><div class="k">Kept</div><div class="v"><span class="conf hi"><span class="bar"><i style="width:81%"></i></span><b>81%</b></span></div></div>
+              </div>
+
+              <details class="sect" open>
+                <summary><span class="chev">▸</span><span class="t">Declaration</span><span class="meta">2 overloads · held by 3 classes</span></summary>
+                <div class="in">
+                  <dl class="kv" style="margin-top:12px">
+                    <dt>Declared</dt><dd><code>search(OrderFilter filter) → List&lt;Order&gt;</code></dd>
+                    <dt></dt><dd><code>search(OrderFilter filter, PageRequest page) → Page&lt;Order&gt;</code></dd>
+                    <dt>Held by</dt><dd><span class="token">OrderController</span><span class="token">OrderReportJob</span><span class="token">InvoiceService</span></dd>
+                    <dt>Same name</dt><dd><button class="linkish">OrderArchiveService.search</button> <button class="linkish">CustomerService.search</button></dd>
+                  </dl>
+                </div>
+              </details>
+
+              <details class="sect">
+                <summary><span class="chev">▸</span><span class="t">Slots</span><span class="meta">filter (builder) · page</span></summary>
+                <div class="in">
+                  <div class="list" style="margin-top:12px">
+                    <div class="li"><code style="width:70px">filter</code><span class="token">builder</span><span class="muted grow">OrderFilter — fields the project sets: <code>state</code> <code>customer</code> <code>code</code> <code>createdFrom</code></span></div>
+                    <div class="li"><code style="width:70px">page</code><span class="token">page</span><span class="muted grow">PageRequest — only when the command asks for a page</span></div>
+                  </div>
+                  <div class="label">Values the project passes to <code>state</code></div>
+                  <div class="row" style="gap:6px"><span class="token">OrderState.DRAFT</span><span class="faint">×11</span><span class="token">OrderState.CONFIRMED</span><span class="faint">×5</span><span class="token">OrderState.SHIPPED</span><span class="faint">×2</span></div>
+                </div>
+              </details>
+
+              <details class="sect">
+                <summary><span class="chev">▸</span><span class="t">Ways the project writes it</span><span class="meta">3 shapes · 1 only in tests</span></summary>
+                <div class="in">
+                  <div class="shape"><pre class="code" data-hl>orderService.search(OrderFilter.builder().state(exact(⦃state⦄)).build())</pre>
+                    <div class="meta"><span>×18 in 7 files</span><span>seen with</span><span class="token">DRAFT</span><span class="token">CONFIRMED</span></div></div>
+                  <div class="shape"><pre class="code" data-hl>orderService.search(OrderFilter.builder().customer(⦃customer⦄).build())</pre>
+                    <div class="meta"><span>×9 in 4 files</span></div></div>
+                  <div class="shape"><pre class="code" data-hl>orderService.search(OrderFilter.builder().code(⦃code⦄).build())</pre>
+                    <div class="meta"><span>×4</span><span class="state silent">tests only</span><span>words there:</span><span class="token">codice</span></div></div>
+                </div>
+              </details>
+
+              <details class="sect">
+                <summary><span class="chev">▸</span><span class="t">Words and rules that reach it</span><span class="meta">3 words · 2 rules</span></summary>
+                <div class="in">
+                  <div class="label" style="margin-top:12px">From its javadoc</div>
+                  <div class="row" style="gap:6px"><span class="token">search</span><span class="token">orders</span><span class="token">filter</span></div>
+                  <div class="label">Rules naming it</div>
+                  <div class="list">
+                    <div class="li rule"><span class="sent">per ordini usa OrderQueryService</span><span class="kind">prefers</span><span class="read">competes with it for «ordini»</span></div>
+                    <div class="li rule"><span class="sent">per ordini non usare OrderArchiveService.search</span><span class="kind">never</span><span class="read">keeps the namesake out</span></div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="sect" open>
+                <summary><span class="chev">▸</span><span class="t">Probes</span><span class="meta">4 · 1 right, 1 asked, 1 silent, 1 wrong</span><span class="right faint">click one to open its Why</span></summary>
+                <div class="in" style="padding:0">
+                  <div class="fbar" style="padding:10px 12px 0" data-target="#probeList" data-items=".probe" data-chips="right|asked|silent|wrong" data-ph="Filter probes by command or result" data-noun="probes"></div>
+                  <div id="probeList">
+                  <div class="probe" tabindex="0" data-kind="right" data-probe="cerca ordini in stato bozza"><span class="cmd">cerca ordini in stato bozza</span><span class="state right">right</span><span class="got">orderService.search(OrderFilter.builder().state(exact(OrderState.DRAFT))…</span><span class="faint">›</span></div>
+                  <div class="probe" tabindex="0" data-kind="asked" data-probe="trova ordine con codice A12"><span class="cmd">trova ordine con codice A12</span><span class="state asked">asked</span><span class="got">search · findByCode — scores 0.03 apart</span><span class="faint">›</span></div>
+                  <div class="probe" tabindex="0" data-kind="silent" data-probe="cerca ordini del cliente"><span class="cmd">cerca ordini del cliente</span><span class="state silent">silent</span><span class="got">no Customer at hand to pass</span><span class="faint">›</span></div>
+                  <div class="probe" tabindex="0" data-kind="wrong" data-probe="cerca ordini confermati"><span class="cmd">cerca ordini confermati</span><span class="state wrong">wrong</span><span class="got">orderQueryService.findByState(OrderState.CONFIRMED)</span><span class="faint">›</span></div>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════════════════ WORDS ════════════════ -->
+        <section class="page" data-page="words" data-hints="Ctrl+F filter|Ctrl+N add a word|Enter edit|Del forget">
+          <div class="ph-head">
+            <div><h2>Words</h2><p>What each word of a command means: Bennu's dictionary, your glossaries, and what corrections taught.</p></div>
+            <div class="act"><button class="btn primary sm" id="addWordBtn">Add word <kbd>Ctrl+N</kbd></button></div>
+          </div>
+          <div class="scroll">
+            <div class="fbar" data-target="#wordList" data-items=".li" data-chips="yours|learned|bennu" data-ph="Filter words or meanings" data-noun="words"></div>
+
+            <div class="card" id="addWord" style="display:none; margin-bottom:10px">
+              <div class="row">
+                <input class="input mono" placeholder="word" style="width:150px" aria-label="Word" id="addWordW">
+                <span class="faint">means</span>
+                <input class="input mono grow" placeholder="Order, OrderState.DRAFT, find…" aria-label="Meaning">
+                <div class="seg"><button class="on">Project</button><button>Profile</button></div>
+                <button class="btn primary sm">Save <kbd>↵</kbd></button>
+                <button class="btn ghost sm" id="addWordCancel">Cancel</button>
+              </div>
+            </div>
+
+            <div class="list" id="wordList"></div>
+            <p class="faint" style="font-size:12px;margin:10px 2px 0">Bennu's words can't be forgotten; adding the same word in your glossary replaces its meaning.</p>
+          </div>
+        </section>
+
+        <!-- ════════════════ RULES ════════════════ -->
+        <section class="page" data-page="rules" data-hints="Ctrl+S save|Ctrl+/ comment line|Alt+Enter fix the line at the caret">
+          <div class="ph-head">
+            <div><h2>Rules</h2><p>Sentences, one per line. Each is read as you type — what it was read as shows beside it.</p></div>
+            <div class="act">
+              <div class="seg"><button class="on">Project <span class="faint">10</span></button><button>Profile <span class="faint">2</span></button></div>
+              <button class="btn primary sm">Save <kbd>Ctrl+S</kbd></button>
+            </div>
+          </div>
+          <div class="scroll">
+            <div class="alert err" style="margin-bottom:10px"><span class="ic">!</span><span>Line 10 was not understood and is ignored. <span class="muted">Did you mean</span> <code>bozza è OrderState.DRAFT</code>? <button class="linkish">Use it</button></span></div>
+            <div class="fbar" data-target="#rulesRead" data-items=".ln" data-mode="dim" data-sync="#rulesEd .ln" data-chips="means|requires|prefers|never|number|filler|comment|unknown" data-chip-labels="means|requires|prefers|never|number|filler|comment|not understood" data-ph="Filter rules by word, class or reading" data-noun="lines"></div>
+            <div class="rules-wrap">
+              <div class="rules-ed" id="rulesEd"></div>
+              <div class="rules-read" id="rulesRead"></div>
+            </div>
+
+            <details class="sect">
+              <summary><span class="chev">▸</span><span class="t">What a rule can say</span><span class="meta">7 forms</span></summary>
+              <div class="in">
+                <div class="grammar" style="margin-top:12px">
+                  <span class="kind">means</span><code>pratica è Order</code><span class="muted">a word means a type, a value or a verb</span>
+                  <span class="kind">requires</span><code>OrderArchiveService solo con archivio</code><span class="muted">offered only when the command says the word</span>
+                  <span class="kind">prefers</span><code>per ordini usa OrderQueryService</code><span class="muted">for that word, try this one first</span>
+                  <span class="kind">never</span><code>per ordini non usare OrderArchiveService.search</code><span class="muted">for that word, never offer it</span>
+                  <span class="kind">number</span><code>ordine è singolare</code> <span class="muted">one, not a list — <code>dati è plurale</code> the other way</span>
+                  <span class="kind">filler</span><code>subito non conta</code><span class="muted">the word means nothing — <code>ignora qui</code> says the same</span>
+                  <span class="kind">comment</span><code># Orders</code><span class="muted">a note for you; not read</span>
+                </div>
+              </div>
+            </details>
+            <p class="faint" style="font-size:12px;margin:10px 2px 0">Project rules live in <code>.arbor/bennu/rules.txt</code> and are committed with the code; profile rules apply to every project. A project rule wins over a profile rule on the same word.</p>
+          </div>
+        </section>
+
+        <!-- ════════════════ TEMPLATES ════════════════ -->
+        <section class="page" data-page="templates" data-hints="↑↓ templates|E edit|Ctrl+Enter save|Ctrl+T try">
+          <div class="ph-head">
+            <div><h2>Templates</h2><p>The code a command is written from. Yours replace Bennu's of the same id; a family is a set of alternatives.</p></div>
+            <div class="act"><button class="btn sm">New template</button></div>
+          </div>
+          <div class="scroll" style="display:flex; flex-direction:column">
+            <div class="tpl" style="flex:1">
+              <div class="tpl-side">
+              <div class="fbar" data-target="#tplList" data-items=".tpl-item" data-chips="bennu|project|profile" data-ph="Id, word or family" data-noun="templates"></div>
+              <div class="tpl-list" id="tplList">
+                <h5>Queries</h5>
+                <button class="tpl-item" data-t="find.by_field" data-kind="bennu" data-extra="cerca trova find"><span class="id">find.by_field</span><span class="src">bennu</span></button>
+                <button class="tpl-item on" data-t="find.by_filter" data-kind="project" data-extra="cerca trova find builder"><span class="id">find.by_filter</span><span class="src project">project</span></button>
+                <button class="tpl-item" data-t="count.by_field" data-kind="bennu" data-extra="conta count"><span class="id">count.by_field</span><span class="src">bennu</span></button>
+                <button class="tpl-item" data-t="exists.by_code" data-kind="bennu" data-extra="esiste exists codice"><span class="id">exists.by_code</span><span class="src">bennu</span></button>
+                <h5>Collections · family sort.helper</h5>
+                <button class="tpl-item" data-t="sort.comparator" data-kind="bennu" data-extra="ordina sort family sort.helper"><span class="id">sort.helper.comparator</span><span class="use">in use</span></button>
+                <button class="tpl-item alt" data-t="sort.stream" data-kind="bennu" data-extra="ordina sort family sort.helper"><span class="id">sort.helper.stream</span></button>
+                <button class="tpl-item alt" data-t="sort.insertion" data-kind="bennu" data-extra="ordina sort family sort.helper"><span class="id">sort.helper.insertion</span></button>
+                <h5>Persistence</h5>
+                <button class="tpl-item" data-t="save.entity" data-kind="profile" data-extra="salva save"><span class="id">save.entity</span><span class="src profile">profile</span></button>
+                <button class="tpl-item" data-t="delete.by_id" data-kind="bennu" data-extra="elimina delete"><span class="id">delete.by_id</span><span class="src">bennu</span></button>
+              </div>
+              </div>
+
+              <div class="tpl-detail">
+                <div class="card">
+                  <div class="row" style="margin-bottom:10px">
+                    <code style="font-size:13px">find.by_filter</code>
+                    <span class="src project">project</span>
+                    <span class="state warn">replaces Bennu's</span>
+                    <span class="grow"></span>
+                    <button class="btn ghost sm">Restore Bennu's</button>
+                    <button class="btn sm" id="tplEditBtn">Edit <kbd>E</kbd></button>
+                  </div>
+                  <pre class="code" id="tplView" data-hl>⦃holder⦄.⦃method⦄(⦃Filter⦄.builder()
+    .⦃field⦄(exact(⦃value⦄))
+    .build())</pre>
+                  <div id="tplEditWrap" style="display:none">
+                    <textarea class="tpl-edit" id="tplEdit" spellcheck="false"></textarea>
+                    <div class="row" style="margin-top:8px"><span class="faint" style="font-size:12px">⦃name⦄ is where Bennu fills in.</span><span class="grow"></span>
+                      <div class="seg"><button class="on">Project</button><button>Profile</button></div>
+                      <button class="btn ghost sm" id="tplCancel">Cancel</button><button class="btn primary sm" id="tplSave">Save <kbd>Ctrl+↵</kbd></button></div>
+                  </div>
+                  <dl class="kv" style="margin-top:12px">
+                    <dt>Words</dt><dd><span class="token">cerca</span><span class="token">trova</span><span class="token">find</span></dd>
+                    <dt>Keys</dt><dd><span class="token">verb = find</span><span class="token">shape = builder</span></dd>
+                    <dt>Fills</dt><dd><span class="muted"><span class="ph">⦃holder⦄</span> the field holding the service · <span class="ph">⦃field⦄</span> <span class="ph">⦃value⦄</span> from the words · <span class="ph">⦃Filter⦄</span> the method's builder type</span></dd>
+                  </dl>
+                </div>
+
+                <div class="card">
+                  <div class="label">Try a command</div>
+                  <div class="askbar">
+                    <input class="input" id="tryInput" value="conta clienti attivi" aria-label="Try a command">
+                    <button class="btn sm" id="tryRun">Try <kbd>↵</kbd></button>
+                  </div>
+                  <div id="tryOut" style="margin-top:10px"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════════════════ LEARNED ════════════════ -->
+        <section class="page" data-page="learned" data-hints="↑↓ rows|Del forget|Enter open its Why">
+          <div class="ph-head">
+            <div><h2>Learned</h2><p>What Bennu took from what you did with its answers. Anything here can be forgotten.</p></div>
+            <div class="act"><button class="btn ghost sm danger-text">Forget everything…</button></div>
+          </div>
+          <div class="scroll" id="learnedScroll">
+            <div class="fbar" data-target="#learnedScroll" data-items="[data-learn]" data-chips="words|commands" data-chip-labels="words taught|not understood" data-ph="Filter what was learned" data-noun="rows"></div>
+            <details class="sect" open>
+              <summary><span class="chev">▸</span><span class="t">Words corrections taught</span><span class="meta">2</span></summary>
+              <div class="in" style="padding:0">
+                <div class="li" data-learn data-kind="words"><code style="width:90px">bozza</code><span class="faint">→</span><code class="grow">OrderState.DRAFT</code><span class="faint" style="font-size:12px">you swapped CONFIRMED for it · 3 days ago</span><span class="hover-act"><button class="btn ghost sm" data-forget>Forget</button></span></div>
+                <div class="li" data-learn data-kind="words"><code style="width:90px">spedito</code><span class="faint">→</span><code class="grow">OrderState.SHIPPED</code><span class="faint" style="font-size:12px">you swapped DRAFT for it · last week</span><span class="hover-act"><button class="btn ghost sm" data-forget>Forget</button></span></div>
+              </div>
+            </details>
+
+            <details class="sect" open>
+              <summary><span class="chev">▸</span><span class="t">Answers remembered</span><span class="meta">none</span></summary>
+              <div class="in">
+                <div class="empty"><b>No answers remembered yet</b>When Bennu asks a question, tick <kbd>Remember</kbd> and it will answer the same way next time in this project.</div>
+              </div>
+            </details>
+
+            <details class="sect" open>
+              <summary><span class="chev">▸</span><span class="t">Commands not understood</span><span class="meta">3 · most recent first</span></summary>
+              <div class="in" style="padding:0">
+                <div class="li" data-learn data-kind="commands"><code style="width:270px">elimina messaggi vecchi di un mese</code><span class="muted grow">«vecchi di un mese» names no field or value of Message</span><span class="hover-act"><button class="btn ghost sm" data-why="elimina messaggi vecchi di un mese">Why</button><button class="btn ghost sm" data-forget>Forget</button></span></div>
+                <div class="li" data-learn data-kind="commands"><code style="width:270px">conta fatture scadute</code><span class="muted grow">no field of Invoice reads «scadute» — teach the word?</span><span class="hover-act"><button class="btn ghost sm" data-goto="words">Teach a word</button><button class="btn ghost sm" data-forget>Forget</button></span></div>
+                <div class="li" data-learn data-kind="commands"><code style="width:270px">ordina clienti per</code><span class="muted grow">the sentence stops after «per»</span><span class="hover-act"><button class="btn ghost sm" data-forget>Forget</button></span></div>
+              </div>
+            </details>
+            <p class="faint" style="font-size:12px;margin:10px 2px 0">The weights learned from «It was this one» are in Reasoning <kbd>Alt 7</kbd>.</p>
+          </div>
+        </section>
+
+        <!-- ════════════════ REASONING ════════════════ -->
+        <section class="page" data-page="reasoning" data-hints="←→ profile|Ctrl+M measure|Ctrl+S save">
+          <div class="ph-head">
+            <div><h2>Reasoning</h2><p>How candidates are ranked, when Bennu asks instead of choosing, and how well that works on this project's own calls.</p></div>
+            <div class="act">
+              <span class="faint" style="font-size:12px">Saved in</span>
+              <div class="seg"><button class="on">Project</button><button>Profile</button></div>
+              <button class="btn primary sm">Save <kbd>Ctrl+S</kbd></button>
+            </div>
+          </div>
+          <div class="scroll">
+            <div class="card">
+              <div class="row">
+                <div class="grow"><b>Profile</b><div class="muted" style="font-size:12.5px">A starting point for the two thresholds below.</div></div>
+                <div class="seg" id="profSeg">
+                  <button data-prof="cautious">Cautious</button>
+                  <button data-prof="balanced" class="on">Balanced</button>
+                  <button data-prof="bold">Bold</button>
+                  <button data-prof="custom" disabled style="opacity:.6">Custom</button>
+                </div>
+              </div>
+              <div class="grid2" style="margin-top:14px">
+                <div>
+                  <div class="label">Tie margin</div>
+                  <div class="slider"><input type="range" min="0" max="0.3" step="0.01" value="0.08" id="tie"><output id="tieOut">0.08</output></div>
+                  <div class="faint" style="font-size:12px">Scores closer than this become a question.</div>
+                </div>
+                <div>
+                  <div class="label">Minimum confidence</div>
+                  <div class="slider"><input type="range" min="0" max="0.9" step="0.05" value="0.25" id="minc"><output id="mincOut">25%</output></div>
+                  <div class="faint" style="font-size:12px">Less sure than this, Bennu stays silent.</div>
+                </div>
+              </div>
+            </div>
+
+            <details class="sect" open>
+              <summary><span class="chev">▸</span><span class="t">Measure on project</span><span class="meta">212 calls · 71% right</span>
+                <span class="right"><button class="btn sm" id="measureBtn">Measure with changes <kbd>Ctrl+M</kbd></button></span></summary>
+              <div class="in">
+                <p class="faint" style="font-size:12px;margin:0 0 4px">Commands are made from the project's own calls at the moment you press Measure; nothing is stored.</p>
+                <div class="legend" style="margin:8px 0 6px">
+                  <span style="--c:var(--success)">right</span><span style="--c:var(--info)">asked</span><span style="--c:var(--text-disabled)">silent</span><span style="--c:var(--error)">wrong</span>
+                </div>
+                <div class="measure-row"><span>In use</span><div class="stack"><i class="r" style="width:71%"></i><i class="a" style="width:14%"></i><i class="s" style="width:9%"></i><i class="w" style="width:6%"></i></div><span class="nums">71 · 14 · 9 · 6 %</span></div>
+                <div class="measure-row" id="measureCand" style="display:none"><span>With changes</span><div class="stack"><i class="r" style="width:74%"></i><i class="a" style="width:12%"></i><i class="s" style="width:9%"></i><i class="w" style="width:5%"></i></div><span class="nums">74 · 12 · 9 · 5 % <span class="state right">+3 right</span></span></div>
+                <div class="label">Misses</div>
+                <div class="fbar" data-target="#missList" data-items=".li" data-chips="wrong|asked" data-ph="Filter misses by command or code" data-noun="misses"></div>
+                <div class="list" id="missList">
+                  <div class="li" data-kind="wrong"><code style="width:200px">conta clienti attivi</code><span class="grow" style="font-size:12px"><span class="faint">wanted</span> <code>customerService.count(…active(true)…)</code><br><span class="faint">got</span> <code>customerService.search(…).size()</code></span><span class="state wrong">wrong</span><button class="btn ghost sm" data-why="conta clienti attivi">Why</button></div>
+                  <div class="li" data-kind="asked"><code style="width:200px">trova ordine con codice A12</code><span class="grow" style="font-size:12px"><span class="faint">wanted</span> <code>orderService.findByCode("A12")</code><br><span class="faint">got</span> a question between 2</span><span class="state asked">asked</span><button class="btn ghost sm" data-why="trova ordine con codice A12">Why</button></div>
+                  <div class="li" data-kind="wrong"><code style="width:200px">cerca ordini confermati</code><span class="grow" style="font-size:12px"><span class="faint">wanted</span> <code>orderService.search(…state(exact(OrderState.CONFIRMED))…)</code><br><span class="faint">got</span> <code>orderQueryService.findByState(OrderState.CONFIRMED)</code></span><span class="state wrong">wrong</span><button class="btn ghost sm" data-why="cerca ordini confermati">Why</button></div>
+                </div>
+              </div>
+            </details>
+
+            <details class="sect">
+              <summary><span class="chev">▸</span><span class="t">Criteria weights</span><span class="meta">12 · Bennu's order</span></summary>
+              <div class="in">
+                <table class="wtable" style="margin-top:8px">
+                  <thead><tr><th>Criterion</th><th>Means</th><th>Bennu</th><th>Learned</th><th>In use</th></tr></thead>
+                  <tbody id="wbody"></tbody>
+                </table>
+              </div>
+            </details>
+
+            <details class="sect">
+              <summary><span class="chev">▸</span><span class="t">Learned from corrections</span><span class="meta">on · 14 corrections · agrees on 11</span></summary>
+              <div class="in">
+                <div class="set" style="padding:12px 0 6px">
+                  <div class="tx"><b>Use learned weights</b><span>Each «It was this one» nudges the weights toward the answer you picked.</span></div>
+                  <button class="switch on" aria-label="Use learned weights" data-sw></button>
+                </div>
+                <div class="row" style="font-size:12.5px"><span class="muted">Agreement with your 14 corrections</span><span class="conf hi"><span class="bar"><i style="width:79%"></i></span><b>11/14</b></span><span class="grow"></span><button class="btn ghost sm danger-text">Forget corrections</button></div>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <!-- ════════════════ SETTINGS ════════════════ -->
+        <section class="page" data-page="settings" data-hints="Tab next|Space toggle|↑↓ change the number">
+          <div class="ph-head">
+            <div><h2>Settings</h2><p>What the field opened with <kbd>Alt+Shift+K</kbd> does on its own.</p></div>
+          </div>
+          <div class="scroll">
+            <div class="label">The field</div>
+            <div class="list" id="setList">
+              <div class="set"><div class="tx"><b>Short commands</b><span><kbd>Alt+Shift+K</kbd> opens the field in a Java editor.</span></div><button class="switch on" id="masterSw" aria-label="Short commands" data-sw></button></div>
+              <div class="set dep"><div class="tx"><b>Word hints</b><span>While a word is typed, the words that finish it show under the field.</span></div><button class="switch on" aria-label="Word hints" data-sw></button></div>
+              <div class="set dep"><div class="tx"><b>Suggest commands</b><span>With nothing typed yet, commands that fit where the caret is.</span></div><button class="switch on" aria-label="Suggest commands" data-sw></button></div>
+              <div class="set dep"><div class="tx"><b>Commands in comments</b><span><code>// cerca ordini bozza</code> then <kbd>Alt+Shift+K</kbd>: the comment is the command, and the code takes its place.</span></div><button class="switch" aria-label="Commands in comments" data-sw></button></div>
+              <div class="set dep"><div class="tx"><b>Format the code written</b><span>Laid out by the formatter, in the project's style.</span></div><button class="switch on" aria-label="Format the code written" data-sw></button></div>
+              <div class="set dep"><div class="tx"><b>Pause before reading</b><span>After the last key. Shorter answers sooner; longer reads fewer half-typed words.</span></div>
+                <div class="stepper"><button aria-label="Less" data-step="-20">−</button><output id="deb">180 ms</output><button aria-label="More" data-step="20">+</button></div></div>
+            </div>
+            <div class="label">Learning</div>
+            <div class="list">
+              <div class="set"><div class="tx"><b>Learn from corrections</b><span>The kinds of answer you keep come first next time; a value you swap teaches the word its meaning. Shared with ghost text's switch in Settings › Completion.</span></div><button class="switch on" aria-label="Learn from corrections" data-sw></button></div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <div class="statusbar" id="status"></div>
+
+    <!-- tour layers live inside the window so they dim only it -->
+    <div class="tour-dim" id="tourDim"></div>
+    <div class="tour-spot" id="tourSpot"></div>
+    <div class="tour-card" id="tourCard" role="dialog" aria-label="How it works" tabindex="-1">
+      <div class="step" id="tourStep"></div>
+      <h3 id="tourTitle"></h3>
+      <p id="tourBody"></p>
+      <div class="illus" id="tourIllus"></div>
+      <div class="nav-row">
+        <div class="dots" id="tourDots"></div>
+        <button class="btn ghost sm" id="tourSkip">Skip</button>
+        <button class="btn sm" id="tourPrev">Back</button>
+        <button class="btn primary sm" id="tourNext">Next <kbd>→</kbd></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  // ── Java-ish highlight: Types, CONSTANTS, ⦃placeholders⦄, "strings" ──────────────────────────
+  function hl(src) {
+    return src.split(/(⦃[^⦄]+⦄|"[^"]*")/).map((part) => {
+      if (part.startsWith('⦃')) return '<span class="ph">' + esc(part) + '</span>';
+      if (part.startsWith('"')) return '<span class="s">' + esc(part) + '</span>';
+      return esc(part).replace(/\b[A-Z][A-Za-z0-9_]*\b/g, (w) =>
+        /^[A-Z0-9_]+$/.test(w) && w.length > 1 ? '<span class="cn">' + w + '</span>' : '<span class="ty">' + w + '</span>');
+    }).join('');
+  }
+  function hlAll(root = document) { $$('[data-hl]', root).forEach((el) => { el.innerHTML = hl(el.textContent); }); }
+
+  function conf(p) {
+    const cls = p >= 0.6 ? 'hi' : p >= 0.35 ? 'mid' : 'lo';
+    return `<span class="conf ${cls}" title="confidence"><span class="bar"><i style="width:${Math.round(p * 100)}%"></i></span><b>${Math.round(p * 100)}%</b></span>`;
+  }
+
+  // ── Navigation ──────────────────────────────────────────────────────────────────────────────
+  const PAGES = ['why', 'inspect', 'words', 'rules', 'templates', 'learned', 'reasoning', 'settings'];
+  let page = 'why';
+  function show(p) {
+    page = p;
+    $$('.nav [data-p]').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
+    $$('.page').forEach((s) => s.classList.toggle('on', s.dataset.page === p));
+    const hints = $(`.page[data-page="${p}"]`).dataset.hints.split('|');
+    $('#status').innerHTML = hints.map((h) => {
+      const m = h.match(/^((?:Ctrl\+|Alt\+|Shift\+)*(?:Enter|Space|Del|Tab|Esc|F\d+|[↑↓←→]+|[A-Z/]))\s(.*)$/);
+      return m ? `<span><kbd>${m[1]}</kbd> ${m[2]}</span>` : `<span>${h}</span>`;
+    }).join('') + '<span class="sp"></span><span>Project · sample-orders</span><span><kbd>Ctrl+F</kbd> filter</span><button class="btn sm" data-close>Close <kbd>Esc</kbd></button>';
+  }
+  $$('.nav [data-p]').forEach((b) => b.addEventListener('click', () => show(b.dataset.p)));
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-goto]');
+    if (g) { e.preventDefault(); show(g.dataset.goto); }
+    const w = e.target.closest('[data-why]');
+    if (w) openWhy(w.dataset.why);
+    if (e.target.closest('[data-goto-inspect]')) show('inspect');
+    const f = e.target.closest('[data-forget]');
+    if (f) { f.closest('.li').remove(); $$('.fbar[data-target]').forEach(applyFilter); }
+    const sw = e.target.closest('[data-sw]');
+    if (sw && !sw.disabled) { sw.classList.toggle('on'); if (sw.id === 'masterSw') syncMaster(); }
+    if (e.target.closest('[data-close]')) closeWin();
+  });
+
+  function openWhy(cmd) {
+    $('#whyInput').value = cmd;
+    show('why');
+    const c = $('#cands'); c.open = true;
+  }
+
+  // ── Why: reading ────────────────────────────────────────────────────────────────────────────
+  const WORDS = [
+    { w: 'cerca', role: 'verb', note: 'find' },
+    { w: 'subito', role: 'unknown', note: '' },
+    { w: 'ordini', role: 'entity', note: 'Order', num: 'plural' },
+    { w: 'in', role: 'filler', note: '' },
+    { w: 'stato', role: 'field', note: 'state', num: 'singular' },
+    { w: 'bozza', role: 'value', note: 'OrderState.DRAFT' },
+  ];
+  let selWord = -1;
+  function renderWords() {
+    const unknown = WORDS.filter((x) => x.role === 'unknown').length;
+    $('#readingMeta').textContent = `${WORDS.length} words` + (unknown ? `, ${unknown} unknown` : ', all read');
+    $('#wordChips').innerHTML = WORDS.map((x, i) => {
+      const parts = [x.role === 'unknown' ? 'unknown' : `<em>${x.role}</em>`];
+      if (x.note) parts.push(x.note);
+      if (x.num) parts.push(x.num === 'plural' ? 'pl.' : 'sing.');
+      return `<button class="wchip ${x.role} ${x.fixed ? 'fixed' : ''} ${i === selWord ? 'sel' : ''}" data-wi="${i}" aria-pressed="${i === selWord}">
+        <span class="w">${x.w}</span><span class="r">${parts.join(' · ')}</span></button>`;
+    }).join('');
+    renderFix();
+  }
+  function renderFix() {
+    const box = $('#wordFix');
+    if (selWord < 0) { box.innerHTML = ''; return; }
+    const x = WORDS[selWord];
+    const noun = x.role === 'entity' || x.role === 'field' || x.role === 'unknown';
+    const opts = [];
+    if (noun) {
+      opts.push({ id: 'sing', label: 'is singular', d: 'one item, not a list', rule: `${x.w} è singolare`, cur: x.num === 'singular' });
+      opts.push({ id: 'plur', label: 'is plural', d: 'a list of them', rule: `${x.w} è plurale`, cur: x.num === 'plural' });
+    }
+    opts.push({ id: 'means', label: 'means', d: 'a type, a value or a verb', rule: `${x.w} è «…»`, input: true });
+    opts.push({ id: 'ignore', label: 'means nothing — ignore it', d: 'Ignored only where it names nothing: as a value, a field or a method word it still counts.', rule: `${x.w} non conta`, cur: x.role === 'filler' });
+    const first = opts.find((o) => !o.cur) || opts[0];
+    box.innerHTML = `<div class="fix" role="group" aria-label="Correct the reading of ${x.w}">
+      <h4>«${x.w}» <span class="faint" style="font-weight:400">was read as ${x.role}${x.note ? ' → ' + x.note : ''}${x.num ? ', ' + x.num : ''}</span></h4>
+      <div class="opts">${opts.map((o) => `<label class="opt top">
+          <input type="radio" name="fixopt" value="${o.id}" ${o === first ? 'checked' : ''} ${o.cur ? 'disabled' : ''}>
+          <span>«${x.w}» ${o.label}<span class="hint">${o.d}</span></span>
+          ${o.input ? '<input class="input mono" id="meansIn" placeholder="Order, OrderState.DRAFT, find…" style="width:240px">' : ''}
+          ${o.cur ? '<span class="d">already read so</span>' : ''}</label>`).join('')}</div>
+      <div class="saves"><span>Adds to</span>
+        <div class="seg" id="fixScope"><button class="on">Project rules</button><button>Profile rules</button></div>
+        <code id="fixRule" class="grow"></code>
+        <button class="btn ghost sm" id="fixCancel">Cancel</button>
+        <button class="btn primary sm" id="fixSave">Save rule <kbd>↵</kbd></button></div>
+    </div>`;
+    const upd = () => {
+      const v = $('input[name=fixopt]:checked', box).value;
+      const o = opts.find((q) => q.id === v);
+      const m = $('#meansIn', box)?.value.trim();
+      $('#fixRule').textContent = o.id === 'means' ? `${x.w} è ${m || '«…»'}` : o.rule;
+    };
+    const fx = $('.fix', box);
+    fx.addEventListener('change', upd);
+    fx.addEventListener('input', upd);
+    $('#meansIn', box).addEventListener('focus', () => { $('input[value=means]', box).checked = true; upd(); });
+    segs(box);
+    $('#fixCancel').onclick = () => { selWord = -1; renderWords(); };
+    $('#fixSave').onclick = () => {
+      const v = $('input[name=fixopt]:checked', box).value;
+      if (v === 'ignore') { x.role = 'filler'; x.note = ''; delete x.num; }
+      if (v === 'sing') x.num = 'singular';
+      if (v === 'plur') x.num = 'plural';
+      if (v === 'means') { x.role = 'value'; x.note = $('#meansIn').value.trim() || '…'; }
+      x.fixed = true; selWord = -1; renderWords();
+    };
+    upd();
+  }
+  $('#wordChips').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-wi]'); if (!c) return;
+    const i = +c.dataset.wi; selWord = selWord === i ? -1 : i; renderWords();
+  });
+
+  // ── Why: candidates ─────────────────────────────────────────────────────────────────────────
+  const FEATURES = ['preferred', 'at_hand', 'used', 'related', 'named', 'method_said', 'project', 'declared', 'kept', 'calls', 'name_fit', 'arity'];
+  const MEANS = {
+    preferred: 'a rule prefers it', at_hand: 'a field holds it here', used: 'used in this file', related: 'related types',
+    named: 'the command names its subject', method_said: 'the command says its name', project: 'written in the project',
+    declared: 'declared (jars too)', kept: 'you kept it before', calls: 'how often called', name_fit: 'name fits the verb', arity: 'arguments fit',
+  };
+  const BENNU_W = [3.0, 1.6, 1.2, 0.8, 2.2, 1.8, 1.0, 0.4, 1.4, 0.6, 1.3, 0.9];
+  const LEARN_W = [3.1, 1.9, 1.1, 0.6, 2.4, 1.6, 1.2, 0.3, 1.7, 0.5, 1.2, 1.0];
+  const CANDS = [
+    { label: 'OrderService.search', p: 0.62, written: true, target: 'OrderService.search', names: {}, suggest: '',
+      code: 'orderService.search(OrderFilter.builder().state(exact(OrderState.DRAFT)).build())',
+      f: [0, 0.9, 0.6, 0.3, 1.2, 0, 0.4, 0.2, 0.5, 0.3, 0.7, 0.2] },
+    { label: 'OrderQueryService.findByState', p: 0.27, written: true, target: 'OrderQueryService', names: { report: 'OrderQueryService — the reporting queries' }, suggest: '',
+      code: 'orderQueryService.findByState(OrderState.DRAFT)',
+      f: [1.4, 0, 0, 0.3, 1.2, 0, 0.4, 0.2, 0, 0.1, 0.5, 0.2] },
+    { label: 'OrderArchiveService.search', p: 0.11, written: false, target: 'OrderArchiveService', suggest: 'archiviate', free: 'non ho chiesto le archiviate',
+      names: { archiviate: 'OrderArchiveService / ARCHIVED', archiviati: 'OrderArchiveService / ARCHIVED', archiviato: 'OrderArchiveService / ARCHIVED', archivio: 'OrderArchiveService' },
+      code: 'orderArchiveService.search(OrderFilter.builder().state(exact(OrderState.DRAFT)).build())',
+      f: [0, 0, 0, 0.3, 1.2, 0, 0, 0.2, -0.4, 0, 0.7, 0.2] },
+  ];
+  const openBreak = new Set();
+  let notThis = -1;
+  // The structured reasons, best first: «only when the command says…» keeps the call usable; «never» is last.
+  function reasonsFor(c) {
+    return [
+      { id: 'only', label: 'use it only when the command says', input: 'onlyIn', hint: 'It stays available — it just needs that word.' },
+      { id: 'words', label: 'in your words…', textarea: true, hint: 'Bennu reads it like a command and turns it into the rule that explains when this call is used.' },
+      { id: 'sing', label: '«ordini» is singular', rule: 'ordini è singolare' },
+      { id: 'filler', label: '«subito» means nothing', rule: 'subito non conta', hint: 'Ignored only where it names nothing: as a value, a field or a method word it still counts.' },
+      { id: 'field', label: 'the field is wrong', rule: null, note: 'kept as a correction only — no rule says it' },
+      { id: 'never', label: `never use ${c.label} for «ordini»`, rule: `per ordini non usare ${c.label}`, discouraged: true,
+        hint: 'Discouraged: it hides the call even when you do ask for it. Prefer «only when the command says…».' },
+    ];
+  }
+
+  // A tiny stand-in for Bennu's reader, enough to show what the free-text reason turns into.
+  const LEX = {
+    non: ['negation'], no: ['negation'], mai: ['negation'],
+    ho: ['filler'], chiesto: ['filler'], volevo: ['filler'], voglio: ['filler'], serve: ['filler'], perché: ['filler'],
+    le: ['article'], la: ['article'], il: ['article'], i: ['article'], gli: ['article'], lo: ['article'], un: ['article'], una: ['article'],
+    di: ['article'], del: ['article'], delle: ['article'], degli: ['article'], quelle: ['article'], quelli: ['article'],
+    archiviate: ['value', 'OrderState.ARCHIVED'], archiviati: ['value', 'OrderState.ARCHIVED'], archiviato: ['value', 'OrderState.ARCHIVED'], archivio: ['subject', 'archive'],
+    confermati: ['value', 'OrderState.CONFIRMED'], confermate: ['value', 'OrderState.CONFIRMED'], bozza: ['value', 'OrderState.DRAFT'],
+    pagina: ['slot', 'page'], report: ['subject', 'report'], ordini: ['entity', 'Order'], ordine: ['entity', 'Order'],
+  };
+  function readReason(text, c) {
+    const said = new Set($('#whyInput').value.toLowerCase().split(/\s+/));
+    const toks = text.toLowerCase().split(/[^a-zà-ù0-9]+/).filter(Boolean);
+    const chips = toks.map((t) => {
+      const [role, note] = LEX[t] || ['unknown'];
+      const names = c.names && c.names[t];
+      return { t, role, note, names };
+    });
+    const hit = chips.find((x) => x.names && !said.has(x.t));
+    const saidHit = chips.find((x) => x.names && said.has(x.t));
+    let verdict, rule = null;
+    if (!toks.length) verdict = 'Write why, the way you would say it — it is read like a command.';
+    else if (hit) {
+      rule = `${c.target} solo con ${hit.t}`;
+      verdict = `<b>«${hit.t}»</b> names this call (${esc(hit.names)}) and the command did not say it → use it only when the command says «${hit.t}».`;
+    } else if (saidHit) verdict = `«${saidHit.t}» names this call, but the command said it — so it can't be why. Kept as a correction only.`;
+    else verdict = `Nothing in this text names ${c.label} — kept as a correction only.`;
+    const chipHtml = chips.map((x) => {
+      const cap = [x.role === 'unknown' ? 'unknown' : `<em>${x.role}</em>`];
+      if (x.note) cap.push(esc(x.note));
+      if (x.names) cap.push('names this call');
+      const cls = x.names ? 'names' : (x.role === 'article' || x.role === 'filler') ? 'filler' : x.role === 'unknown' ? 'unknown' : '';
+      return `<span class="wchip static ${cls}"><span class="w">${esc(x.t)}</span><span class="r">${cap.join(' · ')}</span></span>`;
+    }).join('');
+    return { verdict, rule, chipHtml };
+  }
+
+  function renderCands() {
+    $('#candList').innerHTML = CANDS.map((c, i) => {
+      const max = 3;
+      const brk = openBreak.has(i) ? `<div class="breakdown">${FEATURES.map((f, k) => {
+        const v = c.f[k];
+        return `<span class="f" title="${MEANS[f]}">${f}</span><span class="track"><i class="${v < 0 ? 'neg' : ''}" style="width:${Math.min(100, Math.abs(v) / max * 100)}%"></i></span><span class="v ${v === 0 ? 'zero' : ''}">${v > 0 ? '+' : ''}${v.toFixed(1)}</span>`;
+      }).join('')}</div>` : '';
+      let not = '';
+      if (notThis === i) {
+        const rs = reasonsFor(c);
+        const def = c.free ? 'words' : c.suggest ? 'only' : 'words';
+        not = `<div class="fix" id="notBox"><h4>Not ${c.label}, because…</h4>
+          <div class="opts">${rs.map((r) => `<label class="opt top ${r.discouraged ? 'discouraged' : ''}"><input type="radio" name="notopt" value="${r.id}" ${r.id === def ? 'checked' : ''}>
+            <span class="grow">${r.label}${r.input ? ` <input class="input mono" id="onlyIn" value="${c.suggest}" placeholder="a word" style="width:150px;height:24px;margin-left:4px">` : ''}
+            ${r.hint ? `<span class="hint ${r.discouraged ? 'warn' : ''}">${r.hint}</span>` : ''}
+            ${r.textarea ? `<input class="input" id="notFree" value="${c.free || ''}" placeholder="e.g. non ho chiesto le archiviate" style="width:100%;margin-top:6px">` : ''}</span></label>
+            ${r.textarea ? '<div class="readout" id="notRead"></div>' : ''}`).join('')}</div>
+          <div class="saves"><span id="notWhat">Adds to</span>
+            <div class="seg" id="notScope"><button class="on">Project rules</button><button>Profile rules</button></div>
+            <code id="notRule" class="grow"></code>
+            <button class="btn ghost sm" id="notCancel">Cancel</button>
+            <button class="btn primary sm" id="notSave">Save <kbd>↵</kbd></button></div>
+          <div class="faint" style="font-size:12px;margin-top:6px">Also counts as a correction for the learned weights.</div></div>`;
+      }
+      return `<div class="cand" tabindex="0">
+        <div class="head"><span class="rank">${i + 1}</span><span class="name">${c.label}</span>
+          <span class="tags">${i === 0 ? '<span class="state right">answer</span>' : ''}${c.written ? '' : '<span class="state silent">declared only</span>'}</span>
+          ${conf(c.p)}
+          <span class="acts">
+            <button class="btn ghost sm" data-brk="${i}">${openBreak.has(i) ? 'Hide score' : 'Score'}</button>
+            ${i > 0 ? `<button class="btn ghost sm" data-prefer="${i}">It was this one</button>` : ''}
+            <button class="btn ghost sm" data-not="${i}">Not this one…</button>
+          </span></div>
+        <pre class="code" data-hl>${esc(c.code)}</pre>${brk}${not}</div>`;
+    }).join('');
+    hlAll($('#candList'));
+    const box = $('#notBox');
+    if (box) {
+      const c = CANDS[notThis];
+      const rs = reasonsFor(c);
+      const setSaves = (rule, note) => {
+        $('#notRule').textContent = rule || note;
+        $('#notRule').style.color = rule ? '' : 'var(--text-secondary)';
+        $('#notRule').style.fontFamily = rule ? '' : 'var(--sans)';
+        $('#notWhat').textContent = rule ? 'Adds to' : 'Saves';
+        $('#notScope').style.display = rule ? '' : 'none';
+      };
+      const upd = () => {
+        const v = $('input[name=notopt]:checked', box).value;
+        const r = rs.find((q) => q.id === v);
+        const read = readReason($('#notFree').value, c);
+        $('#notRead').innerHTML = `<div class="words">${read.chipHtml || '<span class="faint">—</span>'}</div><div class="verdict">${read.verdict}</div>`
+          + (read.rule ? `<div class="verdict">rule: <code>${esc(read.rule)}</code> <span class="faint">(use it only when the command says «${esc(read.rule.split(' ').pop())}»)</span></div>` : '');
+        $('#notRead').style.opacity = v === 'words' ? '1' : '.5';
+        if (v === 'only') {
+          const w = $('#onlyIn').value.trim();
+          setSaves(w ? `${c.target} solo con ${w}` : null, 'say which word must be in the command');
+        } else if (v === 'words') setSaves(read.rule, 'kept as a correction only — no rule says it');
+        else setSaves(r.rule, r.note);
+      };
+      box.addEventListener('change', upd);
+      box.addEventListener('input', upd);
+      $('#notFree').addEventListener('focus', () => { $('input[value=words]', box).checked = true; upd(); });
+      $('#onlyIn').addEventListener('focus', () => { $('input[value=only]', box).checked = true; upd(); });
+      segs(box);
+      $('#notCancel').onclick = () => { notThis = -1; renderCands(); };
+      $('#notSave').onclick = () => { notThis = -1; renderCands(); };
+      upd();
+    }
+    refilter('#candList');
+  }
+  $('#candList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-brk]');
+    if (b) { const i = +b.dataset.brk; openBreak.has(i) ? openBreak.delete(i) : openBreak.add(i); renderCands(); }
+    const n = e.target.closest('[data-not]');
+    if (n) { notThis = notThis === +n.dataset.not ? -1 : +n.dataset.not; renderCands(); }
+    const p = e.target.closest('[data-prefer]');
+    if (p) { p.textContent = 'Kept · 15 corrections'; p.disabled = true; }
+  });
+
+  $('#winConf').innerHTML = conf(0.62);
+  $('#weightsMini').innerHTML = FEATURES.map((f, k) => `<div><code>${f}</code><span>${LEARN_W[k].toFixed(1)}</span></div>`).join('');
+
+  // ── Inspect ─────────────────────────────────────────────────────────────────────────────────
+  function inspect() {
+    const v = $('#inspInput').value.trim();
+    const ok = /^(OrderService\.)?search$/.test(v);
+    $('#inspBody').style.display = ok ? '' : 'none';
+    $('#inspEmpty').style.display = ok ? 'none' : '';
+    $('#inspName').textContent = v;
+  }
+  $('#inspRun').onclick = inspect;
+  $('#inspInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') inspect(); });
+  $$('[data-probe]').forEach((p) => {
+    p.addEventListener('click', () => openWhy(p.dataset.probe));
+    p.addEventListener('keydown', (e) => { if (e.key === 'Enter') openWhy(p.dataset.probe); });
+  });
+
+  // ── Words ───────────────────────────────────────────────────────────────────────────────────
+  const WORD_ROWS = [
+    ['cerca', 'find', 'bennu'], ['trova', 'find', 'bennu'], ['conta', 'count', 'bennu'], ['elimina', 'delete', 'bennu'],
+    ['pratica', 'Order', 'rules'], ['fattura', 'Invoice', 'project'], ['archivio', 'OrderArchiveService', 'project'],
+    ['messaggio', 'Message', 'profile'], ['cliente', 'Customer', 'docs'], ['attivo', 'active = true', 'bennu'],
+    ['bozza', 'OrderState.DRAFT', 'learned'], ['spedito', 'OrderState.SHIPPED', 'learned'], ['codice', 'code', 'bennu'],
+    ['salva', 'save', 'bennu'], ['scaduta', 'dueDate < today', 'project'],
+  ];
+  const WORD_GROUP = { project: 'yours', profile: 'yours', learned: 'learned', bennu: 'bennu', docs: 'bennu', rules: 'bennu' };
+  function renderWordList() {
+    $('#wordList').innerHTML = WORD_ROWS.map(([w, m, s]) => {
+      const mine = s === 'project' || s === 'profile' || s === 'learned';
+      return `<div class="li" tabindex="0" data-kind="${WORD_GROUP[s]}"><code style="width:130px">${w}</code><span class="faint">→</span><code class="grow">${esc(m)}</code>
+        <span class="src ${s}">${s}</span>
+        <span class="hover-act" style="width:118px;justify-content:flex-end">${mine ? '<button class="btn ghost sm">Edit</button><button class="btn ghost sm" data-forget>Forget</button>' : '<button class="btn ghost sm">Override</button>'}</span></div>`;
+    }).join('');
+    refilter('#wordList');
+  }
+  $('#addWordBtn').onclick = () => { $('#addWord').style.display = ''; $('#addWordW').focus(); };
+  $('#addWordCancel').onclick = () => { $('#addWord').style.display = 'none'; };
+
+  // ── Rules ───────────────────────────────────────────────────────────────────────────────────
+  const RULES = [
+    ['# Orders', 'comment', 'a note — not read'],
+    ['pratica è Order', 'means', '«pratica» → Order'],
+    ['OrderArchiveService solo con archivio', 'requires', 'OrderArchiveService only when the command says «archivio»'],
+    ['per ordini usa OrderQueryService', 'prefers', 'for «ordini», OrderQueryService first'],
+    ['per ordini non usare OrderArchiveService.search', 'never', 'for «ordini», never OrderArchiveService.search'],
+    ['ordine è singolare', 'number', '«ordine» is one Order, not a list'],
+    ['dati è plurale', 'number', '«dati» is a list'],
+    ['ignora qui', 'filler', '«qui» means nothing'],
+    ['subito non conta', 'filler', '«subito» means nothing'],
+    ['quando bozza allora DRAFT', 'unknown', 'not understood — ignored'],
+  ];
+  $('#rulesEd').innerHTML = RULES.map(([l, k], i) =>
+    `<div class="ln ${k === 'unknown' ? 'bad' : ''}"><span class="no">${i + 1}</span><span class="tx ${k === 'comment' ? 'cm' : ''}">${esc(l)}</span>${i === RULES.length - 1 ? '<span class="caret"></span>' : ''}</div>`).join('');
+  $('#rulesRead').innerHTML = RULES.map(([l, k, r]) =>
+    `<div class="ln ${k === 'unknown' ? 'bad' : ''}" data-kind="${k}"><span class="kind">${k === 'unknown' ? '<span class="state error">?</span>' : k}</span><span class="${k === 'comment' ? 'faint' : 'muted'}">${esc(r)}</span><span class="fhide">${esc(l)}</span></div>`).join('');
+
+  // ── Templates ───────────────────────────────────────────────────────────────────────────────
+  $('#tplList').addEventListener('click', (e) => {
+    const b = e.target.closest('.tpl-item'); if (!b) return;
+    $$('.tpl-item').forEach((x) => x.classList.toggle('on', x === b));
+  });
+  const tplSrc = $('#tplView').textContent;
+  $('#tplEditBtn').onclick = () => { $('#tplView').style.display = 'none'; $('#tplEditWrap').style.display = ''; $('#tplEdit').value = tplSrc; $('#tplEdit').focus(); };
+  const closeTpl = () => { $('#tplView').style.display = ''; $('#tplEditWrap').style.display = 'none'; };
+  $('#tplCancel').onclick = closeTpl; $('#tplSave').onclick = closeTpl;
+  const TRY = {
+    'conta clienti attivi': { label: 'count.by_field', p: 0.71, code: 'customerService.count(CustomerFilter.builder().active(true).build())' },
+    'cerca ordini in stato bozza': { label: 'find.by_filter', p: 0.62, code: 'orderService.search(OrderFilter.builder().state(exact(OrderState.DRAFT)).build())' },
+    'trova ordine con codice A12': { label: 'find.by_field', p: 0.31, code: 'orderService.findByCode("A12")', ask: true },
+  };
+  function runTry() {
+    const v = $('#tryInput').value.trim();
+    const r = TRY[v];
+    $('#tryOut').innerHTML = r
+      ? `<div class="row" style="margin-bottom:6px;font-size:12px"><span class="faint">from</span><code>${r.label}</code>${r.ask ? '<span class="state asked">would ask</span>' : ''}<span class="grow"></span>${conf(r.p)}</div><pre class="code" data-hl>${esc(r.code)}</pre>`
+      : `<div class="alert warn"><span class="ic">!</span><span>No template reads «${esc(v)}». <span class="muted">Every word must be known — check</span> <button class="linkish" data-goto="words">Words</button>.</span></div>`;
+    hlAll($('#tryOut'));
+  }
+  $('#tryRun').onclick = runTry;
+  $('#tryInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runTry(); });
+
+  // ── Reasoning ───────────────────────────────────────────────────────────────────────────────
+  const PROF = { cautious: [0.15, 0.45], balanced: [0.08, 0.25], bold: [0.03, 0] };
+  function setProf(p) {
+    $$('#profSeg button').forEach((b) => b.classList.toggle('on', b.dataset.prof === p));
+    if (PROF[p]) { $('#tie').value = PROF[p][0]; $('#minc').value = PROF[p][1]; }
+    outs();
+  }
+  function outs() { $('#tieOut').textContent = (+$('#tie').value).toFixed(2); $('#mincOut').textContent = Math.round($('#minc').value * 100) + '%'; }
+  $('#profSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-prof]'); if (b && !b.disabled) setProf(b.dataset.prof); });
+  ['tie', 'minc'].forEach((id) => $('#' + id).addEventListener('input', () => setProf('custom')));
+  $('#wbody').innerHTML = FEATURES.map((f, k) => `<tr><td><code>${f}</code></td><td class="muted">${MEANS[f]}</td><td class="num">${BENNU_W[k].toFixed(1)}</td><td class="num">${LEARN_W[k].toFixed(1)}</td><td><input value="${LEARN_W[k].toFixed(1)}" aria-label="${f} weight"></td></tr>`).join('');
+  $('#wbody').addEventListener('input', () => setProf('custom'));
+  $('#measureBtn').onclick = (e) => { e.preventDefault(); e.stopPropagation(); $('#measureCand').style.display = ''; };
+
+  // ── Settings ────────────────────────────────────────────────────────────────────────────────
+  function syncMaster() {
+    const on = $('#masterSw').classList.contains('on');
+    $$('#setList .dep').forEach((r) => { r.classList.toggle('off', !on); $$('button', r).forEach((b) => (b.disabled = !on)); });
+  }
+  let deb = 180;
+  $$('[data-step]').forEach((b) => b.addEventListener('click', () => { deb = Math.max(80, Math.min(1000, deb + +b.dataset.step)); $('#deb').textContent = deb + ' ms'; }));
+
+  // ── Filters (one shape: FilterInput + count + optional kind chips) ─────────────────────────
+  const SEARCH_SVG = '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.4 10.4L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  function buildFilters() {
+    $$('.fbar[data-target]').forEach((fb) => {
+      const chips = fb.dataset.chips ? fb.dataset.chips.split('|') : [];
+      const labels = fb.dataset.chipLabels ? fb.dataset.chipLabels.split('|') : chips;
+      fb.innerHTML = `<label class="filter-input">${SEARCH_SVG}<input type="text" placeholder="${fb.dataset.ph || 'Filter'}" aria-label="${fb.dataset.ph || 'Filter'}"><kbd>/</kbd><button type="button" class="fi-clear" aria-label="Clear filter">×</button></label>`
+        + (chips.length ? `<span class="fchips"><button type="button" class="fchip on" data-chip="">All</button>${chips.map((c, i) => `<button type="button" class="fchip" data-chip="${c}">${labels[i]} <span class="n"></span></button>`).join('')}</span>` : '')
+        + '<span class="fcount"></span>';
+      const input = $('input', fb);
+      input.addEventListener('input', () => applyFilter(fb));
+      input.addEventListener('keydown', (e) => { if (e.key === 'Escape' && input.value) { e.stopPropagation(); e.preventDefault(); input.value = ''; applyFilter(fb); } });
+      $('.fi-clear', fb).addEventListener('click', (e) => { e.preventDefault(); input.value = ''; applyFilter(fb); input.focus(); });
+      fb.addEventListener('click', (e) => {
+        const c = e.target.closest('.fchip'); if (!c) return;
+        $$('.fchip', fb).forEach((x) => x.classList.toggle('on', x === c)); applyFilter(fb);
+      });
+      applyFilter(fb);
+    });
+  }
+  function applyFilter(fb) {
+    const target = $(fb.dataset.target); if (!target) return;
+    const q = $('input', fb).value.trim().toLowerCase();
+    const chip = ($('.fchip.on', fb) || {}).dataset?.chip || '';
+    const dim = fb.dataset.mode === 'dim';
+    const items = $$(fb.dataset.items, target);
+    let shown = 0;
+    const perKind = {};
+    items.forEach((it) => {
+      const text = ((it.dataset.extra || '') + ' ' + it.textContent).toLowerCase();
+      const okText = !q || text.includes(q);
+      if (okText) perKind[it.dataset.kind] = (perKind[it.dataset.kind] || 0) + 1;
+      const ok = okText && (!chip || it.dataset.kind === chip);
+      it.classList.toggle(dim ? 'fdim' : 'fhide', !ok);
+      if (ok) shown++;
+    });
+    if (fb.dataset.sync) { const sync = $$(fb.dataset.sync); items.forEach((it, i) => sync[i] && sync[i].classList.toggle('fdim', it.classList.contains('fdim'))); }
+    $$('.fchip[data-chip]', fb).forEach((c) => { const n = $('.n', c); if (n) n.textContent = perKind[c.dataset.chip] || 0; });
+    $('.filter-input', fb).classList.toggle('has-q', !!q);
+    const filtered = q || chip;
+    $('.fcount', fb).innerHTML = filtered ? `<b>${shown}</b> of ${items.length}` : `${items.length} ${fb.dataset.noun || ''}`;
+    // group headers (templates) disappear with their last item
+    $$('h5', target).forEach((h) => {
+      let n = h.nextElementSibling, any = false;
+      while (n && n.tagName !== 'H5') { if (n.matches(fb.dataset.items) && !n.classList.contains('fhide')) any = true; n = n.nextElementSibling; }
+      h.classList.toggle('fhide', !any);
+    });
+    let empty = $(':scope > .fempty', target);
+    if (!dim && items.length && !shown) {
+      if (!empty) { empty = document.createElement('div'); empty.className = 'fempty'; target.appendChild(empty); }
+      empty.textContent = q ? `Nothing matches «${q}»` : 'Nothing of this kind';
+    } else if (empty) empty.remove();
+  }
+  function refilter(sel) { $$(`.fbar[data-target="${sel}"]`).forEach(applyFilter); }
+  function focusFilter() {
+    const pg = $('.page.on');
+    const fb = $$('.fbar[data-target]', pg).find((f) => !f.closest('details:not([open])')) || $('.fbar[data-target]', pg);
+    if (!fb) return false;
+    const d = fb.closest('details'); if (d) d.open = true;
+    const i = $('input', fb); i.focus(); i.select(); return true;
+  }
+
+  // ── Segmented controls (generic) ────────────────────────────────────────────────────────────
+  function segs(root = document) {
+    $$('.seg', root).forEach((s) => {
+      if (s.dataset.bound || s.id === 'profSeg') return;
+      s.dataset.bound = '1';
+      s.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; $$('button', s).forEach((x) => x.classList.toggle('on', x === b)); });
+    });
+  }
+
+  // ── Window open / close ─────────────────────────────────────────────────────────────────────
+  const win = $('#win');
+  function closeWin() { win.classList.add('closed'); $('#reopen').classList.add('on'); }
+  function openWin(p) { win.classList.remove('closed'); $('#reopen').classList.remove('on'); show(p || page); win.focus(); }
+  $('#closeBtn').onclick = closeWin;
+  $('#reopenBtn').onclick = () => openWin('why');
+
+  // ── Tour ────────────────────────────────────────────────────────────────────────────────────
+  const ILL = {
+    type: `<div class="mini"><span class="k">return</span> <span class="field"><span style="color:var(--accent);font-weight:700">K</span>cerca ordini in stato bozza<span style="display:inline-block;width:1.5px;height:13px;background:var(--text-primary)"></span></span></div>`,
+    ghost: `<div class="mini"><span class="k">return</span> <span class="gh">orderService.search(OrderFilter.builder()…)</span>  <span class="conf hi"><b>62%</b></span>
+<span class="faint" style="font-family:var(--sans)"><kbd>Tab</kbd> accept · <kbd>Esc</kbd> drop · <kbd>Alt+Shift+Y</kbd> why</span></div>`,
+    ask: `<div class="mini">trova ordine con codice A12<span class="q"><b>Which method?</b>
+<div class="sel"><kbd>1</kbd> orderService.findByCode("A12")</div><div><kbd>2</kbd> orderQueryService.byCode("A12")</div>
+<div style="font-family:var(--sans)"><input type="checkbox" checked disabled> Remember</div></span></div>`,
+  };
+  const STEPS = [
+    { title: 'Say it in a few words', body: 'In a Java editor press Alt+Shift+K and type what you want, as you would say it. No AI model: Bennu reads the words against your project.', ill: 'type' },
+    { title: 'Bennu writes it as ghost text', body: 'The code appears at the caret with how sure Bennu is. Tab or Enter accepts it, Esc drops it.', ill: 'ghost' },
+    { title: 'When it is not sure, it asks', body: 'Pick an option with 1, 2… Tick Remember and the same question gets the same answer next time.', ill: 'ask' },
+    { title: 'Ask why', page: 'why', target: '#winner', body: 'Alt+Shift+Y on a command opens this window on Why: the answer always on top, the details folded below.' },
+    { title: 'Correct how a word was read', page: 'why', target: '#reading', open: '#reading', body: 'Click a word to say it is plural, what it means, or that it means nothing. You see the rule sentence before it is saved.' },
+    { title: 'Or say why an answer is wrong', page: 'why', target: '#cands', open: '#cands', body: '«Not this one, because…» turns your reason into a rule; «It was this one» teaches the ranking.' },
+    { title: 'Everything taught lives here', page: 'why', target: '#nav-teach', body: 'Words, Rules, Templates and Learned are readable, editable and deletable. Tune holds how answers are ranked.' },
+  ];
+  let tour = -1;
+  function tourRender() {
+    const s = STEPS[tour];
+    if (s.page) show(s.page);
+    if (s.open) $(s.open).open = true;
+    $('#tourStep').textContent = `How it works · ${tour + 1} of ${STEPS.length}`;
+    $('#tourTitle').textContent = s.title;
+    $('#tourBody').textContent = s.body;
+    $('#tourIllus').innerHTML = s.ill ? ILL[s.ill] : '';
+    $('#tourDots').innerHTML = STEPS.map((_, i) => `<i class="${i === tour ? 'on' : ''}"></i>`).join('');
+    $('#tourPrev').style.visibility = tour ? 'visible' : 'hidden';
+    $('#tourNext').innerHTML = tour === STEPS.length - 1 ? 'Done <kbd>↵</kbd>' : 'Next <kbd>→</kbd>';
+    const card = $('#tourCard'), spot = $('#tourSpot'), dim = $('#tourDim');
+    card.style.display = 'block';
+    const W = win.getBoundingClientRect();
+    if (s.target) {
+      const t = $(s.target);
+      t.scrollIntoView({ block: 'nearest' });
+      const r = t.getBoundingClientRect();
+      const pad = 4;
+      const sx = r.left - W.left - pad, sy = r.top - W.top - pad, sw = r.width + pad * 2, sh = Math.min(r.height + pad * 2, W.height - (r.top - W.top) - 20);
+      Object.assign(spot.style, { display: 'block', left: sx + 'px', top: sy + 'px', width: sw + 'px', height: sh + 'px' });
+      dim.style.display = 'none';
+      const cw = 380, ch = card.offsetHeight;
+      let cx, cy;
+      if (sx + sw + 16 + cw < W.width) { cx = sx + sw + 16; cy = sy; }           // right of it
+      else if (sy + sh + 12 + ch < W.height) { cx = sx + sw - cw; cy = sy + sh + 12; } // below
+      else { cx = sx + sw - cw; cy = sy - ch - 12; }                              // above
+      cx = Math.max(12, Math.min(cx, W.width - cw - 12)); cy = Math.max(52, Math.min(cy, W.height - ch - 12));
+      Object.assign(card.style, { left: cx + 'px', top: cy + 'px' });
+    } else {
+      spot.style.display = 'none'; dim.style.display = 'block';
+      Object.assign(card.style, { left: (W.width - 380) / 2 + 'px', top: Math.max(60, (W.height - card.offsetHeight) / 2) + 'px' });
+    }
+    card.focus();
+  }
+  function tourStart() { if (win.classList.contains('closed')) openWin(); tour = 0; tourRender(); }
+  function tourEnd() { tour = -1; ['#tourCard', '#tourSpot', '#tourDim'].forEach((s) => ($(s).style.display = 'none')); win.focus(); }
+  function tourGo(d) { const n = tour + d; if (n < 0) return; if (n >= STEPS.length) return tourEnd(); tour = n; tourRender(); }
+  $('#tourBtn').onclick = tourStart; $('#tourNav').onclick = tourStart;
+  $('#tourSkip').onclick = tourEnd; $('#tourNext').onclick = () => tourGo(1); $('#tourPrev').onclick = () => tourGo(-1);
+  window.addEventListener('resize', () => { if (tour >= 0) tourRender(); });
+
+  // ── Keyboard ────────────────────────────────────────────────────────────────────────────────
+  document.addEventListener('keydown', (e) => {
+    if (e.altKey && e.shiftKey && e.code === 'KeyY') { e.preventDefault(); if (tour >= 0) tourEnd(); openWin('why'); return; }
+    if (win.classList.contains('closed')) return;
+    if (e.key === 'F1') { e.preventDefault(); tourStart(); return; }
+    if (tour >= 0) {
+      if (e.key === 'Escape') { e.preventDefault(); tourEnd(); }
+      else if (e.key === 'ArrowRight' || (e.key === 'Enter' && !e.target.closest('input'))) { e.preventDefault(); tourGo(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); tourGo(-1); }
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code.startsWith('Digit')) {
+      const n = +e.code.slice(5);
+      if (n >= 1 && n <= PAGES.length) { e.preventDefault(); show(PAGES[n - 1]); }
+      return;
+    }
+    const typing = e.target.closest && e.target.closest('input, textarea');
+    if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') || (e.key === '/' && !typing)) { if (focusFilter()) e.preventDefault(); return; }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (typing) { e.target.blur(); win.focus(); return; }
+      if (selWord >= 0) { selWord = -1; renderWords(); return; }
+      if (notThis >= 0) { notThis = -1; renderCands(); return; }
+      if ($('#addWord').style.display !== 'none') { $('#addWord').style.display = 'none'; return; }
+      closeWin();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && page === 'words') { e.preventDefault(); $('#addWordBtn').click(); }
+  });
+  $('#whyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { $('#cands').open = true; } });
+  $('#whyRun').onclick = () => { $('#cands').open = true; };
+
+  // ── Boot ────────────────────────────────────────────────────────────────────────────────────
+  hlAll(); segs(); buildFilters(); renderWords(); renderCands(); renderWordList(); outs(); syncMaster(); show('why');
+  // First run: the tour opens by itself (the app would remember it was seen, in the Bennu config).
+  setTimeout(tourStart, 250);
+})();
+</script>
+</body>
+</html>

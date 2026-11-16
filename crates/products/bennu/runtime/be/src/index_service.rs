@@ -219,7 +219,7 @@ fn outer_binary(binary: &str) -> String {
 /// Write a source view's `text` to its cache file (named after `file_binary`), rewriting only when
 /// missing/changed (a warm view opens instantly and keeps a stable mtime). Returns the
 /// forward-slashed path, or `None` on an I/O failure.
-fn write_view(file_binary: &str, text: &str) -> Option<String> {
+pub(crate) fn write_view(file_binary: &str, text: &str) -> Option<String> {
     let path = decompiled_cache_path(file_binary);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).ok()?;
@@ -2965,7 +2965,7 @@ impl IndexService {
         view_file: &str,
         source: &str,
     ) -> Vec<bennu_intel::prelude::UsageMark> {
-        let Some(slot) = self.slot_for_file(origin_file).or_else(|| self.sole_slot()) else {
+        let Some(slot) = self.library_view_slot(origin_file) else {
             return Vec::new();
         };
         let _ = view_file;
@@ -3075,7 +3075,7 @@ impl IndexService {
         // Three distinct ways this comes back empty, and from the outside they look identical
         // — "find usages did nothing". Naming which one it was is the difference between
         // diagnosing this in one step and guessing at it.
-        let Some(slot) = self.slot_for_file(origin_file).or_else(|| self.sole_slot()) else {
+        let Some(slot) = self.library_view_slot(origin_file) else {
             eprintln!("bennu-be: find-usages in a library view — no project for origin {origin_file}");
             return None;
         };
@@ -3179,6 +3179,31 @@ impl IndexService {
             return None;
         }
         self.semantics_for(file)?.implementations(file, source, offset)
+    }
+
+    /// [`implementations`](Self::implementations) for a caret inside a **library source view**: the
+    /// view is under no project, so `origin_file` picks the index the implementors are in — the same
+    /// rule as [`find_usages_from`](Self::find_usages_from).
+    pub fn implementations_from(
+        &self,
+        origin_file: &str,
+        view_file: &str,
+        source: &str,
+        offset: usize,
+    ) -> Option<(bennu_intel::prelude::DeclKey, Vec<bennu_intel::prelude::HierarchyItem>)> {
+        let Some(engine) = self.library_view_slot(origin_file).and_then(|s| s.semantics()) else {
+            eprintln!("bennu-be: implementations in a library view — no ready index for origin {origin_file}");
+            return None;
+        };
+        engine.implementations(view_file, source, offset)
+    }
+
+    /// The project a library source view's question goes to: the one owning `origin_file` (the
+    /// project file the view was opened from), else the only project open. A tab restored from a
+    /// previous session — or a view opened from a find-in-files hit — carries no origin, and with a
+    /// single project open there is no ambiguity to refuse over.
+    fn library_view_slot(&self, origin_file: &str) -> Option<Arc<ProjectSlot>> {
+        self.slot_for_file(origin_file).or_else(|| self.sole_slot())
     }
 
     /// The semantic engine of the project owning `file`, or `None` when no project owns it or its
@@ -3629,6 +3654,18 @@ impl IndexService {
         let binary = provider.type_named(&source, &element)?;
         let members = provider.members_of(&binary)?;
         Some(ResolvedType { binary, members })
+    }
+
+    /// The live provider of the project at `root` once its index is built: what the short commands read the library types
+    /// a project names with. Reloading the libraries or rebuilding the index puts a new one here, which is how they know to
+    /// read those types again. `None` while the project is not open or still building.
+    pub fn ready_provider(&self, root: &str) -> Option<Arc<NativeJavaProvider>> {
+        let slot = self.slot_for_root(root).or_else(|| self.slot_owning(root))?;
+        if !slot.ready.load(Ordering::Relaxed) {
+            return None;
+        }
+        let g = slot.provider.read().unwrap_or_else(|p| p.into_inner());
+        Some(Arc::clone(&g))
     }
 
     /// The member tables of the type `name` means in `file` — the type's own first, then its supertypes' in the

@@ -14,6 +14,7 @@ import { flcFeedbackQueue, flcLearnQueue } from './flc-feedback';
 import { bennuSettingsStore } from '$lib/stores/bennu/settings.svelte';
 import { projectStore } from '$lib/stores/bennu/project.svelte';
 import { timed } from './perf';
+import { isCommandMeta, learnFromSettled } from './commands/command-learn';
 
 /** What the editor hands back about a suggestion: where it came from and how sure it was — never its text. */
 export type FlcMeta = Pick<FlcReply, 'origin' | 'confidence' | 'context'>;
@@ -50,6 +51,8 @@ export const javaFlcOutcome: InlineCompletionOutcomeHandler = (kind, meta) => {
 
 /** Tells the learner what stands where an accepted suggestion was written once the user is done with it, when *Learn from corrections* is on. */
 export const javaFlcSettled: SettledHandler = ({ ghost, after, meta }) => {
+  // an answer of a short command, followed the same way
+  if (isCommandMeta(meta)) return learnFromSettled(meta, ghost, after);
   const m = meta as FlcMeta | undefined;
   if (!m || !bennuSettingsStore.flc.learn) return;
   flcLearnQueue.push({ origin: m.origin, context: m.context, ghost, after });

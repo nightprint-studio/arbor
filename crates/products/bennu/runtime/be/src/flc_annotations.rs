@@ -458,7 +458,7 @@ impl Annotations {
         let (norm, form) = forms.iter().max_by(|a, b| a.1.count.cmp(&b.1.count).then_with(|| b.0.cmp(a.0)))?;
         let share = form.count as f32 / total as f32;
         let (layout, _) = form.layouts.iter().max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))?;
-        (total >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| ((*norm).clone(), layout.clone(), share))
+        (total >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| ((*norm).clone(), layout.clone(), bennu_flc::prelude::confidence(share, form.count)))
     }
 
     /// The annotation that most often comes right after `name`, with its share of what follows.
@@ -472,7 +472,7 @@ impl Annotations {
         let total: u32 = after.values().sum();
         let (next, count) = after.iter().max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))?;
         let share = *count as f32 / total as f32;
-        (total >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| ((*next).clone(), share))
+        (total >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| ((*next).clone(), bennu_flc::prelude::confidence(share, *count)))
     }
 
     pub(crate) fn suggest(&self, source: &str, offset: usize) -> Option<Annot> {
@@ -740,7 +740,8 @@ mod tests {
         let (src, at) = buffer("    @PostMapping(", ")");
         let got = ix.suggest(&src, at).expect("a form that leads");
         assert_eq!(got.text, "value = \"\", produces = MediaType.APPLICATION_JSON_VALUE)");
-        assert!((got.confidence - 0.9).abs() < 1e-6, "{}", got.confidence);
+        // above the floor of a form that leads, and never past the cap, however many times it was seen
+        assert!(got.confidence > 0.6 && got.confidence <= 0.9, "{}", got.confidence);
     }
 
     #[test]

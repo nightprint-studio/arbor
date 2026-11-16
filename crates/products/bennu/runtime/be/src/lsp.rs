@@ -128,8 +128,14 @@ fn bennu_lsp_stop(ctx: &BennuState, args: LspServerArgs) -> Result<bool, String>
 /// Decoded in the backend rather than the frontend: the protocol sends tokens delta-encoded in
 /// the server's own position units, so turning them into offsets needs the buffer *and* its
 /// line index, which are both already here.
+///
+/// A `.ptn` has no server: its tokens are Patina's own highlighting, from the package (`patina_intel::highlight`) — the same rule and
+/// palette fulcrum's studio uses, so a mod script is coloured identically in both.
 #[arbor_rpc::handler]
-fn bennu_lsp_semantic_tokens(_ctx: &BennuState, args: LspFileArgs) -> Result<Vec<LspToken>, String> {
+fn bennu_lsp_semantic_tokens(ctx: &BennuState, args: LspFileArgs) -> Result<Vec<LspToken>, String> {
+    if let Some(tokens) = crate::patina_intel::highlight(ctx, &args.file, &args.source) {
+        return Ok(tokens);
+    }
     Ok(lsp_route::semantic_tokens(&args.file, &args.source))
 }
 

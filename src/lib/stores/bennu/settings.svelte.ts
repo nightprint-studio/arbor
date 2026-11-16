@@ -24,6 +24,7 @@ import {
   type SmartCompletionSettings,
 } from './smart-completion';
 import { FLC_DEFAULTS, flcFromConfig, flcToConfig, type FlcSettings } from './flc-settings';
+import { COMMANDS_DEFAULTS, commandsFromConfig, commandsToConfig, type CommandsSettings } from './commands-settings';
 
 import {
   CARET_STYLES, CARET_WIDTHS, CARET_BLINKS,
@@ -277,6 +278,7 @@ function createSettingsStore() {
   let importCensus = $state(DEFAULTS.importCensus);
   let smart = $state<SmartCompletionSettings>({ ...SMART_DEFAULTS });
   let flc = $state<FlcSettings>({ ...FLC_DEFAULTS });
+  let commands = $state<CommandsSettings>({ ...COMMANDS_DEFAULTS });
   let autoImport = $state(DEFAULTS.autoImport);
   // Folding
   let foldingEnabled = $state(DEFAULTS.foldingEnabled);
@@ -387,6 +389,7 @@ function createSettingsStore() {
         completion_import_census: importCensus,
         ...smartToConfig(smart),
         ...flcToConfig(flc),
+        ...commandsToConfig(commands),
         default_encoding: defaultEncoding,
         excluded_dirs: excludedDirList(),
         html_scripts_allowed: htmlScriptsAllowed,
@@ -534,6 +537,12 @@ function createSettingsStore() {
     get smart(): Readonly<SmartCompletionSettings> { return smart; },
     /** The model-suggestions group (the small local model, its folder and threshold, the log completion). */
     get flc(): Readonly<FlcSettings> { return flc; },
+    /** The short commands' group. */
+    get commands(): Readonly<CommandsSettings> { return commands; },
+    setCommands<K extends keyof CommandsSettings>(key: K, value: CommandsSettings[K]) {
+      commands = { ...commands, [key]: value };
+      void persistConfigBacked();
+    },
     setFlc<K extends keyof FlcSettings>(key: K, value: FlcSettings[K]) {
       flc = { ...flc, [key]: value };
       void persistConfigBacked();
@@ -706,6 +715,7 @@ function createSettingsStore() {
         importCensus = cfg.completion_import_census ?? DEFAULTS.importCensus;
         smart = smartFromConfig(cfg);
         flc = flcFromConfig(cfg);
+        commands = commandsFromConfig(cfg);
         // An unknown label from a hand-edited config would reach the BE as an encoding nothing
         // can decode with; the Select offers exactly these three.
         defaultEncoding = (SOURCE_ENCODINGS as readonly string[]).includes(cfg.default_encoding)
@@ -809,6 +819,7 @@ function createSettingsStore() {
       importCensus = DEFAULTS.importCensus;
       smart = { ...SMART_DEFAULTS };
       flc = { ...FLC_DEFAULTS };
+      commands = { ...COMMANDS_DEFAULTS };
       autoImport = DEFAULTS.autoImport;
       foldingEnabled = DEFAULTS.foldingEnabled;
       foldBlockComments = DEFAULTS.foldBlockComments;

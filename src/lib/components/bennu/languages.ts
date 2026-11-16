@@ -74,6 +74,7 @@ import { html } from '@codemirror/lang-html';
 import { javascript } from '@codemirror/lang-javascript';
 import { javaLanguage } from './java-lang';
 import { javaFlcOutcome, javaFlcSettled, javaFlcSource } from './java-flc';
+import { shortCommands } from './commands/short-command';
 import { mapperCompletion, nativeQueryCompletion, sqlAbbreviationPreview, sqlFileCompletion } from './picus/sql-completion';
 import { angularTemplateHighlight } from './angular-template-highlight';
 import {
@@ -387,8 +388,8 @@ const jsonDesc = cmLang('json', jsonLang());
  */
 const markdownDesc = cmLang('markdown', [
   markdown({ codeLanguages: [...MARKDOWN_FENCE_LANGUAGES] }),
-  // Nested languages bring no extensions of their own: the style for Patina's custom tags (the italic associated call)
-  // has to be on the host, or a ```ptn fence would lose it.
+  // Nested languages bring no extensions of their own: Patina's tags-to-palette-classes style and the palette loader
+  // have to be on the host, or a ```ptn fence would come out uncoloured.
   patinaHighlight,
 ]);
 /**
@@ -441,6 +442,8 @@ function sqlLangFor(dialect: SqlDialect): LanguageDescriptor {
  */
 const javaWithSql: LanguageDescriptor = {
   ...javaLanguage,
+  // `Alt+Shift+K`: a short command typed in the line, read into code, a query method or an IDE action
+  editing: javaLanguage.editing ? [javaLanguage.editing, shortCommands()] : shortCommands(),
   intel: {
     ...javaLanguage.intel,
     completion: nativeQueryCompletion(javaLanguage.intel!.completion!),

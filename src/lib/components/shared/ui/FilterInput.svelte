@@ -17,6 +17,10 @@
     element?: HTMLInputElement | null;
     placeholder?: string;
     ariaLabel?: string;
+    /** How many rows the filter lets through — with `total`, shown as «12 of 48» (or the total alone when nothing is
+     *  filtered out), so the field says what it did without a separate counter beside it. */
+    shown?: number;
+    total?: number;
   }
 
   let {
@@ -24,7 +28,11 @@
     element = $bindable<HTMLInputElement | null>(null),
     placeholder = 'Search…',
     ariaLabel,
+    shown,
+    total,
   }: Props = $props();
+
+  const count = $derived(total === undefined ? null : shown === undefined || shown === total ? String(total) : `${shown} of ${total}`);
 
   function clear() { value = ''; element?.focus(); }
 
@@ -43,6 +51,7 @@
     spellcheck="false"
     onkeydown={onKey}
   />
+  {#if count !== null}<span class="fi-count" aria-live="polite">{count}</span>{/if}
   {#if value}
     <button type="button" class="fi-clear" onclick={clear} aria-label="Clear search"><X size={11} /></button>
   {/if}
@@ -61,6 +70,10 @@
     color: var(--text-primary); font-family: var(--font-ui-sans); font-size: var(--font-size-sm);
   }
   input::placeholder { color: var(--text-disabled); }
+  .fi-count {
+    flex-shrink: 0; font-size: var(--font-size-2xs); color: var(--text-muted);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
   .fi-clear {
     display: flex; align-items: center; justify-content: center;
     width: 16px; height: 16px; flex-shrink: 0;

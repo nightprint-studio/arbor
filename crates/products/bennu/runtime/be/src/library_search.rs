@@ -376,6 +376,19 @@ fn simple_of(fqcn: &str) -> &str {
 }
 
 /// The part before the last dot — the package (plus any enclosing types).
+/// The classes of the project's dependency jars in one package (`com/acme/filter`, slash form), top-level ones only: where a
+/// library keeps the factories of an interface it declares there. Built from the same listing the library search keeps.
+pub(crate) fn classes_in_package(root: &str, package: &str) -> Vec<String> {
+    let index = index_for(root);
+    index
+        .entries
+        .iter()
+        .flat_map(|e| e.classes.iter())
+        .filter(|b| b.rsplit_once('/').is_some_and(|(p, name)| p == package && !name.contains('$')))
+        .cloned()
+        .collect()
+}
+
 fn package_of(fqcn: &str) -> &str {
     match fqcn.rfind('.') {
         Some(cut) => &fqcn[..cut],

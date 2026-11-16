@@ -227,6 +227,20 @@ export interface BennuConfig {
   flc_learn: boolean;
   /** Leave commented-out code out of what the model reads. */
   flc_ignore_commented_code: boolean;
+  /** Short commands: the field `Alt+Shift+K` opens in a Java editor. */
+  cmd_enabled: boolean;
+  /** Short commands: the words that finish the one being typed, under the field. */
+  cmd_hints: boolean;
+  /** Short commands: with nothing typed, commands that fit the caret. */
+  cmd_suggest: boolean;
+  /** Short commands: a `//` comment under the caret is the command. */
+  cmd_comment: boolean;
+  /** Short commands: the code written is laid out by the formatter. */
+  cmd_format: boolean;
+  /** Short commands: the pause after the last key before the command is read (ms). */
+  cmd_debounce_ms: number;
+  /** Short commands: the window's tour was seen or skipped; it no longer opens by itself. */
+  cmd_tour_seen: boolean;
   /** Also keep the ghost text and what it became, as written, in a capped local log. */
   flc_learn_keep_text: boolean;
   /** Debugging: a notification each time a correction is counted. */

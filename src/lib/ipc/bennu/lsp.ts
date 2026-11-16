@@ -247,6 +247,24 @@ export function lspSemanticTokens(file: string, source: string): Promise<LspToke
   return bennu('bennu_lsp_semantic_tokens', { args: { file, source } });
 }
 
+/** How one kind of Patina's highlighting is drawn. A `null` colour is the editor's ink. */
+export interface PatinaHighlightStyle {
+  /** Stable snake_case name: a `.ptn` semantic token has class `ptn-<kind>`. */
+  kind: string;
+  /** `#rrggbb` on a dark background. */
+  dark: string | null;
+  /** `#rrggbb` on a light background. */
+  light: string | null;
+  bold: boolean;
+  italic: boolean;
+}
+
+/** The palette of Patina's highlighting, from the Patina package — the same one fulcrum's studio uses. Empty when the
+ *  installed package predates it. Wire: `bennu_patina_highlight_palette`. */
+export function patinaHighlightPalette(): Promise<PatinaHighlightStyle[]> {
+  return bennu('bennu_patina_highlight_palette', {});
+}
+
 // ── Structure ────────────────────────────────────────────────────────────────
 
 /** The document outline. Wire: `bennu_lsp_document_symbols` — `{ file, source }`. */

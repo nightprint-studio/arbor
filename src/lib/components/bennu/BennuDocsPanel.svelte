@@ -1,3 +1,149 @@
+<script lang="ts" module>
+  // The manual's navigation lives here, at module level, so the pages can be listed without opening the panel:
+  // a short command (`apri documentazione ghost text`) opens a page by its title.
+  import {
+    BookOpen, Rocket, Boxes, PenLine, Keyboard, FolderGit2, FlaskConical, Beaker, Play, Replace,
+    ServerCog, Cog, Languages, Network, Gamepad2, Search, Coffee, FileCode2, Bug, History,
+    FileText, Compass, ListTree, Sparkles, ShieldCheck, Wrench, Download, Package, Braces,
+    Database, Layers, Palette, Flame, ScrollText, FileType2, SlidersHorizontal, ArrowLeftRight,
+    ListChecks, FolderPlus, Activity, Mic, Wand2, CalendarClock,
+  } from 'lucide-svelte';
+  import type { IconComponent } from '$lib/types/icon';
+  import ShortCommandIcon from './commands/ShortCommandIcon.svelte';
+  import DocsShell, { type DocsNavItem, type DocsNavGroup } from '$lib/components/shared/DocsShell.svelte';
+  import imberPages from './docs/imber/imber-pages.json';
+
+  const IMBER_ICONS: Record<string, IconComponent> = {
+    'imber': Sparkles, 'imber-start': Rocket, 'imber-conversations': ScrollText, 'imber-permissions': ShieldCheck,
+    'imber-review': History, 'imber-tools': Wrench, 'imber-running': Activity, 'imber-debugging': Bug,
+    'imber-bevy': Gamepad2, 'imber-visuals': Palette, 'imber-skills': BookOpen, 'imber-subagents': Network,
+    'imber-decisions': ListChecks, 'imber-schedules': CalendarClock, 'imber-cost': SlidersHorizontal, 'imber-editor': PenLine, 'imber-settings': Cog,
+    'imber-shortcuts': Keyboard, 'imber-privacy': ShieldCheck, 'imber-faq': Compass,
+  };
+  const imberItems: DocsNavItem[] = imberPages.map((p) => ({ id: p.id, label: p.label, icon: IMBER_ICONS[p.id] ?? Sparkles }));
+
+  const topItems: DocsNavItem[] = [
+    { id: 'getting-started', label: 'Getting Started', icon: Rocket },
+  ];
+
+  const navGroups: DocsNavGroup[] = [
+    { id: 'projects', label: 'Projects', icon: Boxes, items: [
+      { id: 'projects',     label: 'Projects',         icon: FolderGit2 },
+      { id: 'new-project',  label: 'New Project',      icon: FolderPlus },
+      { id: 'project-tree', label: 'The project tree', icon: ListTree   },
+      { id: 'jdk',          label: 'The JDK',          icon: Coffee     },
+      { id: 'encodings',    label: 'Encodings',        icon: FileType2  },
+    ] },
+    { id: 'maven', label: 'Maven, Gradle & pom', icon: Package, items: [
+      { id: 'maven',        label: 'The Maven window',  icon: Play      },
+      { id: 'gradle',       label: 'The Gradle window', icon: Play      },
+      { id: 'pom',          label: 'Editing a pom.xml', icon: FileCode2 },
+      { id: 'dependencies', label: 'Dependencies',      icon: Package   },
+      { id: 'dependency-versions', label: 'Dependency versions', icon: ListTree },
+      { id: 'dependency-security', label: 'Dependency security', icon: ShieldCheck },
+      { id: 'module-graph', label: 'The module graph',  icon: Network   },
+    ] },
+    { id: 'editor', label: 'Editor', icon: PenLine, items: [
+      { id: 'editing',       label: 'The editor',              icon: PenLine     },
+      { id: 'regex',         label: 'Regex & languages in strings', icon: Braces },
+      { id: 'navigation',    label: 'Navigation',              icon: Compass     },
+      { id: 'goto',          label: 'Go to class, file, symbol', icon: Search    },
+      { id: 'structure',     label: 'Structure & trees',       icon: ListTree    },
+      { id: 'generators',    label: 'Code generators',         icon: Wand2       },
+      { id: 'templates',     label: 'Code templates',          icon: FileCode2   },
+      { id: 'template-language',  label: 'The template language', icon: Braces   },
+      { id: 'template-reference', label: 'Template reference',    icon: BookOpen },
+      { id: 'refactoring',   label: 'Refactoring & intentions', icon: Wrench     },
+      { id: 'voice',         label: 'Voice',                    icon: Mic         },
+      { id: 'validation',    label: 'Validation & problems',   icon: ShieldCheck },
+      { id: 'formatter',     label: 'Formatter',               icon: Wand2       },
+      { id: 'local-history', label: 'Local history',           icon: History     },
+      { id: 'tool-config',   label: 'Tool configuration files', icon: SlidersHorizontal },
+      { id: 'file-types',    label: 'Other file types',        icon: FileText    },
+      { id: 'xml-schemas',   label: 'XML schemas',             icon: FileCode2   },
+    ] },
+    { id: 'completion-group', label: 'Completion', icon: Sparkles, items: [
+      { id: 'completion',           label: 'Completion',                          icon: Sparkles          },
+      { id: 'completion-order',     label: 'The order things are offered in',     icon: ListTree          },
+      { id: 'completion-smart',     label: 'Smart suggestions and ghost text',    icon: Layers            },
+      { id: 'completion-commands',  label: 'Short commands',                      icon: ShortCommandIcon as unknown as IconComponent },
+      { id: 'completion-writing',   label: 'Matching and writing',                icon: PenLine           },
+      { id: 'completion-templates', label: 'Annotations, abbreviations, postfix', icon: FileCode2         },
+      { id: 'completion-positions', label: 'Positions with their own rules',      icon: Compass           },
+      { id: 'completion-missing',   label: 'Members that do not exist yet',       icon: Braces            },
+    ] },
+    { id: 'imber', label: 'Imber, the assistant', icon: Sparkles, items: imberItems },
+    { id: 'search', label: 'Structural search', icon: Replace, items: [
+      { id: 'structural',       label: 'Structural search',     icon: Replace },
+      { id: 'structural-pages', label: 'Searching pages',       icon: FileCode2 },
+      { id: 'structural-run',   label: 'Searching & replacing', icon: Search  },
+    ] },
+    { id: 'jsp', label: 'JSP & Struts', icon: FileCode2, items: [
+      { id: 'jsp',              label: 'JSP pages',         icon: FileCode2 },
+      { id: 'taglibs',          label: 'Tag libraries',     icon: Braces    },
+      { id: 'struts',           label: 'Struts navigation', icon: Compass   },
+      { id: 'forms',            label: 'Form analysis',     icon: ScrollText },
+      { id: 'message-bundles',  label: 'Message bundles',   icon: Languages },
+    ] },
+    { id: 'spring-docs', label: 'Spring', icon: Layers, items: [
+      { id: 'spring',           label: 'Beans & injection',         icon: Layers            },
+      { id: 'spring-config',    label: 'Configuration',             icon: SlidersHorizontal },
+      { id: 'spring-web',       label: 'Web & endpoints',           icon: Network           },
+      { id: 'spring-proxies',   label: 'Proxies & declarations',    icon: ShieldCheck       },
+    ] },
+    { id: 'mybatis-docs', label: 'MyBatis', icon: Database, items: [
+      { id: 'mybatis',              label: 'Mappers & navigation',   icon: Database  },
+      { id: 'mybatis-statements',   label: 'Statements & result maps', icon: FileCode2 },
+      { id: 'mybatis-dynamic-sql',  label: 'Dynamic SQL',            icon: Braces    },
+      { id: 'mybatis-checks',       label: 'Mapper checks',          icon: ShieldCheck },
+    ] },
+    { id: 'java', label: 'Java & frameworks', icon: Coffee, items: [
+      { id: 'jpa',              label: 'JPA',               icon: Database  },
+      { id: 'bean-validation',  label: 'Bean Validation',   icon: ShieldCheck },
+      { id: 'scheduled',        label: 'Scheduled jobs',    icon: History   },
+      { id: 'json-types',       label: 'JSON types',        icon: Braces    },
+      { id: 'mapstruct',        label: 'MapStruct mappers', icon: ArrowLeftRight },
+      { id: 'jakarta-ee',       label: 'Jakarta EE (CDI, EJB, servlets)', icon: Boxes },
+      { id: 'jaxrs',            label: 'JAX-RS resources',  icon: Network   },
+      { id: 'dto-lab',          label: 'DTO Lab',           icon: Beaker    },
+      { id: 'i18n',            label: 'i18n labels',       icon: Languages },
+      { id: 'tomcat',           label: 'Tomcat hot-swap',   icon: Flame     },
+    ] },
+    { id: 'rust', label: 'Rust', icon: Cog, items: [
+      { id: 'cargo',   label: 'Rust & Cargo',   icon: Cog      },
+      { id: 'bevy',    label: 'Bevy ECS',       icon: Gamepad2 },
+      { id: 'bevy-remote', label: 'Bevy Remote',  icon: Gamepad2 },
+      { id: 'shaders', label: 'Shaders (WGSL)', icon: Palette  },
+      { id: 'patina',  label: 'Patina (Voriz mods)', icon: FileType2 },
+    ] },
+    { id: 'run', label: 'Build, run & test', icon: Play, items: [
+      { id: 'running',      label: 'Building & running',     icon: Play         },
+      { id: 'debugging',    label: 'Debugging',              icon: Bug          },
+      { id: 'debug-values', label: 'Frames, values & watches', icon: ListTree   },
+      { id: 'testing',      label: 'Testing',                icon: FlaskConical },
+      { id: 'mockito',      label: 'Mockito',                icon: FlaskConical },
+      { id: 'assertj',      label: 'AssertJ',                icon: ListChecks   },
+      { id: 'profiler',     label: 'Profiler',               icon: Flame        },
+      { id: 'live',         label: 'Live services',          icon: Activity     },
+    ] },
+    { id: 'reference', label: 'Reference', icon: Keyboard, items: [
+      { id: 'lsp',       label: 'Language servers',           icon: ServerCog },
+      { id: 'lsp-setup', label: 'Installing a language server', icon: Download },
+      { id: 'index',     label: 'The index',                  icon: Boxes     },
+      { id: 'appearance', label: 'Appearance',                icon: Palette   },
+      { id: 'shortcuts', label: 'Keyboard shortcuts',         icon: Keyboard  },
+    ] },
+  ];
+
+  /** Every page of the manual, with the group it sits in: what a short command can open by name. */
+  export function docPages(): { id: string; label: string; group: string }[] {
+    return [
+      ...topItems.map((i) => ({ id: i.id, label: i.label, group: '' })),
+      ...navGroups.flatMap((g) => g.items.map((i) => ({ id: i.id, label: i.label, group: g.label }))),
+    ];
+  }
+</script>
+
 <script lang="ts">
   /**
    * Bennu's manual — the navigation, and nothing else. Search, highlighting, group state
@@ -16,17 +162,8 @@
    * for the code. Small pages also make the search results useful, because the page title
    * that comes back with a hit is specific enough to choose between.
    */
-  import {
-    BookOpen, Rocket, Boxes, PenLine, Keyboard, FolderGit2, FlaskConical, Beaker, Play, Replace,
-    ServerCog, Cog, Languages, Network, Gamepad2, Search, Coffee, FileCode2, Bug, History,
-    FileText, Compass, ListTree, Sparkles, ShieldCheck, Wrench, Download, Package, Braces,
-    Database, Layers, Palette, Flame, ScrollText, FileType2, SlidersHorizontal, ArrowLeftRight,
-    ListChecks, FolderPlus, Activity, Mic, Wand2, CalendarClock,
-  } from 'lucide-svelte';
   import Voice from './docs/Voice.svelte';
   import type { Component } from 'svelte';
-  import type { IconComponent } from '$lib/types/icon';
-  import DocsShell, { type DocsNavItem, type DocsNavGroup } from '$lib/components/shared/DocsShell.svelte';
 
   import GettingStarted    from './docs/GettingStarted.svelte';
   // Projects
@@ -50,6 +187,7 @@
   import Completion        from './docs/Completion.svelte';
   import CompletionOrder     from './docs/completion/Order.svelte';
   import CompletionSmart     from './docs/completion/Smart.svelte';
+  import CompletionCommands  from './docs/completion/Commands.svelte';
   import CompletionWriting   from './docs/completion/Writing.svelte';
   import CompletionTemplates from './docs/completion/Templates.svelte';
   import CompletionPositions from './docs/completion/Positions.svelte';
@@ -124,131 +262,12 @@
 
   // Imber's pages: one file each under docs/imber, listed (title, order, summary) in imber-pages.json, which
   // `scripts/build-help-index.mjs` also reads to write the Markdown copy under docs/imber and the assistant's help index.
-  import imberPages from './docs/imber/imber-pages.json';
   const imberModules = import.meta.glob<{ default: Component }>('./docs/imber/*.svelte', { eager: true });
-  const IMBER_ICONS: Record<string, IconComponent> = {
-    'imber': Sparkles, 'imber-start': Rocket, 'imber-conversations': ScrollText, 'imber-permissions': ShieldCheck,
-    'imber-review': History, 'imber-tools': Wrench, 'imber-running': Activity, 'imber-debugging': Bug,
-    'imber-bevy': Gamepad2, 'imber-visuals': Palette, 'imber-skills': BookOpen, 'imber-subagents': Network,
-    'imber-decisions': ListChecks, 'imber-schedules': CalendarClock, 'imber-cost': SlidersHorizontal, 'imber-editor': PenLine, 'imber-settings': Cog,
-    'imber-shortcuts': Keyboard, 'imber-privacy': ShieldCheck, 'imber-faq': Compass,
-  };
-  const imberItems: DocsNavItem[] = imberPages.map((p) => ({ id: p.id, label: p.label, icon: IMBER_ICONS[p.id] ?? Sparkles }));
   const imberSections: Record<string, Component> = Object.fromEntries(
     imberPages.map((p) => [p.id, imberModules[`./docs/imber/${p.file}.svelte`].default]),
   );
 
-  const topItems: DocsNavItem[] = [
-    { id: 'getting-started', label: 'Getting Started', icon: Rocket },
-  ];
 
-  const navGroups: DocsNavGroup[] = [
-    { id: 'projects', label: 'Projects', icon: Boxes, items: [
-      { id: 'projects',     label: 'Projects',         icon: FolderGit2 },
-      { id: 'new-project',  label: 'New Project',      icon: FolderPlus },
-      { id: 'project-tree', label: 'The project tree', icon: ListTree   },
-      { id: 'jdk',          label: 'The JDK',          icon: Coffee     },
-      { id: 'encodings',    label: 'Encodings',        icon: FileType2  },
-    ] },
-    { id: 'maven', label: 'Maven, Gradle & pom', icon: Package, items: [
-      { id: 'maven',        label: 'The Maven window',  icon: Play      },
-      { id: 'gradle',       label: 'The Gradle window', icon: Play      },
-      { id: 'pom',          label: 'Editing a pom.xml', icon: FileCode2 },
-      { id: 'dependencies', label: 'Dependencies',      icon: Package   },
-      { id: 'dependency-versions', label: 'Dependency versions', icon: ListTree },
-      { id: 'dependency-security', label: 'Dependency security', icon: ShieldCheck },
-      { id: 'module-graph', label: 'The module graph',  icon: Network   },
-    ] },
-    { id: 'editor', label: 'Editor', icon: PenLine, items: [
-      { id: 'editing',       label: 'The editor',              icon: PenLine     },
-      { id: 'regex',         label: 'Regex & languages in strings', icon: Braces },
-      { id: 'navigation',    label: 'Navigation',              icon: Compass     },
-      { id: 'goto',          label: 'Go to class, file, symbol', icon: Search    },
-      { id: 'structure',     label: 'Structure & trees',       icon: ListTree    },
-      { id: 'generators',    label: 'Code generators',         icon: Wand2       },
-      { id: 'templates',     label: 'Code templates',          icon: FileCode2   },
-      { id: 'template-language',  label: 'The template language', icon: Braces   },
-      { id: 'template-reference', label: 'Template reference',    icon: BookOpen },
-      { id: 'refactoring',   label: 'Refactoring & intentions', icon: Wrench     },
-      { id: 'voice',         label: 'Voice',                    icon: Mic         },
-      { id: 'validation',    label: 'Validation & problems',   icon: ShieldCheck },
-      { id: 'formatter',     label: 'Formatter',               icon: Wand2       },
-      { id: 'local-history', label: 'Local history',           icon: History     },
-      { id: 'tool-config',   label: 'Tool configuration files', icon: SlidersHorizontal },
-      { id: 'file-types',    label: 'Other file types',        icon: FileText    },
-      { id: 'xml-schemas',   label: 'XML schemas',             icon: FileCode2   },
-    ] },
-    { id: 'completion-group', label: 'Completion', icon: Sparkles, items: [
-      { id: 'completion',           label: 'Completion',                          icon: Sparkles          },
-      { id: 'completion-order',     label: 'The order things are offered in',     icon: ListTree          },
-      { id: 'completion-smart',     label: 'Smart suggestions and ghost text',    icon: Layers            },
-      { id: 'completion-writing',   label: 'Matching and writing',                icon: PenLine           },
-      { id: 'completion-templates', label: 'Annotations, abbreviations, postfix', icon: FileCode2         },
-      { id: 'completion-positions', label: 'Positions with their own rules',      icon: Compass           },
-      { id: 'completion-missing',   label: 'Members that do not exist yet',       icon: Braces            },
-    ] },
-    { id: 'imber', label: 'Imber, the assistant', icon: Sparkles, items: imberItems },
-    { id: 'search', label: 'Structural search', icon: Replace, items: [
-      { id: 'structural',       label: 'Structural search',     icon: Replace },
-      { id: 'structural-pages', label: 'Searching pages',       icon: FileCode2 },
-      { id: 'structural-run',   label: 'Searching & replacing', icon: Search  },
-    ] },
-    { id: 'jsp', label: 'JSP & Struts', icon: FileCode2, items: [
-      { id: 'jsp',              label: 'JSP pages',         icon: FileCode2 },
-      { id: 'taglibs',          label: 'Tag libraries',     icon: Braces    },
-      { id: 'struts',           label: 'Struts navigation', icon: Compass   },
-      { id: 'forms',            label: 'Form analysis',     icon: ScrollText },
-      { id: 'message-bundles',  label: 'Message bundles',   icon: Languages },
-    ] },
-    { id: 'spring-docs', label: 'Spring', icon: Layers, items: [
-      { id: 'spring',           label: 'Beans & injection',         icon: Layers            },
-      { id: 'spring-config',    label: 'Configuration',             icon: SlidersHorizontal },
-      { id: 'spring-web',       label: 'Web & endpoints',           icon: Network           },
-      { id: 'spring-proxies',   label: 'Proxies & declarations',    icon: ShieldCheck       },
-    ] },
-    { id: 'mybatis-docs', label: 'MyBatis', icon: Database, items: [
-      { id: 'mybatis',              label: 'Mappers & navigation',   icon: Database  },
-      { id: 'mybatis-statements',   label: 'Statements & result maps', icon: FileCode2 },
-      { id: 'mybatis-dynamic-sql',  label: 'Dynamic SQL',            icon: Braces    },
-      { id: 'mybatis-checks',       label: 'Mapper checks',          icon: ShieldCheck },
-    ] },
-    { id: 'java', label: 'Java & frameworks', icon: Coffee, items: [
-      { id: 'jpa',              label: 'JPA',               icon: Database  },
-      { id: 'bean-validation',  label: 'Bean Validation',   icon: ShieldCheck },
-      { id: 'scheduled',        label: 'Scheduled jobs',    icon: History   },
-      { id: 'json-types',       label: 'JSON types',        icon: Braces    },
-      { id: 'mapstruct',        label: 'MapStruct mappers', icon: ArrowLeftRight },
-      { id: 'jakarta-ee',       label: 'Jakarta EE (CDI, EJB, servlets)', icon: Boxes },
-      { id: 'jaxrs',            label: 'JAX-RS resources',  icon: Network   },
-      { id: 'dto-lab',          label: 'DTO Lab',           icon: Beaker    },
-      { id: 'i18n',            label: 'i18n labels',       icon: Languages },
-      { id: 'tomcat',           label: 'Tomcat hot-swap',   icon: Flame     },
-    ] },
-    { id: 'rust', label: 'Rust', icon: Cog, items: [
-      { id: 'cargo',   label: 'Rust & Cargo',   icon: Cog      },
-      { id: 'bevy',    label: 'Bevy ECS',       icon: Gamepad2 },
-      { id: 'bevy-remote', label: 'Bevy Remote',  icon: Gamepad2 },
-      { id: 'shaders', label: 'Shaders (WGSL)', icon: Palette  },
-      { id: 'patina',  label: 'Patina (Voriz mods)', icon: FileType2 },
-    ] },
-    { id: 'run', label: 'Build, run & test', icon: Play, items: [
-      { id: 'running',      label: 'Building & running',     icon: Play         },
-      { id: 'debugging',    label: 'Debugging',              icon: Bug          },
-      { id: 'debug-values', label: 'Frames, values & watches', icon: ListTree   },
-      { id: 'testing',      label: 'Testing',                icon: FlaskConical },
-      { id: 'mockito',      label: 'Mockito',                icon: FlaskConical },
-      { id: 'assertj',      label: 'AssertJ',                icon: ListChecks   },
-      { id: 'profiler',     label: 'Profiler',               icon: Flame        },
-      { id: 'live',         label: 'Live services',          icon: Activity     },
-    ] },
-    { id: 'reference', label: 'Reference', icon: Keyboard, items: [
-      { id: 'lsp',       label: 'Language servers',           icon: ServerCog },
-      { id: 'lsp-setup', label: 'Installing a language server', icon: Download },
-      { id: 'index',     label: 'The index',                  icon: Boxes     },
-      { id: 'appearance', label: 'Appearance',                icon: Palette   },
-      { id: 'shortcuts', label: 'Keyboard shortcuts',         icon: Keyboard  },
-    ] },
-  ];
 
   const sections = {
     'getting-started':   GettingStarted,
@@ -272,6 +291,7 @@
     'completion':        Completion,
     'completion-order':     CompletionOrder,
     'completion-smart':     CompletionSmart,
+    'completion-commands':  CompletionCommands,
     'completion-writing':   CompletionWriting,
     'completion-templates': CompletionTemplates,
     'completion-positions': CompletionPositions,

@@ -168,7 +168,7 @@ fn pick(call: &str, candidates: &[&str], argument: &TypeRef) -> Option<Passed> {
         let var = simple.chars().next()?.to_lowercase().collect::<String>();
         format!("{var} -> {var}.{method}()")
     };
-    Some(Passed { text, confidence: share.min(0.9) })
+    Some(Passed { text, confidence: bennu_flc::prelude::confidence(share, count).min(0.9) })
 }
 
 /// Every call of `source` with a single argument that is a method reference to an instance method or a one-parameter lambda that

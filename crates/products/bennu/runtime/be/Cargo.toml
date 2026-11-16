@@ -54,6 +54,8 @@ bennu-complete = { path = "../../editing/complete" }
 bennu-flc = { path = "../../editing/flc", features = ["onnx"] }
 # What is learned from how the ghost text is treated: counters behind a switch, wiped by one call.
 bennu-learn = { path = "../../editing/learn" }
+# Short commands typed in the editor: code, repository queries, IDE actions. Pure; this crate feeds it.
+bennu-commands = { path = "../../editing/commands" }
 # The code-intel query engine: the resolver + completion + inherited-members domain types the
 # index service maps to the wire (`InheritedMember`).
 bennu-query = { path = "../../analysis/query" }

@@ -43,9 +43,11 @@
 </p>
 <Callout variant="tip" title="Searching inside the dependency jars">
   Reading the jars' XML, schemas, tag libraries and property files is how you find which artifact declares the interceptor or the
-  bean you are looking at. Those hits are <strong>tinted</strong>, named by their <strong>artifact</strong>, arrive after the
-  project's own, and open read-only. It is chosen per search rather than as a setting, because every candidate entry has to be
-  decompressed to be read — a cost you take for the question you are asking now.
+  bean you are looking at. The jars' <strong>classes</strong> are searched too, as go-to shows them: the
+  <code>-sources.jar</code> when it is on disk, otherwise the decompiled stub — signatures only, so a name in a method body is found
+  only once sources are downloaded. Those hits are <strong>tinted</strong>, named by their <strong>artifact</strong>, arrive after the
+  project's own, and open read-only, in the same library view go-to opens. It is chosen per search rather than as a setting, because
+  every candidate entry has to be decompressed to be read — a cost you take for the question you are asking now.
 </Callout>
 
 <h2>Back, forward, and where you have been</h2>
@@ -129,13 +131,19 @@
 <p>
   <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> on an interface or abstract class lists every type built on it, at any depth; on a
   method it lists the subtypes that declare it themselves. One result jumps straight there, several open a popover. On a MyBatis
-  mapper method the XML statement is listed too.
+  mapper method the XML statement is listed too. It works from a <strong>library view</strong> as well: on a dependency's interface
+  it lists the project's classes implementing it.
 </p>
 
 <h2>Find usages</h2>
 <p>
   <kbd>Alt</kbd> + <kbd>F7</kbd> on a class, method or field lists every place it is used across the project, in a popover — pick one to
   jump there. It answers once the index is warm.
+</p>
+<p>
+  From a <strong>library view</strong> — a dependency's source or decompiled stub — it lists the <strong>project's</strong> uses of that
+  library class, method or field. Uses of a library member are looked up when you ask, in the project files that mention its name, so
+  they take a moment longer than a project symbol's.
 </p>
 <p>A field counts <strong>every</strong> read of it, with or without a receiver:</p>
 <pre><code>{@html highlightCode(`class Counter {

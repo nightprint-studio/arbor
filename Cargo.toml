@@ -133,6 +133,8 @@ members = [
     "crates/products/bennu/editing/flc",
     # What Bennu learns from how its suggestions are treated: counters, switched off by default and wiped by one call.
     "crates/products/bennu/editing/learn",
+    # Short commands typed in the editor, turned into code, a repository query or an IDE action. Deterministic, pure.
+    "crates/products/bennu/editing/commands",
     "crates/products/bennu/build/npm",
     "crates/products/bennu/frameworks/ext",
     "crates/products/bennu/frameworks/spring",

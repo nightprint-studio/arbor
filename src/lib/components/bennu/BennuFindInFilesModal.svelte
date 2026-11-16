@@ -330,7 +330,13 @@
    * artifact is what you actually want to read there — *which library says this* — and the entry
    * is what tells two `web.xml`s apart.
    */
-  function jarParts(file: string): { artifact: string; entry: string } | null {
+  function jarParts(file: string, artifact?: string): { artifact: string; entry: string } | null {
+    // A library CLASS: its view sits in the read-only cache, laid out by package — the part after
+    // the cache's own folder is the class's path, which is what tells two `Filter.java`s apart.
+    if (artifact) {
+      const cut = file.lastIndexOf('/decompiled/');
+      return { artifact, entry: cut < 0 ? baseName(file) : file.slice(cut + '/decompiled/'.length) };
+    }
     const cut = file.indexOf('!/');
     if (cut < 0) return null;
     return { artifact: baseName(file.slice(0, cut)), entry: file.slice(cut + 2) };
@@ -348,7 +354,7 @@
     let group: FindGroup | null = null;
     shown.forEach((hit, idx) => {
       if (!group || hit.file !== openFile) {
-        const jar = jarParts(hit.file);
+        const jar = jarParts(hit.file, hit.artifact);
         const rel = jar ? jar.entry : relPath(hit.file);
         const cut = rel.lastIndexOf('/');
         group = {
@@ -389,12 +395,14 @@
    *  document its line numbers and its multi-line constructs come from. */
   let previewText = $state('');
   let previewFile = $state('');
+  /** The selected hit's artifact, when it is a library class — see {@link jarParts}. */
+  let previewArtifact = $state<string | undefined>(undefined);
   let previewError = $state(false);
 
   /** The path over the preview. A jar entry has no project-relative form, so it is named the way
    *  it is actually addressed: the artifact, then the entry inside it. */
   const previewLabel = $derived.by<string>(() => {
-    const jar = jarParts(previewFile);
+    const jar = jarParts(previewFile, previewArtifact);
     return jar ? `${jar.artifact} — ${jar.entry}` : relPath(previewFile);
   });
 
@@ -421,12 +429,14 @@
           previewError = true;
           previewText = '';
           previewFile = hit.file;
+          previewArtifact = hit.artifact;
           return;
         }
       }
       if (!live) return;
       previewError = false;
       previewFile = hit.file;
+      previewArtifact = hit.artifact;
       previewText = text;
     })();
     return () => { live = false; };

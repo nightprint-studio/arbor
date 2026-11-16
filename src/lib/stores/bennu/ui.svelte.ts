@@ -129,6 +129,28 @@ export type BottomPanel =
   | `plugin:${string}`
   | FrameworkCatalogId;
 
+/** The sections of the «Short commands» window, in its nav's order (`Alt+1…8`; «How it works» is `help`). */
+export type CommandsTab = 'why' | 'inspect' | 'words' | 'rules' | 'templates' | 'learned' | 'reasoning' | 'settings' | 'help';
+
+/** What the «Short commands» window opens on. A `command` or a `context` without a `tab` opens the Why tab; a `method`
+ *  without a `tab` opens Inspect on it. */
+export interface CommandsRequest {
+  tab?: CommandsTab;
+  command?: string;
+  /** Where the command was typed: the Why tab explains it there instead of in a neutral stub. `offset` is a UTF-8
+   *  byte offset into `source`, like the rest of the commands IPC. */
+  context?: CommandContext;
+  /** A method to inspect (`Type.method` or `method`). */
+  method?: string;
+}
+
+/** A command's place in a file, for the Why tab. */
+export interface CommandContext {
+  file: string;
+  source: string;
+  offset: number;
+}
+
 /** Which tab the Go-to navigator opens on. */
 export type NavMode = 'class' | 'file' | 'symbol' | 'all';
 
@@ -168,6 +190,8 @@ function createBennuUiStore() {
   /** A specific Settings page to land on, when something opened it *for a reason*. */
   let settingsSection = $state<string | null>(null);
   let docsOpen = $state(false);
+  /** The page the manual opens on; `null` is its first page. */
+  let docsSection = $state<string | null>(null);
   /** The dialog that rearranges the two activity rails. */
   let customizeRailsOpen = $state(false);
   /** The window that shows what Bennu has learned. */
@@ -196,6 +220,11 @@ function createBennuUiStore() {
   // A modal rather than a panel: it is a thing you go and do, with a wide answer, and it does not
   // belong open beside the editor the way a tool window does.
   let ssrOpen = $state(false);
+  // The «Short commands» window — the words, rules and templates the commands know, to read and tune. `commandsRequest`
+  // is what it was opened ON (a tab, a command to explain); `seq` changes on every open, so asking again while it is
+  // already open still lands.
+  let commandsOpen = $state(false);
+  let commandsRequest = $state<CommandsRequest & { seq: number }>({ seq: 0 });
   // New Project wizard (Ctrl+Shift+P) — pick a generator, fill its form, get a project on disk.
   let newProjectOpen = $state(false);
   // Go-to navigator — one overlay over classes / files / symbols; the shortcut that opened it
@@ -315,6 +344,7 @@ function createBennuUiStore() {
     get bottomPanel() { return bottomPanel; },
     get settingsOpen() { return settingsOpen; },
     get docsOpen()     { return docsOpen; },
+    get docsSection()  { return docsSection; },
     get customizeRailsOpen() { return customizeRailsOpen; },
     get learnedOpen() { return learnedOpen; },
     get paletteOpen()  { return paletteOpen; },
@@ -325,6 +355,9 @@ function createBennuUiStore() {
     /** The breakpoint the list should focus, when it was opened from one. */
     get breakpointsFocus() { return breakpointsFocus; },
     get ssrOpen() { return ssrOpen; },
+    get commandsOpen() { return commandsOpen; },
+    /** What the «Short commands» window was asked to show; `seq` changes on every `openCommands`. */
+    get commandsRequest() { return commandsRequest; },
     get newProjectOpen() { return newProjectOpen; },
     get navOpen()      { return navOpen; },
     get navMode()      { return navMode; },
@@ -430,8 +463,10 @@ function createBennuUiStore() {
     get settingsSection() { return settingsSection; },
     /** Clear the requested page, so re-opening Settings normally stays where the user was. */
     consumeSettingsSection() { settingsSection = null; },
-    toggleDocs()    { docsOpen = !docsOpen; },
+    toggleDocs()    { docsSection = null; docsOpen = !docsOpen; },
     closeDocs()     { docsOpen = false; },
+    /** Opens the manual on one page (a short command, a link that is *about* something). */
+    openDocs(section: string) { docsSection = section; docsOpen = true; },
     openLearned()         { learnedOpen = true; },
     closeLearned()        { learnedOpen = false; },
     openCustomizeRails()  { customizeRailsOpen = true; },
@@ -454,6 +489,12 @@ function createBennuUiStore() {
     closeBreakpoints()   { breakpointsOpen = false; breakpointsFocus = null; },
     openSsr()            { ssrOpen = true; },
     closeSsr()           { ssrOpen = false; },
+    /** Opens the «Short commands» window, optionally on a tab, and with a command to explain (the Why tab). */
+    openCommands(request: CommandsRequest = {}) {
+      commandsRequest = { ...request, seq: commandsRequest.seq + 1 };
+      commandsOpen = true;
+    },
+    closeCommands()      { commandsOpen = false; commandsRequest = { seq: commandsRequest.seq }; },
     openNewProject()     { newProjectOpen = true; },
     closeNewProject()    { newProjectOpen = false; },
     /** Open the Go-to navigator on `mode`'s tab, optionally pre-filling the query (e.g. the

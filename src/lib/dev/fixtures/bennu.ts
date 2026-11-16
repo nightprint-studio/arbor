@@ -68,7 +68,187 @@ const FORMAT_PROJECT: FormatPatch = { line_width: 100, wrap_chain: 'chop' };
 const FORMAT_EDITORCONFIG: FormatPatch = { indent_width: 2 };
 const FORMAT_DETECTED: FormatPatch = { brace_method: 'next_line' };
 
+/** The «Short commands» window: neutral words (Order, Customer, Message) from every source, rules with one line not
+ *  understood, a family of templates, three candidates, probes of every verdict. */
+const COMMAND_WORDS = [
+  { word: 'cerca', meaning: 'find', source: 'bennu' },
+  { word: 'trova', meaning: 'find', source: 'bennu' },
+  { word: 'conta', meaning: 'count', source: 'bennu' },
+  { word: 'ordina', meaning: 'sort', source: 'bennu' },
+  { word: 'svuota', meaning: 'clear', source: 'bennu' },
+  { word: 'fattura', meaning: 'Invoice', source: 'project' },
+  { word: 'archivio', meaning: 'OrderArchiveService', source: 'project' },
+  { word: 'messaggio', meaning: 'Message', source: 'profile' },
+  { word: 'bozza', meaning: 'OrderState.DRAFT', source: 'learned' },
+  { word: 'spedito', meaning: 'OrderState.SHIPPED', source: 'learned' },
+  { word: 'pratica', meaning: 'Order', source: 'rules' },
+  { word: 'cliente', meaning: 'Customer', source: 'docs' },
+];
+const COMMAND_RULES_PROJECT = [
+  '# Orders', 'pratica è Order', 'OrderArchiveService solo con archiviate', 'per ordini usa OrderQueryService',
+  'per ordini non usare OrderArchiveService.search', 'ordine è singolare', 'ignora subito', 'quando bozza allora DRAFT', '',
+].join('\n');
+const COMMAND_RULES_PROFILE = 'dati è plurale\nignora qui\n';
+const COMMAND_RULE_LINES = [
+  { line: '# Orders', kind: 'comment', read: '' },
+  { line: 'pratica è Order', kind: 'means', read: '«pratica» vuol dire Order' },
+  { line: 'OrderArchiveService solo con archiviate', kind: 'requires', read: 'OrderArchiveService solo se il comando dice «archiviate»' },
+  { line: 'per ordini usa OrderQueryService', kind: 'prefers', read: 'quando il comando dice «ordini», prima OrderQueryService' },
+  { line: 'per ordini non usare OrderArchiveService.search', kind: 'avoids', read: 'quando il comando dice «ordini», mai OrderArchiveService.search' },
+  { line: 'ordine è singolare', kind: 'number', read: '«ordine» è uno solo' },
+  { line: 'ignora subito', kind: 'filler', read: '«subito» non conta' },
+  { line: 'quando bozza allora DRAFT', kind: 'unknown', read: '' },
+  { line: 'dati è plurale', kind: 'number', read: '«dati» è una lista' },
+  { line: 'ignora qui', kind: 'filler', read: '«qui» non conta' },
+];
+const SORT_HELPER = 'private static <T> List<T> ⦃name⦄(List<T> items, Comparator<? super T> order) {\n    List<T> out = new ArrayList<>(items);\n    out.sort(order);\n    return out;\n}\n';
+const COMMAND_TEMPLATES = [
+  { id: 'find.by_filter', family: 'find', words: ['cerca', 'trova'], keys: [['shape', 'builder']], text: '⦃holder⦄.⦃method⦄(⦃Filter⦄.builder()\n    .⦃field⦄(exact(⦃value⦄))\n    .build())', source: 'project', overrides: true },
+  { id: 'find.by_field', family: 'find', words: ['cerca', 'trova'], keys: [], text: '⦃holder⦄.⦃method⦄(⦃value⦄)', source: 'bennu', overrides: false },
+  { id: 'count.by_field', family: '', words: ['conta'], keys: [], text: '⦃holder⦄.count(⦃Filter⦄.builder().⦃field⦄(⦃value⦄).build())', source: 'bennu', overrides: false },
+  { id: 'sort.helper.merge', family: 'sort.helper', words: ['merge', 'mergesort'], keys: [['name', 'mergeSort']], text: SORT_HELPER, source: 'bennu', overrides: false },
+  { id: 'sort.helper.heap', family: 'sort.helper', words: ['heap', 'heapsort'], keys: [['name', 'heapSort']], text: SORT_HELPER, source: 'project', overrides: false },
+  { id: 'list.clear', family: '', words: ['svuota', 'clear'], keys: [], text: '⦃list⦄.clear();\n', source: 'profile', overrides: true },
+];
+
+/** «From your project»: the calls the project makes on a field with values as arguments, most written first. */
+const mined = (receiver: string, method: string, slots: [string, string][], text: string, count: number, files: string[], seen: string[][], over: Record<string, unknown> = {}) => ({
+  receiver, method, slots, text, count, files, file_count: files.length, tests_only: false, declared: false,
+  seen, seen_in_tests: slots.map(() => []), test_words: [], ...over,
+});
+const COMMAND_PROJECT_TEMPLATES = [
+  mined('demo.shop.service.OrderService', 'search', [['state', 'OrderState']], '⦃r⦄.search(OrderFilter.builder().state(exact(OrderState.⦃n⦄)).build())', 18,
+    ['src/main/java/demo/shop/web/OrderController.java', 'src/main/java/demo/shop/job/OrderReportJob.java', 'src/main/java/demo/shop/service/InvoiceService.java'],
+    [['DRAFT', 'CONFIRMED', 'SHIPPED']], { file_count: 7, seen_in_tests: [['DRAFT']], test_words: ['should', 'find', 'drafts'] }),
+  mined('demo.shop.service.CustomerService', 'count', [['active', 'boolean']], '⦃r⦄.count(CustomerFilter.builder().active(⦃n⦄).build())', 9,
+    ['src/main/java/demo/shop/web/CustomerController.java', 'src/main/java/demo/shop/job/CustomerDigestJob.java'], [['true']]),
+  mined('demo.shop.service.OrderQueryService', 'findByState', [['state', 'OrderState']], '⦃r⦄.findByState(OrderState.⦃n⦄)', 6,
+    ['src/main/java/demo/shop/web/OrderController.java'], [['CONFIRMED']]),
+  mined('demo.shop.service.MessageService', 'send', [['template', 'String'], ['channel', 'Channel']], '⦃r⦄.send(⦃n⦄, Channel.⦃n⦄)', 4,
+    ['src/main/java/demo/shop/service/OrderMailer.java'], [['"order-confirmed"'], ['EMAIL']]),
+  mined('demo.shop.service.OrderService', 'findByCode', [['code', 'String']], '⦃r⦄.findByCode(⦃n⦄)', 3,
+    ['src/test/java/demo/shop/service/OrderServiceTest.java'], [[]], { tests_only: true, seen_in_tests: [['"A12"', '"B07"']], test_words: ['codice'] }),
+];
+
+/** The Reasoning and Why tabs: Bennu's weights, a few learned ones, three candidates and four set aside. */
+const COMMAND_FEATURES = ['preferred', 'at_hand', 'used', 'related', 'named', 'method_said', 'project', 'declared', 'kept', 'calls', 'name_fit', 'arity'];
+const BENNU_WEIGHTS = [100, 30, 6, 4, 2.5, 1.5, 1, -1, 1, 0.3, 0.2, -0.05];
+const feats = (values: number[]) => COMMAND_FEATURES.map((name, i) => ({ name, value: values[i], contribution: values[i] * BENNU_WEIGHTS[i] }));
+const COMMAND_MEASURE = (right: number) => ({
+  n: 212, right, asked: 30, silent: 19, wrong: 212 - right - 49,
+  misses: [
+    { command: 'conta clienti attivi', want: 'CustomerService.count', got: 'CustomerService.search' },
+    { command: 'trova ordine con codice A12', want: 'OrderService.findByCode', got: '' },
+    { command: 'cerca ordini confermati', want: 'OrderService.search', got: 'OrderQueryService.findByState' },
+  ],
+});
+const ORDER_SEARCH = 'orderService.search(OrderFilter.builder().state(exact(OrderState.DRAFT)).build())';
+const COMMAND_READING = [
+  { text: 'cerca', role: 'verb', note: 'find' },
+  { text: 'subito', role: 'unknown' },
+  { text: 'ordini', role: 'entity', note: 'Order', number: 'plurale' },
+  { text: 'in', role: 'filler' },
+  { text: 'stato', role: 'field', note: 'state', number: 'singolare' },
+  { text: 'bozza', role: 'value', note: 'OrderState.DRAFT' },
+];
+
+/** «Not this one, because…» read like a command: a word that names the call and the command did not say teaches when
+ *  the call is used; nothing naming it teaches nothing. */
+function commandReasonFixture(p: Record<string, any>) {
+  const reason = String(p.args?.reason ?? '').toLowerCase();
+  const label = String(p.args?.label ?? '');
+  const type = label.includes('.') ? label.slice(0, label.lastIndexOf('.')) : label;
+  const words = reason.split(/\s+/).filter(Boolean).map((text) => {
+    if (text === 'non' || text === 'no') return { text, role: 'neg' };
+    if (/^archiviat[eio]$/.test(text) && type.includes('Archive')) return { text, role: 'names', note: `${type} / ARCHIVED` };
+    if (/^(le|la|il|i|gli|ho|chiesto|volevo)$/.test(text)) return { text, role: 'filler' };
+    return { text, role: 'unknown' };
+  });
+  const named = words.find((w) => w.role === 'names');
+  return named
+    ? { words, rule: `${type} solo con ${named.text}`, explain: `«${named.text}» names this call (${named.note}) and the command did not say it: use it only when the command says «${named.text}».` }
+    : { words, rule: null, explain: `nothing in it names ${label}.` };
+}
+
 export const bennuFixtures: Record<string, FixtureHandler> = {
+  'bennu.bennu_command_tuning': {
+    project: { weights: null, tie_margin: 1, min_confidence: 0.6 }, profile: null,
+    effective: { weights: null, tie_margin: 1, min_confidence: 0.6 },
+    features: COMMAND_FEATURES, bennu_weights: BENNU_WEIGHTS,
+    learned_enabled: true, learned_examples: 14, learned_weights: [100, 34, 6, 4, 2.5, 2, 1.4, -1.2, 1, 0.3, 0.2, -0.05], learned_agreement: 11,
+  },
+  'bennu.bennu_command_tuning_save': null,
+  'bennu.bennu_command_learned_weights': null,
+  'bennu.bennu_command_measure': (p) => ({ current: COMMAND_MEASURE(150), candidate: p.args?.tuning ? COMMAND_MEASURE(157) : null }),
+  'bennu.bennu_command_explain': {
+    candidates: [
+      { label: 'OrderService.search', code: ORDER_SEARCH, score: 37.5, confidence: 0.62, written: true, features: feats([0, 1, 1, 1, 1, 0, 0.8, 0, 1, 2, 1, 1]) },
+      { label: 'OrderQueryService.findByState', code: 'orderQueryService.findByState(OrderState.DRAFT)', score: 16.4, confidence: 0.27, written: true, features: feats([0, 0, 1, 1, 1, 0, 0.4, 0, 0, 1, 1, 1]) },
+      { label: 'OrderArchiveService.search', code: ORDER_SEARCH.replace('orderService', 'orderArchiveService'), score: 6.7, confidence: 0.11, written: false, features: feats([0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 1]) },
+    ],
+    rejected: [
+      { label: 'OrderService.count', why: 'the verb says another action' },
+      { label: 'OrderService.searchPage', why: 'takes a page and the command does not ask for one' },
+      { label: 'CustomerService.search', why: 'its subject is Customer; the command says «ordini»' },
+      { label: 'InvoiceService.findByState', why: '«bozza» is not a value of «state»' },
+    ],
+    weights: BENNU_WEIGHTS,
+    custom: false,
+    reading: COMMAND_READING,
+  },
+  'bennu.bennu_command_reason': (p) => commandReasonFixture(p),
+  'bennu.bennu_command_rule_add': (p) => {
+    const line = String(p.args?.line ?? '').trim();
+    const known = COMMAND_RULE_LINES.find((r) => r.line === line);
+    if (known) return known;
+    if (/ è (singolare|plurale)$/.test(line)) return { line, kind: 'number', read: line };
+    if (/^ignora /.test(line)) return { line, kind: 'filler', read: line };
+    if (/ solo con /.test(line)) return { line, kind: 'requires', read: line };
+    if (/^per .+ non usare /.test(line)) return { line, kind: 'avoids', read: line };
+    if (/ è /.test(line)) return { line, kind: 'means', read: line };
+    throw new Error(`«${line}» is not a rule`);
+  },
+  'bennu.bennu_command_inspect': (p) => (String(p.args?.name ?? '').includes('nothing') ? null : {
+    receiver: 'demo.shop.service.OrderService', method: 'search', does: ['absent.throw', 'stream.filter', 'stream.close.list'],
+    also: ['demo.shop.service.OrderArchiveService.search', 'demo.shop.service.CustomerService.search'],
+    declared: [['OrderFilter filter', 'List<Order>'], ['OrderFilter filter, PageRequest page', 'Page<Order>']],
+    action: 'find', subject: ['order'], held_by: ['OrderController', 'OrderReportJob', 'demo.shop.service.InvoiceService'],
+    slots: [
+      { name: 'filter', ty: 'OrderFilter', kind: 'builder', inside: ['state', 'customer', 'code', 'createdFrom'] },
+      { name: 'page', ty: 'PageRequest', kind: 'page', inside: [] },
+    ],
+    shapes: [
+      { text: '⦃r⦄.search(OrderFilter.builder().state(exact(OrderState.⦃n⦄)).build())', count: 18, files: ['demo://Shop/src/main/java/demo/shop/web/OrderController.java'], tests_only: false, declared: false, seen: [['DRAFT', 'CONFIRMED', 'DRAFT']], seen_in_tests: [['SHIPPED']], test_words: ['should', 'find', 'drafts'] },
+      { text: '⦃r⦄.search(OrderFilter.builder().code(⦃n⦄).build())', count: 4, files: ['demo://Shop/src/test/java/demo/shop/service/OrderServiceTest.java'], tests_only: true, declared: false, seen: [], seen_in_tests: [['"A12"']], test_words: ['codice'] },
+    ],
+    words: ['search', 'orders', 'filter'], rules: ['per ordini usa OrderQueryService', 'per ordini non usare OrderArchiveService.search'],
+    probes: [
+      { command: 'cerca ordini in stato bozza', want: 'OrderService.search', got: 'OrderService.search', result: 'right' },
+      { command: 'trova ordine con codice A12', want: 'OrderService.search', got: '', result: 'asked' },
+      { command: 'cerca ordini del cliente', want: 'OrderService.search', got: '', result: 'silent' },
+      { command: 'cerca ordini confermati', want: 'OrderService.search', got: 'OrderQueryService.findByState', result: 'wrong' },
+    ],
+    calls: 37, kept: 0.81,
+  }),
+  'bennu.bennu_command_prefer': { rule: 'per ordini usa OrderService', examples: 15, agreement: 11 },
+  'bennu.bennu_command_words': COMMAND_WORDS,
+  'bennu.bennu_command_word_save': null,
+  'bennu.bennu_command_word_forget': null,
+  'bennu.bennu_command_rules': { project: COMMAND_RULES_PROJECT, profile: COMMAND_RULES_PROFILE, lines: COMMAND_RULE_LINES },
+  'bennu.bennu_command_rules_save': (p) => String(p.args?.text ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+    .map((line) => COMMAND_RULE_LINES.find((r) => r.line === line) ?? { line, kind: 'unknown', read: '' }),
+  'bennu.bennu_command_templates': COMMAND_TEMPLATES,
+  'bennu.bennu_command_project_templates': COMMAND_PROJECT_TEMPLATES,
+  'bennu.bennu_command_template_save': null,
+  'bennu.bennu_command_template_forget': null,
+  'bennu.bennu_command_unanswered': [
+    { text: 'elimina messaggi vecchi di un mese', why: '«vecchi di un mese» names no field or value of Message' },
+    { text: 'conta fatture scadute', why: 'no field of Invoice reads «scadute»' },
+    { text: 'ordina clienti per', why: 'the sentence stops after «per»' },
+  ],
+  'bennu.bennu_command_run': (p) => String(p.args?.text ?? '').includes('conta')
+    ? { words: [], outcome: { kind: 'code', template: 'customerService.count(CustomerFilter.builder().active(true).build())', asks: [], placement: 'here', member_at: 0, inject_at: 0, imports: [], import_at: 0, danger: false, understood: 'count Customer where active', why: [{ text: 'the project writes count with a filter', factor: 0.9 }], confidence: 0.71, learn_key: 'CustomerService.count' } }
+    : { words: [], outcome: { kind: 'silent', why: 'No verb Bennu knows', hint: 'Start with what to do: cerca, conta, ordina…', chips: ['cerca', 'conta'], replace: '', into: '' } },
   // Must answer: the modal re-scans whenever `result` is null, so a null (or failing) reply makes it loop.
   'bennu.bennu_mojibake_project': {
     total_files_scanned: 214, files_with_hits: 2, total_hits: 3,
@@ -111,7 +291,7 @@ export const bennuFixtures: Record<string, FixtureHandler> = {
     configs: [
       { id: 'rc1', name: 'Gestionale web (Jetty)', kind: 'application', module: 'web', main_class: 'it.comune.gestionale.web.Launcher', program_args: '--port 8080', vm_args: '-Xmx512m -Dspring.profiles.active=dev', working_dir: '', env: [{ key: 'DB_URL', value: 'jdbc:oracle:thin:@db-test:1521/GEST' }], test_scope: 'class', test_target: '', debug_suspend: false },
       { id: 'rc2', name: 'Chiusura scaduti (batch)', kind: 'application', module: 'batch', main_class: 'it.comune.gestionale.batch.ChiusuraScaduti', program_args: '', vm_args: '', working_dir: '', env: [], test_scope: 'class', test_target: '' },
-      { id: 'rc3', name: 'BandoServiceTest', kind: 'junit', module: 'core', main_class: '', program_args: '', vm_args: '', working_dir: '', env: [], test_scope: 'class', test_target: 'it.comune.gestionale.core.service.BandoServiceTest' },
+      { id: 'rc3', name: 'BandoServiceTest', kind: 'junit', module: 'core', main_class: '', program_args: '', vm_args: '', working_dir: '', env: [], test_scope: 'class', test_target: 'demo.app.service.BandoServiceTest' },
     ],
   },
   'bennu.bennu_get_naming_defaults': emptyNaming,
@@ -175,7 +355,7 @@ export const bennuFixtures: Record<string, FixtureHandler> = {
     const kind = String((p.args as { kind?: string })?.kind);
     const byKind: Record<string, unknown[]> = {
       members: [
-        { primary: 'chiudiBando', secondary: 'it.comune.gestionale.core.service.BandoService · void chiudiBando(Long)', file: CLASS_INDEX[3].file, line: 18, kind: 'method' },
+        { primary: 'chiudiBando', secondary: 'demo.app.service.BandoService · void chiudiBando(Long)', file: CLASS_INDEX[3].file, line: 18, kind: 'method' },
         { primary: 'findByStato', secondary: 'it.comune.gestionale.core.dao.BandoDao · List<Bando> findByStato(StatoBando)', file: CLASS_INDEX[5].file, line: 22, kind: 'method' },
         { primary: 'scadenza', secondary: 'it.comune.gestionale.core.model.Bando · Date scadenza', file: CLASS_INDEX[0].file, line: 31, kind: 'field' },
       ],

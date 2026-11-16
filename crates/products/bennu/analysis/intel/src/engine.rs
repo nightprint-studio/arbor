@@ -31,7 +31,7 @@ use crate::safe_delete::SafeDelete;
 use crate::refs::{
     build_reference_index_incremental, build_reference_index_with_progress, classify_caret,
     classify_target, references, AliasUsages, DeclKey, LangLevel, ReferenceIndex, ReferencesResult,
-    walk_file, FileContribution, RenameTarget, SourceFile,
+    walk_file, FileContribution, RenameTarget, SourceFile, UsageLocation,
 };
 use crate::rename::{
     decl_site_for_key, generated_aliases, hover_for_call, plan_types,
@@ -819,7 +819,82 @@ impl SemanticEngine {
                 }
             }
         }
+
+        // A LIBRARY member — the caret is in a dependency's source view. The index holds no edge
+        // into it (the walk records only project-owned members, see `refs`), so its uses are found
+        // now, by walking the few project files that mention the name.
+        let foreign = self.foreign_keys(&live, &result.target);
+        if !foreign.is_empty() {
+            let name = member_name(&result.target).unwrap_or_default().to_string();
+            let candidates: Vec<(String, String)> = live
+                .java_files
+                .iter()
+                .filter(|f| contains_word(&f.source, &name))
+                .map(|f| (f.path.clone(), f.source.clone()))
+                .collect();
+            let project_types = Arc::clone(&live.project_types);
+            // The walk below reads no live state: release it so an edit landing meanwhile waits on
+            // nothing longer than the snapshot above.
+            drop(live);
+            let mut seen: HashSet<(String, usize)> =
+                result.usages.iter().map(|u| (u.file.clone(), u.start)).collect();
+            for usage in self.foreign_usages(&candidates, &project_types, &foreign) {
+                if seen.insert((usage.file.clone(), usage.start)) {
+                    result.usages.push(usage);
+                }
+            }
+            result.usages.sort_by(|a, b| a.file.cmp(&b.file).then(a.start.cmp(&b.start)));
+        }
         Some(result)
+    }
+
+    /// The keys whose uses the index does NOT hold for `target`: `target` itself when its owner is a
+    /// library type, plus — for a method — every library type in its override family (a call is
+    /// filed under the type it was written against, so `filter.accept(x)` on a library sub-interface
+    /// is a use of the method asked about). Empty for a project member, and for a type: type
+    /// references are recorded whoever declares them.
+    fn foreign_keys(&self, live: &Live, target: &DeclKey) -> HashSet<DeclKey> {
+        let (owner, name, method) = match target {
+            DeclKey::Method { owner, name } => (owner, name, true),
+            DeclKey::Field { owner, name } => (owner, name, false),
+            DeclKey::Type { .. } => return HashSet::new(),
+        };
+        if self.resolver.is_project_type(owner) || live.index.file_declaring(owner).is_some() {
+            return HashSet::new();
+        }
+        let mut keys = HashSet::from([target.clone()]);
+        if method {
+            let family = crate::rename::override_family(&*self.resolver, &live.subtypes, owner, name);
+            for member in family {
+                if !self.resolver.is_project_type(&member) {
+                    keys.insert(DeclKey::Method { owner: member, name: name.clone() });
+                }
+            }
+        }
+        keys
+    }
+
+    /// The uses of `wanted` (library-owned keys) in `files`, walked in parallel with the fullest
+    /// resolver there is: the policy one, when the classpath has landed, sees the dependency types
+    /// the walk's own JDK-only view cannot — so a call reached through an inherited library member
+    /// is filed under the type that declares it, which is the one the caret classified to.
+    fn foreign_usages(
+        &self,
+        files: &[(String, String)],
+        project_types: &HashMap<String, String>,
+        wanted: &HashSet<DeclKey>,
+    ) -> Vec<UsageLocation> {
+        let policy = self.full_policy();
+        let resolver: &(dyn TypeResolver + Send + Sync) = match policy.as_deref() {
+            Some(full) => full,
+            None => &*self.resolver,
+        };
+        parallel_map(files, |(path, source)| {
+            crate::refs::foreign_usages_in(path, source, resolver, project_types, wanted)
+        })
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// The root of a call (`calls`) or type hierarchy for the symbol at `file`:`offset`, or `[]`
@@ -1071,5 +1146,44 @@ impl SemanticEngine {
         let source = project_source(&live.java_files, file)?;
         let decl_start = decl_site_for_key(source, key, overload)?;
         bennu_java::prelude::leading_javadoc(source, decl_start)
+    }
+}
+
+/// The simple name of a member key; `None` for a type.
+fn member_name(key: &DeclKey) -> Option<&str> {
+    match key {
+        DeclKey::Method { name, .. } | DeclKey::Field { name, .. } => Some(name),
+        DeclKey::Type { .. } => None,
+    }
+}
+
+/// Whether `text` contains `word` as a whole Java identifier — the cheap filter that decides which
+/// files an on-demand walk reads. A false positive costs one walk; a false negative would lose a use,
+/// so it errs wide: a comment or string mentioning the name passes too.
+fn contains_word(text: &str, word: &str) -> bool {
+    if word.is_empty() {
+        return false;
+    }
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    text.match_indices(word).any(|(i, _)| {
+        let before = text[..i].chars().next_back().map_or(true, |c| !is_ident(c));
+        let after = text[i + word.len()..].chars().next().map_or(true, |c| !is_ident(c));
+        before && after
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::contains_word;
+
+    #[test]
+    fn a_word_match_is_bounded_by_identifier_characters() {
+        assert!(contains_word("return PredicateFilters.exactValue(name);", "exactValue"));
+        assert!(contains_word("exactValue", "exactValue"));
+        assert!(!contains_word("exactValues(x)", "exactValue"), "a longer name is another name");
+        assert!(!contains_word("my_exactValue()", "exactValue"));
+        assert!(!contains_word("$exactValue", "exactValue"), "`$` is part of a Java identifier");
+        assert!(contains_word("a.èx; x.accept()", "accept"), "non-ASCII text before the hit is fine");
+        assert!(!contains_word("anything", ""));
     }
 }

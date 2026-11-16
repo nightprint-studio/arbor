@@ -136,6 +136,26 @@ fn invented_errors(file: &str, source: &str, from: usize, to: usize) -> usize {
         .count()
 }
 
+/// What the checker holds against `text` written at `offset`: `(code, the text it points at)` of every invented-kind error
+/// on that line — the quality harness's view of a veto, to tell a real invention from one the checker should not have given.
+#[cfg(test)]
+pub(crate) fn invented_names(file: &str, source: &str, offset: usize, text: &str) -> Vec<(String, String)> {
+    if source.len() > MAX_FILE_BYTES || offset > source.len() || !source.is_char_boundary(offset) {
+        return Vec::new();
+    }
+    let line_start = source[..offset].rfind('\n').map_or(0, |p| p + 1);
+    let eol_before = source[offset..].find('\n').map_or(source.len(), |p| offset + p);
+    let with = slice_to_method(&format!("{}{}{}", &source[..offset], text, &source[offset..]), offset);
+    let eol_after = eol_before + text.len();
+    IndexService::global()
+        .validate_java_scratch(file, &with)
+        .iter()
+        .filter(|d| d.severity == "error" && d.start >= line_start && d.start <= eol_after)
+        .filter(|d| INVENTED.contains(&d.code.as_str()) || (UNKNOWN_NAME.contains(&d.code.as_str()) && !is_real_class(file, with.get(d.start..d.end).unwrap_or("").trim())))
+        .map(|d| (d.code.clone(), with.get(d.start..d.end).unwrap_or("").trim().to_string()))
+        .collect()
+}
+
 /// Whether writing `text` at `offset` of `source` (the buffer as the editor holds it, nothing after the caret on the
 /// line) puts a new invented-kind error on that line.
 pub(crate) fn invents(file: &str, source: &str, offset: usize, text: &str) -> bool {

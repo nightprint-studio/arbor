@@ -671,8 +671,8 @@ impl Habits {
         if typed.contains('\n') {
             return None;
         }
-        let (template, share, _) = self.usual(file, &(callee, idx), typed, fit)?;
-        Some(Lead { typed: typed.to_string(), template, share })
+        let (template, share, count) = self.usual(file, &(callee, idx), typed, fit)?;
+        Some(Lead { typed: typed.to_string(), template, share: bennu_flc::prelude::confidence(share, count) })
     }
 
     /// The argument to draw after the caret, when the project has a usual one. `scope` is asked only when the usual

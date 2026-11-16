@@ -48,7 +48,13 @@ pub(crate) fn profile_path(root: &Path) -> PathBuf {
         hash ^= *b as u64;
         hash = hash.wrapping_mul(0x100000001b3);
     }
-    arbor_core::prelude::bennu_data_dir().join("flc").join(format!("{hash:016x}.json"))
+    // a test never writes into the user's data folder
+    let dir = if cfg!(test) {
+        std::env::temp_dir().join(format!("arbor-flc-logs-test-{}", std::process::id()))
+    } else {
+        arbor_core::prelude::bennu_data_dir().join("flc")
+    };
+    dir.join(format!("{hash:016x}.json"))
 }
 
 fn placement_code(p: Placement) -> u8 {

@@ -596,13 +596,16 @@ export function mapperStatement(
  *  overrides the method there (and, on a MyBatis mapper method, the XML statement implementing it).
  *  Same shape as find-usages so the one results popover renders both. `null` when no engine owns the
  *  file, the index is still building, or the caret isn't on a type or method; empty `usages` when
- *  nothing builds on it. Wire: `bennu_implementations` — `{ file, source, offset }`. */
+ *  nothing builds on it. `originFile` is for a caret inside a **library source view**, exactly as in
+ *  {@link references}: the project the implementors live in. Omit it for a project buffer.
+ *  Wire: `bennu_implementations` — `{ file, source, offset, origin_file }`. */
 export function implementations(
   file: string,
   source: string,
   offset: number,
+  originFile?: string,
 ): Promise<UsagesResult | null> {
-  return bennu('bennu_implementations', { args: { file, source, offset } });
+  return bennu('bennu_implementations', { args: { file, source, offset, origin_file: originFile } });
 }
 
 // ── hover (docs §5) ─────────────────────────────────────────────────────────────

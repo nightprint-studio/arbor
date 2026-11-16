@@ -138,7 +138,7 @@ fn dominant(name: &str) -> Option<(String, f32, u32)> {
     let total: u32 = seen.iter().map(|(_, n)| n).sum();
     let (top, count) = seen.first().map(|(t, n)| ((*t).clone(), *n))?;
     let share = count as f32 / total as f32;
-    (count >= MIN_SIGHTINGS && share >= MIN_SHARE).then_some((top, share, count))
+    (count >= MIN_SIGHTINGS && share >= MIN_SHARE).then_some((top, bennu_flc::prelude::confidence(share, count), count))
 }
 
 /// Where the caret stands in `name = new Typed|`: the target name, what of the type is typed, and the declared type when

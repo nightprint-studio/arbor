@@ -59,6 +59,7 @@ import {
 import { Annotation, Facet, StateEffect, StateField, type EditorState, type Extension, type Transaction } from '@codemirror/state';
 import { completionStatus, selectedCompletion, type Completion } from '@codemirror/autocomplete';
 import { acceptedTracking, trackAccepted, type SettledHandler } from './accepted-tracking';
+import { highlightSnippet, renderTokens } from './highlight';
 
 /**
  * A proposal that is more than a continuation.
@@ -226,7 +227,7 @@ class GhostWidget extends WidgetType {
   /** `fresh`: a proposal that just appeared, as opposed to what is left of one being typed along or a popup
    *  row being previewed. Only a fresh one may play the reveal; it is not part of `eq`, so a redraw of the same
    *  text keeps its DOM (and does not replay it). */
-  constructor(readonly text: string, readonly fresh = false) {
+  constructor(readonly text: string, readonly fresh = false, readonly pos = -1) {
     super();
   }
 
@@ -234,13 +235,13 @@ class GhostWidget extends WidgetType {
     return other.text === this.text;
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const span = document.createElement('span');
     span.className = this.fresh ? 'cm-ghost-text cm-ghost-fresh' : 'cm-ghost-text';
-    // `textContent` rather than markup: the text comes from a product's source
-    // and lands in the DOM, so it must never be interpreted as HTML. Line breaks
-    // still render because the class sets `white-space: pre`.
-    span.textContent = this.text;
+    // Text nodes only, never markup: the text comes from a product's source and lands in the DOM, so it must never be
+    // interpreted as HTML. Coloured as the code around it would colour it — faded, so it still reads as a proposal.
+    // Line breaks render because the class sets `white-space: pre`.
+    renderTokens(span, this.text, this.pos >= 0 ? highlightSnippet(view, this.pos, this.text) : null);
     // Hidden from assistive tech: it is a proposal, not document content, and a
     // screen reader announcing it as text would misrepresent the buffer.
     span.setAttribute('aria-hidden', 'true');
@@ -273,7 +274,8 @@ const suggestionField = StateField.define<Suggestion | null>({
   provide: (field) =>
     EditorView.decorations.from(field, (value): DecorationSet => {
       if (!value) return Decoration.none;
-      const widget = new GhostWidget(value.text, !value.continues && !value.preview);
+      const at0 = value.hide && value.to > value.from ? Math.min(value.from, value.pos) : value.pos;
+      const widget = new GhostWidget(value.text, !value.continues && !value.preview, at0);
       if (!(value.hide && value.to > value.from)) return Decoration.set([Decoration.widget({ widget, side: 1 }).range(value.pos)]);
       // what accepting overwrites is hidden, and the ghost stands where it began: a widget inside a hidden range is not drawn
       const at = Math.min(value.from, value.pos);
@@ -567,8 +569,11 @@ const ghostTheme = EditorView.baseTheme({
   '&[data-motion~="completion"] .cm-ghost-fresh': {
     animation: 'cm-ghost-reveal var(--anim-dur-fast, 0ms) ease-out',
   },
+  // The proposal in the colours of real code, faded: tokens keep their syntax colour, the rest the muted text colour,
+  // and the whole line stays visibly lighter than what is written.
   '.cm-ghost-text': {
-    color: 'var(--text-disabled, #5c5f66)',
+    color: 'var(--text-secondary, #8b949e)',
+    opacity: '0.55',
     fontStyle: 'italic',
     // Renders the newlines in a multi-line proposal (a VALUES skeleton, a block
     // closer) without putting markup in the widget.

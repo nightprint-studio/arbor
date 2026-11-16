@@ -608,6 +608,10 @@ export interface FindHit {
   col: number;
   /** The full source line (trimmed/capped by the BE), for the preview row. */
   preview: string;
+  /** The dependency jar a **library class** hit came from — `file` is then that class's view (its
+   *  sources or decompiled stub) in the read-only cache. Absent for a project file, and for a jar
+   *  resource, whose `file` is `<jar>!/<entry>`. */
+  artifact?: string;
 }
 
 /** One TODO/FIXME marker (`bennu_todos`) — powers the TODO tool window. */

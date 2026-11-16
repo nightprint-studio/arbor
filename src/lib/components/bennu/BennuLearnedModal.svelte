@@ -21,6 +21,8 @@
     learnedForgetCorrection, learnedHide, learnedReport, learnedRestore,
     type LearnedGroup, type LearnedItem, type LearnedReport, type LearnedSection,
   } from '$lib/ipc/bennu/learned';
+  import { commandUnanswered, type CommandUnanswered } from '$lib/ipc/bennu/commands';
+  import { projectStore } from '$lib/stores/bennu/project.svelte';
 
   let { onClose }: { onClose: () => void } = $props();
 
@@ -29,9 +31,12 @@
   let tab = $state('habits');
   let query = $state('');
 
+  let unanswered = $state<CommandUnanswered[]>([]);
+
   async function load() {
     try {
       report = await learnedReport();
+      unanswered = await commandUnanswered(projectStore.project?.root ?? '').catch(() => []);
       failed = false;
     } catch {
       failed = true;
@@ -40,9 +45,11 @@
   onMount(load);
 
   const LAYOUT_TAB = 'layout';
+  const UNANSWERED_TAB = 'unanswered';
   const tabs = $derived<TabItem[]>([
     ...(report?.sections ?? []).map((s) => ({ id: s.id, label: s.title, count: s.groups.length })),
     { id: LAYOUT_TAB, label: 'Layout', count: report?.layout.length ?? 0 },
+    { id: UNANSWERED_TAB, label: 'Commands not understood', count: unanswered.length },
   ]);
   const section = $derived<LearnedSection | null>(report?.sections.find((s) => s.id === tab) ?? null);
 
@@ -97,7 +104,21 @@
       <EmptyState message="Reading…" compact />
     {:else}
       <Tabs items={tabs} value={tab} onSelect={(id) => { tab = id; query = ''; }} variant="underline" size="sm" />
-      {#if tab !== LAYOUT_TAB}
+      {#if tab === UNANSWERED_TAB}
+        <p class="about">Short commands typed in this project that got no answer, most recent first, with why. They say which words Bennu does not know yet.</p>
+        <div class="groups">
+          {#each unanswered as u (u.text)}
+            <div class="row unanswered">
+              <span class="what">
+                <code class="text">{u.text}</code>
+                <span class="detail">{u.why}</span>
+              </span>
+            </div>
+          {:else}
+            <EmptyState message="Every command got an answer." description="A command left without one is listed here." />
+          {/each}
+        </div>
+      {:else if tab !== LAYOUT_TAB}
         <p class="about">{section?.about}</p>
         <div class="search">
           <SearchBar bind:query showRegex={false} showCounter={false} placeholder="Search the places and what was seen there" ariaLabel="Search what was learned" />
@@ -198,4 +219,5 @@
   .text.plain { font-family: var(--font-ui-sans); color: var(--text-primary); }
   .count, .share { font-size: var(--font-size-2xs); color: var(--text-muted); text-align: right; }
   .row.hidden .text { text-decoration: line-through; opacity: 0.55; }
+  .row.unanswered { grid-template-columns: 1fr; }
 </style>

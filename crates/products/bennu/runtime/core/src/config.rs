@@ -182,6 +182,27 @@ pub struct BennuConfig {
     /// Local, never sent anywhere. `false` by default: it is asked for, not assumed.
     #[serde(default)]
     pub flc_learn: bool,
+    /// **Short commands**: the field `Alt+Shift+K` opens in a Java editor. `true` by default.
+    #[serde(default = "yes")]
+    pub cmd_enabled: bool,
+    /// Short commands: the words that finish the one being typed, under the field. `true` by default.
+    #[serde(default = "yes")]
+    pub cmd_hints: bool,
+    /// Short commands: with nothing typed, commands that fit the caret. `true` by default.
+    #[serde(default = "yes")]
+    pub cmd_suggest: bool,
+    /// Short commands: the caret on a `//` comment opens the field with the comment as the command. `true` by default.
+    #[serde(default = "yes")]
+    pub cmd_comment: bool,
+    /// Short commands: the code written is laid out by the formatter, in the project's style. `true` by default.
+    #[serde(default = "yes")]
+    pub cmd_format: bool,
+    /// Short commands: the pause after the last key before the command is read, in milliseconds. 200 by default.
+    #[serde(default = "cmd_debounce")]
+    pub cmd_debounce_ms: u32,
+    /// Short commands: the window's tour was seen (or skipped), so it no longer opens by itself. `false` by default.
+    #[serde(default)]
+    pub cmd_tour_seen: bool,
     /// **Ignore commented-out code**: leave blocks of `//` lines that are code out of what the model reads, so it does
     /// not copy a version that was commented out. Prose comments stay. `false` by default.
     #[serde(default)]
@@ -918,6 +939,10 @@ pub struct RegexPattern {
     pub replacement: String,
 }
 
+fn cmd_debounce() -> u32 {
+    200
+}
+
 fn yes() -> bool {
     true
 }
@@ -995,6 +1020,13 @@ impl Default for BennuConfig {
             flc_profile_global: true,
             flc_feedback: true,
             flc_learn: false,
+            cmd_enabled: true,
+            cmd_hints: true,
+            cmd_suggest: true,
+            cmd_comment: true,
+            cmd_format: true,
+            cmd_debounce_ms: 200,
+            cmd_tour_seen: false,
             flc_ignore_commented_code: false,
             flc_learn_keep_text: false,
             flc_learn_notify: false,

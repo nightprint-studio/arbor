@@ -56,6 +56,13 @@ mod flc_fit;
 mod flc_missing;
 mod flc_lambda;
 mod flc_ngram;
+mod flc_chain_next;
+mod commands;
+mod commands_admin;
+mod commands_files;
+mod commands_library;
+mod flc_locality;
+mod flc_rejections;
 mod flc_stubs;
 #[cfg(test)]
 mod flc_blitz;

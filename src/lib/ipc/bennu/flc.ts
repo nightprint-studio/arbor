@@ -70,7 +70,8 @@ export function flcFeedback(events: FlcFeedbackEvent[], flush = false): Promise<
  * raw log.
  */
 export interface FlcSettledEvent {
-  origin: FlcReply['origin'];
+  /** Where the suggestion came from: a ghost text's origin, or `command` for an answer of a short command. */
+  origin: FlcReply['origin'] | 'command';
   context?: FlcContext;
   ghost: string;
   after: string | null;

@@ -120,7 +120,10 @@
   import { testIcon } from './test-icon';
   import BennuBottomDock from './BennuBottomDock.svelte';
   import BennuEditorSplit from './BennuEditorSplit.svelte';
-  import BennuDocsPanel from './BennuDocsPanel.svelte';
+  import BennuDocsPanel, { docPages } from './BennuDocsPanel.svelte';
+  import { bennuCommandsStore } from '$lib/stores/bennu/commands.svelte';
+  import ShortCommandIcon from './commands/ShortCommandIcon.svelte';
+  import { commandForget } from '$lib/ipc/bennu/commands';
   import BennuSettingsModal from './BennuSettingsModal.svelte';
   import BennuFindInFilesModal from './BennuFindInFilesModal.svelte';
   import BennuProjectConfigModal from './BennuProjectConfigModal.svelte';
@@ -157,6 +160,7 @@
   import BennuRunConfigModal from './BennuRunConfigModal.svelte';
   import BennuBreakpointsModal from './BennuBreakpointsModal.svelte';
   import BennuSsrModal from './BennuSsrModal.svelte';
+  import BennuCommandsModal from './commands-modal/BennuCommandsModal.svelte';
   import BennuNewProjectModal from './new-project/BennuNewProjectModal.svelte';
   import BennuNamingFixModal from './BennuNamingFixModal.svelte';
   import { bennuNamingStore } from '$lib/stores/bennu/naming.svelte';
@@ -238,7 +242,8 @@
   import { bennuDiagnosticsStore } from '$lib/stores/bennu/diagnostics.svelte';
   import { bennuSpellStore } from '$lib/stores/bennu/spell.svelte';
   import { bennuLspStore } from '$lib/stores/bennu/lsp.svelte';
-  import { lspReloadWorkspace } from '$lib/ipc/bennu/lsp';
+  import { lspReloadWorkspace, lspWorkspaceSymbols } from '$lib/ipc/bennu/lsp';
+  import { bennuSsrStore } from '$lib/stores/bennu/ssr.svelte';
   import { decompiledStore } from '$lib/stores/bennu/decompiled.svelte';
   import { bennuRefactorStore } from '$lib/stores/bennu/refactor.svelte';
   import { bennuRegexStore } from '$lib/stores/bennu/regex.svelte';
@@ -888,19 +893,20 @@
 
   let editorFirst = $state<{
     openGoto: () => void;
+    gotoLine: (line: number) => void;
     /** Walk the lines changed since the last commit. */
     gotoChange: (direction: 1 | -1, fromLine?: number) => void;
     expandSelection: () => Promise<boolean>;
     shrinkSelection: () => Promise<boolean>;
     getCaretLine: () => number;
-    openSearch: () => void;
+    openSearch: (query?: string) => void;
     focusEditor: () => void;
     requestCompletion: () => void;
     openIntentions: () => void;
     toggleParameterInfo: () => void;
     goToDefinition: () => void;
     goToImplementation: () => Promise<void>;
-    openRename: () => void;
+    openRename: (suggested?: string) => void;
     openAddParameter: () => void;
     findUsages: () => void;
     findComponentUsages: () => void;
@@ -1691,6 +1697,7 @@
     Node: NodeIcon as unknown as IconComponent,
     JUnit: JUnitIcon as unknown as IconComponent,
     Bevy: BevyIcon as unknown as IconComponent,
+    ShortCommand: ShortCommandIcon as unknown as IconComponent,
   };
 
   /** A template kind names its glyph as `template:<kind>`, so a palette entry about a kind wears the
@@ -1818,14 +1825,20 @@
     }));
   }
 
-  const paletteSections = $derived.by<PaletteSection[]>(() => {
-    const q = paletteQuery.trim().toLowerCase();
+  /** The palette's sections, the entries filtered by `q` (empty: every entry that applies now). */
+  function buildPalette(q: string): PaletteSection[] {
     // File-kind gates — hide actions that don't apply to the open file (no Generate /
     // Java intentions off a `.java`, no go-to / rename / usages off a navigable file).
     const path = projectStore.activeFilePath;
     const canNav = supportsCodeNav(path);
     const isJava = isJavaFile(path);
     const editorItems = [
+      { id: 'short-command', title: 'Short command at caret…', icon: 'ShortCommand', shortcut: 'Alt+Shift+K',
+        action: () => run(() => { editor?.focusEditor(); requestAnimationFrame(() => bennuCommandsStore.open()); }), when: isJava },
+      { id: 'short-command-forget', title: 'Short commands: forget the remembered answers', icon: 'RotateCw',
+        action: () => run(() => void commandForget().then(() => toastStore.show('Bennu: remembered answers forgotten', 'success'))), when: true },
+      { id: 'short-command-settings', title: 'Short commands: words, rules and templates…', icon: 'ShortCommand',
+        action: () => run(() => bennuUiStore.openCommands()), when: true },
       { id: 'goto', title: 'Go to line', icon: 'Hash', shortcut: 'Ctrl+G',
         action: () => run(() => editor?.openGoto()), when: !!projectStore.activeFilePath },
       // Walk the lines changed since the last commit. Only offered while the gutter has something
@@ -2564,7 +2577,7 @@
       // Not only for screencasts: it is the one way to see whether a chord reaches this window,
       // which is what a shortcut that "does nothing" is really asking.
       { id: 'keystrokes', title: 'Show keyboard inputs', icon: 'Command',
-        shortcut: 'Alt+Shift+K', action: () => run(() => keystrokesStore.toggle()), when: true },
+        shortcut: 'Alt+Shift+O', action: () => run(() => keystrokesStore.toggle()), when: true },
       { id: 'customizerails', title: 'Customize Activity Bar…', icon: 'SlidersHorizontal',
         action: () => run(() => bennuUiStore.openCustomizeRails()), when: true },
       // The three doors of the plugin host. They were in the hamburger only — which is the
@@ -2587,7 +2600,7 @@
         action: () => run(() => window.dispatchEvent(new CustomEvent('arbor:open-mcp-tools'))), when: true },
       { id: 'about', title: 'About Bennu', icon: 'Info', action: () => run(() => bennuUiStore.openAbout()), when: true },
     ];
-    const pack = (items: typeof editorItems) =>
+    const pack = (items: { id: string; title: string; icon: string; shortcut?: string; action: () => void; when?: boolean }[]) =>
       items.filter((c) => c.when && (!q || c.title.toLowerCase().includes(q)))
         .map((c) => ({ id: c.id, title: c.title, icon: c.icon, shortcut: c.shortcut, action: c.action }));
     const out: PaletteSection[] = [];
@@ -2613,6 +2626,86 @@
     if (pluginItems.length) out.push({ id: 'plugins', label: 'Plugin Commands', items: pluginItems });
 
     return out;
+  }
+  const paletteSections = $derived.by(() => buildPalette(paletteQuery.trim().toLowerCase()));
+  /** Every action the window has now, unfiltered: what a short command (`apri vulnerabilità`) can name. */
+  const paletteAll = $derived.by(() => buildPalette(''));
+
+  // the short commands name the palette's entries and the manual's pages; the backend matches the words, the window runs them
+  $effect(() => {
+    const items = paletteAll.flatMap((sec) => sec.items.map((i) => ({ id: i.id, title: i.title, keywords: [sec.label] })));
+    const docs = docPages().map((p) => ({ id: `docs:${p.id}`, title: `Docs: ${p.label}`, keywords: p.group ? [p.group, 'documentation'] : ['documentation'] }));
+    bennuCommandsStore.setActions([...items, ...docs]);
+  });
+  /** Runs a palette entry by id: `false` when the window has none now. */
+  function runPalette(id: string): boolean {
+    const item = untrack(() => paletteAll).flatMap((sec) => sec.items).find((i) => i.id === id);
+    if (!item) return false;
+    item.action();
+    return true;
+  }
+
+  /** An action a short command named with what it acts on — a new name, a line, a class, a replacement. `false` for an
+   *  action that takes nothing: the palette's own entry runs it. A replacement only opens the structural replace, with its
+   *  preview: nothing changes until it is applied there. */
+  function runWithArg(id: string, arg: string): boolean {
+    switch (id) {
+      case 'rename': editor?.openRename(arg); return true;
+      case 'goto': editor?.gotoLine(parseInt(arg, 10)); return true;
+      case 'gotoclass': bennuUiStore.openNav('class', arg); return true;
+      case 'gotosymbol': bennuUiStore.openNav('symbol', arg); return true;
+      case 'find': editor?.openSearch(arg); return true;
+      case 'findproj': bennuUiStore.openFind(arg); return true;
+      case 'ssr':
+        bennuSsrStore.setReplacing(false);
+        bennuSsrStore.setQuery(arg);
+        bennuUiStore.openSsr();
+        return true;
+      case 'add-parameter': editor?.openAddParameter(); return true;
+      case 'usages':
+      case 'callhierarchy':
+      case 'test-class': void atSymbol(id, arg); return true;
+      case 'ssr-replace': {
+        const [query, replacement] = arg.split('\u0001');
+        bennuSsrStore.setQuery(query);
+        bennuSsrStore.setReplacing(true);
+        bennuSsrStore.setReplacement(replacement ?? '');
+        bennuUiStore.openSsr();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Opens the declaration a command named and acts on it there: its usages, its callers, its tests. */
+  async function atSymbol(id: string, name: string) {
+    const root = projectStore.project?.root;
+    if (!root) return;
+    const wanted = id === 'test-class' && !name.endsWith('Test') ? `${name}Test` : name;
+    const simple = wanted.split('.').pop() ?? wanted;
+    const hits = await lspWorkspaceSymbols(root, simple).catch(() => []);
+    const hit = hits.find((s) => s.name === simple) ?? hits[0];
+    if (!hit) {
+      toastStore.show(`Bennu: ${simple} non è nel progetto`, 'info');
+      return;
+    }
+    await projectStore.openFile(hit.file);
+    bennuUiStore.requestGoto(hit.line, hit.col);
+    // the editor puts the caret on the name before it can act on it
+    setTimeout(() => {
+      if (id === 'usages') void editor?.findUsages();
+      else if (id === 'callhierarchy') editor?.showCallHierarchy();
+      else runPalette('test-caret');
+    }, 250);
+  }
+
+  bennuCommandsStore.bindRunner((id, arg) => {
+    if (id.startsWith('docs:')) {
+      bennuUiStore.openDocs(id.slice(5));
+      return true;
+    }
+    if (arg && runWithArg(id, arg)) return true;
+    return runPalette(id);
   });
 
   // ── Window-level keybindings ─────────────────────────────────────────────────
@@ -3462,6 +3555,10 @@
   <BennuSsrModal onClose={() => bennuUiStore.closeSsr()} />
 {/if}
 
+{#if bennuUiStore.commandsOpen}
+  <BennuCommandsModal onClose={() => bennuUiStore.closeCommands()} />
+{/if}
+
 {#if bennuUiStore.newProjectOpen}
   <BennuNewProjectModal onClose={() => bennuUiStore.closeNewProject()} />
 {/if}
@@ -3715,7 +3812,9 @@
 {/if}
 
 {#if bennuUiStore.docsOpen}
-  <BennuDocsPanel onClose={() => bennuUiStore.closeDocs()} />
+  {#key bennuUiStore.docsSection}
+    <BennuDocsPanel onClose={() => bennuUiStore.closeDocs()} initialSection={bennuUiStore.docsSection ?? undefined} />
+  {/key}
 {/if}
 
 {#if bennuUiStore.customizeRailsOpen}

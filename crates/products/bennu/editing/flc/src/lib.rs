@@ -11,6 +11,7 @@
 //! * [`comments`] — commented-out code, taken out of what the model reads when the user asks for it.
 //! * [`constraint`] — the decoding rule that stops the model inventing a member the receiver does not have.
 //! * [`freq`] — the project's own repeated lines, so a start several files finish the same way is completed from them.
+//! * [`evidence`] — how sure a count makes a suggestion: the share, discounted for how little was seen.
 //! * [`guard`] — where the model must stay silent, and the check that its line names nothing nobody has.
 //! * [`header`] — the context block of the prompt: members of the types the code is about, in the trained shape.
 //! * [`logs`] — the project's log statements as **counters per pattern**, never as a list of every call: what
@@ -28,6 +29,7 @@
 
 pub mod comments;
 pub mod constraint;
+pub mod evidence;
 pub mod freq;
 pub mod guard;
 pub mod header;

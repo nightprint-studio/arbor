@@ -37,7 +37,7 @@ use bennu_proto::prelude::{
     BuildDiagnostic, CompletionItem, DeclarationTarget, Diagnostic, DocFormat, HoverInfo, PatinaBuildDiagnostic, PatinaBuildReport, PatinaBuildSchema,
     LspSymbol, RenameEdit, RenameFileEdits, RenamePreview, SourceEdit, UsageHit, UsagesResult,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 
 use crate::intentions::{offer_of, EditWire, OfferWire};
@@ -815,6 +815,78 @@ pub(crate) fn format(ctx: &BennuState, file: &str, source: &str, range: Option<(
     Some(answer.map(|edits| edits.into_iter().map(|e| SourceEdit { file: e.file, start: e.span.start, end: e.span.end, new_text: e.new_text }).collect()))
 }
 
+// ── highlighting ────────────────────────────────────────────────────────────────
+//
+// The colours of a `.ptn` are not decided here nor in the frontend: the package exports Patina's own rule (`highlight`, flat triples
+// `[start, end, kind]`) and its palette (`highlight-palette`), the same ones fulcrum's studio uses. Bennu paints the triples as semantic
+// tokens of class `ptn-<kind>` and styles the classes from the palette, so the two editors colour a file identically.
+
+/// How one highlight kind is drawn (the package's `highlight-style`): the frontend turns the list into a stylesheet.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PatinaHighlightStyle {
+    /// A stable snake_case name: `keyword`, `associated_fn`, `i18n_key`.
+    pub kind: String,
+    /// `#rrggbb` on a dark background; none is the editor's ink.
+    pub dark: Option<String>,
+    /// `#rrggbb` on a light background; none is the editor's ink.
+    pub light: Option<String>,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// The palette, read once from the package. Its order is a contract (a kind is only ever appended), so a cached copy stays right for the
+/// indices it has; an index past its end means a newer package, and the palette is read again.
+static PALETTE: std::sync::Mutex<Vec<PatinaHighlightStyle>> = std::sync::Mutex::new(Vec::new());
+
+/// The palette, read from the package when the cached copy does not reach `index`. Empty when the package predates `highlight-palette`.
+fn palette_reaching(ctx: &BennuState, index: Option<usize>) -> Vec<PatinaHighlightStyle> {
+    {
+        let cached = PALETTE.lock().unwrap_or_else(|p| p.into_inner());
+        if !cached.is_empty() && !index.is_some_and(|i| i >= cached.len()) {
+            return cached.clone();
+        }
+    }
+    // Asked with the lock released: the call crosses into the package, and another highlight must not wait on it.
+    let fresh = call(ctx, "highlight-palette", vec![]).ok().and_then(|v| decode::<Vec<PatinaHighlightStyle>>("highlight-palette", v));
+    let mut cached = PALETTE.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(fresh) = fresh {
+        *cached = fresh;
+    }
+    cached.clone()
+}
+
+/// The package's flat triples as Bennu's semantic tokens (`ptn-<kind>` → `cm-tok-ptn-<kind>`). A triple whose kind the palette does not know,
+/// or whose range is empty, is dropped; a trailing partial triple too.
+pub(crate) fn tokens_of(packed: &[u32], palette: &[PatinaHighlightStyle]) -> Vec<bennu_proto::prelude::LspToken> {
+    packed
+        .chunks_exact(3)
+        .filter(|t| t[1] > t[0])
+        .filter_map(|t| {
+            let style = palette.get(t[2] as usize)?;
+            Some(bennu_proto::prelude::LspToken { start: t[0] as usize, end: t[1] as usize, class: format!("ptn-{}", style.kind), modifiers: Vec::new() })
+        })
+        .collect()
+}
+
+/// The colours of a `.ptn` as semantic tokens. `None` for a file that is not Patina; empty when the package predates `highlight` (the editor's
+/// own minimal mode keeps colouring the file).
+pub(crate) fn highlight(ctx: &BennuState, file: &str, source: &str) -> Option<Vec<bennu_proto::prelude::LspToken>> {
+    if !is_patina(file) {
+        return None;
+    }
+    let Some(packed) = call(ctx, "highlight", vec![json!(source)]).ok().and_then(|v| decode::<Vec<u32>>("highlight", v)) else {
+        return Some(Vec::new());
+    };
+    let top = packed.chunks_exact(3).map(|t| t[2] as usize).max();
+    Some(tokens_of(&packed, &palette_reaching(ctx, top)))
+}
+
+/// The palette of Patina's highlighting, for the frontend's stylesheet. Empty when the package predates it.
+#[arbor_rpc::handler]
+fn bennu_patina_highlight_palette(ctx: &BennuState) -> Result<Vec<PatinaHighlightStyle>, String> {
+    Ok(palette_reaching(ctx, None))
+}
+
 /// Where the name at `offset` is realized (a trait's implementors, a trait method's `impl` methods). `None` for a file that is not Patina; an empty answer
 /// when nothing realizes it, or when the installed package predates the `implementations` export (an optional function, like `build`).
 pub(crate) fn implementations(ctx: &BennuState, file: &str, source: &str, offset: usize) -> Option<Option<UsagesResult>> {
@@ -1538,5 +1610,46 @@ mod usage_marks_tests {
     fn a_mark_without_cost_has_no_note() {
         let row = usage_row(mark(None));
         assert_eq!((row.note, row.warn), (None, false));
+    }
+}
+
+#[cfg(test)]
+mod highlight_tests {
+    use super::*;
+
+    fn style(kind: &str) -> PatinaHighlightStyle {
+        PatinaHighlightStyle { kind: kind.into(), dark: Some("#cc7832".into()), light: Some("#b91c1c".into()), bold: false, italic: false }
+    }
+
+    #[test]
+    fn triples_become_tokens_named_after_the_palette() {
+        let palette = vec![style("keyword"), style("function_decl")];
+        let tokens = tokens_of(&[0, 2, 0, 3, 4, 1], &palette);
+        assert_eq!(tokens.len(), 2);
+        assert_eq!((tokens[0].start, tokens[0].end, tokens[0].class.as_str()), (0, 2, "ptn-keyword"));
+        assert_eq!((tokens[1].start, tokens[1].end, tokens[1].class.as_str()), (3, 4, "ptn-function_decl"));
+        assert!(tokens.iter().all(|t| t.modifiers.is_empty()));
+    }
+
+    #[test]
+    fn an_unknown_kind_an_empty_range_and_a_partial_triple_are_dropped() {
+        let palette = vec![style("keyword")];
+        let tokens = tokens_of(&[0, 2, 7, 5, 5, 0, 6, 8, 0, 9, 10], &palette);
+        assert_eq!(tokens.len(), 1);
+        assert_eq!((tokens[0].start, tokens[0].end), (6, 8));
+    }
+
+    #[test]
+    fn no_palette_no_tokens() {
+        assert!(tokens_of(&[0, 2, 0], &[]).is_empty());
+    }
+
+    #[test]
+    fn the_palette_reads_the_packages_kebab_free_record() {
+        let v = json!([{ "kind": "keyword", "dark": "#cc7832", "light": "#b91c1c", "bold": true, "italic": false }, { "kind": "variable", "dark": null, "light": null, "bold": false, "italic": false }]);
+        let p: Vec<PatinaHighlightStyle> = decode("highlight-palette", v).unwrap();
+        assert_eq!(p[0].kind, "keyword");
+        assert!(p[0].bold);
+        assert_eq!(p[1].dark, None);
     }
 }

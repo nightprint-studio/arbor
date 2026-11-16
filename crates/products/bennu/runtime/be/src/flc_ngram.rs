@@ -220,62 +220,79 @@ pub(crate) fn sizes() -> crate::flc_memory::Sizes {
 }
 
 /// What followed the last words before the caret most often, when that is at least [`MIN_SHARE`] of what followed them.
-pub(crate) fn suggest(line_prefix: &str) -> Option<Copied> {
+///
+/// `file` is the file being written and `here` its live buffer without the caret's line: their sightings weigh more than the
+/// project's when locality is on (see `flc_locality`).
+pub(crate) fn suggest(file: &str, here: &str, line_prefix: &str) -> Option<Copied> {
     if !is_word_start(&format!("{line_prefix}x"), line_prefix.len()) || line_prefix.trim().len() < 8 {
         return None;
     }
     let toks = tokens(line_prefix);
+    let (near, own) = (crate::flc_locality::dir_weight(), crate::flc_locality::file_weight());
+    let local: Vec<(usize, u64, String)> = if own > 0.0 { here.lines().filter(|l| counted(l)).flat_map(cuts).collect() } else { Vec::new() };
     let h = lock();
     for (k, n) in ORDERS.iter().enumerate() {
         if toks.len() < *n {
             continue;
         }
-        let Some(list) = h.tables[k].get(&hash_ctx(toks[toks.len() - n..].iter().copied())) else { continue };
-        let total: u32 = list.iter().map(|x| x.1).sum();
-        if total < MIN_SIGHTINGS {
+        let key = hash_ctx(toks[toks.len() - n..].iter().copied());
+        let mut row: HashMap<&str, f32> = HashMap::new();
+        for &(c, count) in h.tables[k].get(&key).into_iter().flatten() {
+            *row.entry(h.texts[c as usize].as_str()).or_default() += count as f32;
+        }
+        if near > 0.0 {
+            for (_, mine) in h.by_file.iter().filter(|(other, _)| crate::flc_locality::sibling(file, other)) {
+                for &(_, _, c) in mine.iter().filter(|(o, kk, _)| *o as usize == k && *kk == key) {
+                    *row.entry(h.texts[c as usize].as_str()).or_default() += near;
+                }
+            }
+        }
+        for (_, _, rest) in local.iter().filter(|(o, kk, _)| *o == k && *kk == key) {
+            *row.entry(rest.as_str()).or_default() += own;
+        }
+        if row.values().sum::<f32>() < MIN_SIGHTINGS as f32 {
             continue;
         }
+        let mut row: Vec<(&str, f32)> = row.into_iter().collect();
         // the most frequent; the text breaks a tie, so the answer does not depend on hash order
-        let &(best, count) = list.iter().max_by(|a, b| a.1.cmp(&b.1).then_with(|| h.texts[b.0 as usize].cmp(&h.texts[a.0 as usize])))?;
-        let share = count as f32 / total as f32;
-        let whole = (share >= MIN_SHARE).then(|| Copied { text: h.texts[best as usize].clone(), confidence: share });
-        if whole.as_ref().is_some_and(|w| w.confidence >= STRONG_SHARE) {
-            return whole;
-        }
+        row.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        let total: f32 = row.iter().map(|r| r.1).sum();
+        let &(best, count) = row.first()?;
+        let share = count / total;
+        let whole = (share >= MIN_SHARE).then(|| Copied { text: best.to_string(), confidence: bennu_flc::prelude::confidence(share, count.round() as u32) });
         // not sure of the whole line: draw the words most of the sightings agree on, however they go on
-        let texts: Vec<(&str, u32)> = list.iter().map(|&(c, n)| (h.texts[c as usize].as_str(), n)).collect();
-        return agreed_start(&texts, total).or(whole);
+        return if share >= STRONG_SHARE { whole } else { agreed_start(&row, total).or(whole) };
     }
     None
 }
 
 /// The start every sighting agrees on, word by word, for as long as at least [`STRONG_SHARE`] of them do: `[("findBy(x)", 3),
 /// ("findAll()", 1)]` agree on `find` alone, and on `findBy` if the second were not there. Two words at least, or it is not worth drawing.
-fn agreed_start(texts: &[(&str, u32)], total: u32) -> Option<Copied> {
-    let spans: Vec<(Vec<(usize, usize)>, u32)> = texts
+fn agreed_start(texts: &[(&str, f32)], total: f32) -> Option<Copied> {
+    let spans: Vec<(Vec<(usize, usize)>, f32)> = texts
         .iter()
         .map(|&(t, n)| (tokens(t).iter().map(|w| (w.as_ptr() as usize - t.as_ptr() as usize, w.as_ptr() as usize - t.as_ptr() as usize + w.len())).collect(), n))
         .collect();
     let mut alive: Vec<usize> = (0..texts.len()).collect();
-    let (mut agreed, mut share, mut end) = (0, 1.0f32, 0);
+    let (mut agreed, mut share, mut end, mut seen) = (0, 1.0f32, 0, total);
     let mut reference = 0;
     for k in 0.. {
-        let mut votes: HashMap<&str, u32> = HashMap::new();
+        let mut votes: HashMap<&str, f32> = HashMap::new();
         for &i in &alive {
             if let Some(&(a, b)) = spans[i].0.get(k) {
                 *votes.entry(&texts[i].0[a..b]).or_default() += spans[i].1;
             }
         }
-        let Some((&word, &mass)) = votes.iter().max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0))) else { break };
-        let now = mass as f32 / total as f32;
+        let Some((&word, &mass)) = votes.iter().max_by(|a, b| a.1.total_cmp(b.1).then_with(|| b.0.cmp(a.0))) else { break };
+        let now = mass / total;
         if now < STRONG_SHARE {
             break;
         }
         alive.retain(|&i| spans[i].0.get(k).is_some_and(|&(a, b)| &texts[i].0[a..b] == word));
         reference = alive[0];
-        (agreed, share, end) = (k + 1, now, spans[reference].0[k].1);
+        (agreed, share, end, seen) = (k + 1, now, spans[reference].0[k].1, mass);
     }
-    (agreed >= 2).then(|| Copied { text: texts[reference].0[..end].to_string(), confidence: share })
+    (agreed >= 2).then(|| Copied { text: texts[reference].0[..end].to_string(), confidence: bennu_flc::prelude::confidence(share, seen.round() as u32) })
 }
 
 #[cfg(test)]
@@ -299,11 +316,11 @@ mod tests {
     fn what_followed_the_same_words_most_often_is_copied_with_its_share() {
         let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
         fill(3);
-        let c = suggest("        return orderRepository.").expect("seen three times");
+        let c = suggest("/t/X.java", "", "        return orderRepository.").expect("seen three times");
         assert_eq!(c.text, "findByCustomerId(customerId, pageable);");
-        assert!((c.confidence - 1.0).abs() < 1e-6);
+        assert!((c.confidence - bennu_flc::prelude::confidence(1.0, 3)).abs() < 1e-6);
         // five tokens of context: the call's name and its opening parenthesis are in it
-        let args = suggest("        return orderRepository.findByCustomerId(").expect("seen three times");
+        let args = suggest("/t/X.java", "", "        return orderRepository.findByCustomerId(").expect("seen three times");
         assert_eq!(args.text, "customerId, pageable);");
     }
 
@@ -311,12 +328,12 @@ mod tests {
     fn once_is_not_a_habit_and_a_split_vote_below_half_is_nothing() {
         let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
         fill(1);
-        assert!(suggest("        return orderRepository.").is_none(), "one sighting");
+        assert!(suggest("/t/X.java", "", "        return orderRepository.").is_none(), "one sighting");
         clear();
         for (i, tail) in ["findAll(pageable);", "findOne(id);", "count();", "exists(id);"].iter().enumerate() {
             add_file(&format!("/p/G{i}.java"), &format!("class G{i} {{\n        return orderRepository.{tail} // aaaaaaaaaaaa\n}}\n"));
         }
-        assert!(suggest("        return orderRepository.").is_none(), "four ways, none half");
+        assert!(suggest("/t/X.java", "", "        return orderRepository.").is_none(), "four ways, none half");
     }
 
     #[test]
@@ -325,7 +342,7 @@ mod tests {
         fill(3);
         remove_file("/p/F0.java");
         remove_file("/p/F1.java");
-        assert!(suggest("        return orderRepository.").is_none());
+        assert!(suggest("/t/X.java", "", "        return orderRepository.").is_none());
         clear();
         assert_eq!(tracked(), (0, 0));
     }
@@ -334,9 +351,9 @@ mod tests {
     fn a_caret_in_the_middle_of_a_word_or_a_short_line_gets_nothing() {
         let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
         fill(3);
-        assert!(suggest("        return orderRepository.find").is_none(), "mid-word");
-        assert!(suggest("a.").is_none(), "too little before the caret");
-        assert!(suggest("").is_none());
+        assert!(suggest("/t/X.java", "", "        return orderRepository.find").is_none(), "mid-word");
+        assert!(suggest("/t/X.java", "", "a.").is_none(), "too little before the caret");
+        assert!(suggest("/t/X.java", "", "").is_none());
     }
 
     #[test]
@@ -354,7 +371,7 @@ mod tests {
         for (i, tail) in ends.iter().enumerate() {
             add_file(&format!("/p/H{i}.java"), &format!("class H{i} {{\n        return orderRepository.findBy{tail} // aaaaaaaaaaaa\n}}\n"));
         }
-        let c = suggest("        return orderRepository.").expect("the start is agreed");
+        let c = suggest("/t/X.java", "", "        return orderRepository.").expect("the start is agreed");
         assert!(c.text.starts_with("findBy"), "{:?}", c.text);
         assert!(!c.text.contains("(customerId"), "the ending is not agreed: {:?}", c.text);
         assert!(c.confidence >= STRONG_SHARE);
@@ -362,10 +379,10 @@ mod tests {
 
     #[test]
     fn a_start_of_one_word_is_not_worth_drawing() {
-        let texts = [("findByA(x);", 2), ("findAll();", 2), ("count();", 1)];
-        assert!(agreed_start(&texts, 5).is_none());
-        let longer = [("findBy(a);", 2), ("findBy(b);", 2)];
-        let c = agreed_start(&longer, 4).expect("two words agreed");
+        let texts = [("findByA(x);", 2.0), ("findAll();", 2.0), ("count();", 1.0)];
+        assert!(agreed_start(&texts, 5.0).is_none());
+        let longer = [("findBy(a);", 2.0), ("findBy(b);", 2.0)];
+        let c = agreed_start(&longer, 4.0).expect("two words agreed");
         assert_eq!(c.text, "findBy(");
     }
 }

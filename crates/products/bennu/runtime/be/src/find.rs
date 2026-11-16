@@ -35,6 +35,9 @@
 //! walk caps at [`MAX_HITS`] results (reported in the terminal `capped` flag; also logged
 //! to stderr, never erroring).
 
+mod library;
+mod supersede;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -300,6 +303,9 @@ fn bennu_find_in_files(ctx: &BennuState, args: FindInFilesArgs) -> Result<(), St
         Vec::new()
     };
     let scan_project = args.sources.reads_project();
+    // Claimed here, before the thread starts, so a scan begun after this one supersedes it even
+    // if its thread is scheduled first.
+    let ticket = supersede::Ticket::begin(&args.root);
 
     // A plain background std thread (not a tokio worker): the scan does no reverse-channel
     // round-trips, so this mirrors `index_service`'s background build — it just walks the
@@ -307,7 +313,7 @@ fn bennu_find_in_files(ctx: &BennuState, args: FindInFilesArgs) -> Result<(), St
     std::thread::Builder::new()
         .name(format!("bennu-find-{search_id}"))
         .spawn(move || {
-            let mut batch = BatchSink::new(sink.clone(), search_id.clone());
+            let mut batch = BatchSink::new(sink.clone(), search_id.clone()).superseded_by(ticket);
             if scan_project {
                 scan_dir(Path::new(&root), &matcher, &mut batch);
                 // Workspace scope: scan the other projects too (same stream / cap / search_id).
@@ -352,15 +358,28 @@ struct BatchSink {
     total: usize,
     /// Whether the `MAX_HITS` cap stopped the walk.
     capped: bool,
+    /// The scan's claim on its root — when a newer scan takes it, this one stops (see
+    /// [`supersede`]). `None` in tests, which never race.
+    ticket: Option<supersede::Ticket>,
 }
 
 impl BatchSink {
     fn new(sink: Arc<dyn EventSink>, search_id: String) -> Self {
-        Self { sink, search_id, buf: Vec::new(), total: 0, capped: false }
+        Self { sink, search_id, buf: Vec::new(), total: 0, capped: false, ticket: None }
     }
 
-    /// Whether the cap has been reached (the walk should stop and mark `capped`).
+    /// Stop when a newer scan of the same root starts.
+    fn superseded_by(mut self, ticket: supersede::Ticket) -> Self {
+        self.ticket = Some(ticket);
+        self
+    }
+
+    /// Whether the walk should stop: the cap has been reached (marked `capped`), or a newer search
+    /// has superseded this one (not marked — nobody is reading these results any more).
     fn is_full(&mut self) -> bool {
+        if self.ticket.as_ref().is_some_and(|t| t.is_stale()) {
+            return true;
+        }
         if self.total >= MAX_HITS {
             self.capped = true;
             return true;
@@ -455,7 +474,8 @@ fn collect_text_paths_into(dir: &Path, out: &mut Vec<PathBuf>) {
 const MAX_JAR_ENTRIES: usize = 500;
 
 /// Search the **text entries of dependency jars**, streaming hits into the same batch as the
-/// project's own files.
+/// project's own files — then each jar's classes, as the text go-to would show them (its
+/// `-sources.jar`, else a decompiled stub; see [`library`]).
 ///
 /// Only the entries the project scan would have read ([`is_scannable_entry`]) — the bytecode is
 /// most of a jar and searching it for text would produce nothing but noise from the constant
@@ -490,6 +510,8 @@ fn scan_jars(jars: &[String], matcher: &Matcher, sink: &mut BatchSink) {
             let text = crate::dep_classpath::jar_entry_text(&resource.bytes);
             scan_text(&resource.id, &text, matcher, sink);
         }
+        // Then the classes — the half of a jar a resource scan cannot read (see `library`).
+        library::scan_classes(&path, matcher, sink);
     }
 }
 
@@ -537,22 +559,33 @@ fn scan_file(path: &Path, matcher: &Matcher, sink: &mut BatchSink) {
 /// `<jar>!/<entry>` for something inside a dependency. This half is separate from [`scan_file`]
 /// precisely because the second kind never was a file and cannot be read as one.
 fn scan_text(id: &str, source: &str, matcher: &Matcher, sink: &mut BatchSink) {
-    for (idx, line) in source.lines().enumerate() {
+    for (line, col, preview) in line_hits(source, matcher) {
         if sink.is_full() {
-            sink.flush_file();
-            return;
+            break;
         }
-        if let Some(byte_col) = matcher.find(line) {
-            // Column is 1-based CHAR count up to the byte offset (so a preview containing
-            // multi-byte chars reports a caret-friendly column).
-            let col = line[..byte_col].chars().count() + 1;
-            let preview: String = line.trim().chars().take(MAX_PREVIEW_LEN).collect();
-            sink.push(FindHit { file: id.to_string(), line: idx + 1, col, preview });
-        }
+        sink.push(FindHit { file: id.to_string(), line, col, preview, artifact: None });
     }
     // Flush this file's matches promptly (a partial batch < BATCH_SIZE otherwise waits for
     // the next file to fill it).
     sink.flush_file();
+}
+
+/// Every matching line of `text`, as `(1-based line, 1-based char column, trimmed preview)` — the
+/// first match on a line drives its column. Separate from [`scan_text`] for a caller that must know
+/// whether a text matched before deciding what the hits are filed under (a library class, whose
+/// view is written only when it does).
+fn line_hits(text: &str, matcher: &Matcher) -> Vec<(usize, usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(idx, line)| {
+            let byte_col = matcher.find(line)?;
+            // Column is 1-based CHAR count up to the byte offset (so a preview containing
+            // multi-byte chars reports a caret-friendly column).
+            let col = line[..byte_col].chars().count() + 1;
+            let preview: String = line.trim().chars().take(MAX_PREVIEW_LEN).collect();
+            Some((idx + 1, col, preview))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -785,6 +818,7 @@ mod tests {
                 line: i + 1,
                 col: 1,
                 preview: "foo".into(),
+                artifact: None,
             });
         }
         // Before finish: exactly two full batches auto-flushed (the remainder is pending).

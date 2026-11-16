@@ -21,6 +21,22 @@
 //!                                                   # (chosen) against a candidate the checker calls invented (rejected). Private:
 //!                                                   # write it under the lab's private folder, never into the repo
 //! BENNU_QUALITY_NOCHECK=1                           # switch the pipeline's own check off, to see what it removes
+//! BENNU_QUALITY_LOFO=1                              # leave-one-file-out: the file being typed is taken out of every
+//!                                                   # project table first, so no layer can answer from the very line it
+//!                                                   # replays. Without it the project layers measure memory, not skill
+//! BENNU_QUALITY_ORDER=1                             # writing in order: the buffer ends at the caret (a file being written
+//!                                                   # top-down, unsaved); implies LOFO
+//! BENNU_QUALITY_STATS_ONLY=1                        # every project layer on, the model off: the statistics alone
+//! BENNU_QUALITY_VETOES=/path/v.jsonl               # right answers the checker calls invented, with the error codes and the
+//!                                                   # names they point at (private: names from the project's code)
+//! Unset, the three below keep the product's values; 0 switches each part off to measure against it:
+//! BENNU_FLC_Z=0.6                                   # evidence: Wilson bound strength for small counts (0 = raw share)
+//! BENNU_FLC_LOCAL_FILE=3  BENNU_FLC_LOCAL_DIR=1     # locality: extra weight of a sighting in the buffer / in the package
+//! BENNU_FLC_FLOOR=0.7                              # the least confidence of a counting layer's suggestion
+//! BENNU_FLC_CHAIN_STEP=0.5 BENNU_FLC_CHAIN_OP=0.5   # shares a chain's next line / next operator alone must hold
+//! BENNU_FLC_ENTITY=0                              # sibling bodies without the class-entity substitution
+//! BENNU_FLC_REJECT=2                                # per-line feedback: a line refused this many times more than taken
+//!                                                   # stays out (the replay feeds it: not what was written = refused)
 //! cargo test -p bennu-be flc_quality -- --nocapture --ignored
 //! ```
 
@@ -129,12 +145,35 @@ fn similarity(a: &str, b: &str) -> f32 {
     1.0 - prev[b.len()] as f32 / a.len().max(b.len()) as f32
 }
 
+/// Whether `got` is `want` with other names: the same tokens, except variables (lower-case names that are not members) told
+/// apart by a consistent one-to-one renaming — `orderService.findById(id)` against `ordineSvc.findById(id)`. Such an answer is
+/// "wrong" only because the line was copied from a class that names its bean differently.
+fn same_up_to_names(got: &str, want: &str) -> bool {
+    let (a, b) = (crate::flc_ngram::tokens(got), crate::flc_ngram::tokens(want));
+    if a.len() != b.len() || a == b {
+        return false;
+    }
+    let variable = |t: &[&str], i: usize| t[i].as_bytes()[0].is_ascii_lowercase() && (i == 0 || t[i - 1] != ".");
+    let (mut there, mut back): (std::collections::HashMap<&str, &str>, std::collections::HashMap<&str, &str>) = Default::default();
+    for i in 0..a.len() {
+        if a[i] == b[i] {
+            continue;
+        }
+        if !(variable(&a, i) && variable(&b, i)) || *there.entry(a[i]).or_insert(b[i]) != b[i] || *back.entry(b[i]).or_insert(a[i]) != a[i] {
+            return false;
+        }
+    }
+    true
+}
+
 #[derive(Default)]
 struct Tally {
     n: usize,
     exact: usize,
     /// Not the whole line, but a correct start of it.
     start_of_it: usize,
+    /// The whole line with other variable names (see [`same_up_to_names`]).
+    renamed: usize,
     similar: f32,
     broken: usize,
     checked: usize,
@@ -144,15 +183,87 @@ impl Tally {
     fn line(&self, label: &str, asked: usize) -> String {
         let pct = |x: usize, of: usize| if of == 0 { 0.0 } else { 100.0 * x as f64 / of as f64 };
         format!(
-            "{label:<10} answered {:>4} ({:>4.1}% of {asked}), exact {:>4.1}%, a correct start {:>4.1}%, similar {:>4.1}%{}",
+            "{label:<10} answered {:>4} ({:>4.1}% of {asked}), exact {:>4.1}%, a correct start {:>4.1}%, right but for names {:>4.1}%, similar {:>4.1}%{}",
             self.n,
             pct(self.n, asked),
             pct(self.exact, self.n),
             pct(self.start_of_it, self.n),
+            pct(self.renamed, self.n),
             if self.n == 0 { 0.0 } else { 100.0 * self.similar as f64 / self.n as f64 },
             if self.checked > 0 { format!(", answers with an invented error {:>4.1}% ({} checked)", pct(self.broken, self.checked), self.checked) } else { String::new() }
         )
     }
+}
+
+/// The product's tuning unless a knob says otherwise: a knob set to 0 switches that part off, to compare against it.
+fn apply_knobs() {
+    let knob = |name: &str| env(name).and_then(|v| v.parse::<f32>().ok());
+    if let Some(z) = knob("BENNU_FLC_Z") {
+        bennu_flc::prelude::set_evidence_strength(z);
+    }
+    if knob("BENNU_FLC_LOCAL_FILE").is_some() || knob("BENNU_FLC_LOCAL_DIR").is_some() {
+        crate::flc_locality::set_weights(knob("BENNU_FLC_LOCAL_FILE").unwrap_or(0.0), knob("BENNU_FLC_LOCAL_DIR").unwrap_or(0.0));
+    }
+    if let Some(floor) = knob("BENNU_FLC_FLOOR") {
+        crate::flc::set_counted_floor(floor);
+    }
+    if knob("BENNU_FLC_CHAIN_STEP").is_some() || knob("BENNU_FLC_CHAIN_OP").is_some() {
+        crate::flc_chain_next::set_shares(knob("BENNU_FLC_CHAIN_STEP").unwrap_or(0.5), knob("BENNU_FLC_CHAIN_OP").unwrap_or(0.5));
+    }
+    if let Some(on) = knob("BENNU_FLC_ENTITY") {
+        crate::flc_similar::set_by_entity(on > 0.0);
+    }
+    if let Some(n) = knob("BENNU_FLC_REJECT") {
+        crate::flc_rejections::set_threshold(n as u32);
+    }
+}
+
+/// Opens `root` the way the editor does — the index, the ghost-text settings, the scan of the project and the model — and waits
+/// until all of them are ready. Returns the settings applied.
+fn open_for_replay(root: &str, min_confidence: u32, stats_only: bool) -> BennuConfig {
+    // the index, built the way opening a project builds it
+    let svc = IndexService::global();
+    svc.open(root, &env("BENNU_QUALITY_JDK").unwrap_or_else(|| "21".into()), "UTF-8", Arc::new(Quiet));
+    let started = Instant::now();
+    while !svc.has_resolver(root) {
+        assert!(started.elapsed() < Duration::from_secs(600), "the index did not come up in 10 minutes");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    // the semantic engine is what types the project's own classes: wait for it too, but not forever
+    while !svc.has_semantic_engine(root) && started.elapsed() < Duration::from_secs(180) {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    eprintln!("index ready after {:.0}s", started.elapsed().as_secs_f32());
+
+    let mut config = BennuConfig::default();
+    config.flc_logs = true;
+    config.flc_min_confidence = min_confidence;
+    config.flc_alternatives = env("BENNU_QUALITY_ALTERNATIVES").is_some() || env("BENNU_QUALITY_PREFS").is_some();
+    if let Some(dir) = env("BENNU_FLC_MODEL") {
+        config.flc_enabled = true;
+        config.flc_model_dir = dir;
+    } else if stats_only {
+        // the layers that sit behind the model switch (n-grams) answer; with no folder there is no model to load
+        config.flc_enabled = true;
+        config.flc_model_dir = String::new();
+    }
+    apply_flc_settings(&config);
+
+    // the first request starts the log scan and the model load; wait for both
+    prepare_now(root);
+    let waited = Instant::now();
+    loop {
+        let s = status_now();
+        let model_ready = !config.flc_enabled || config.flc_model_dir.is_empty() || s.model == "ready" || s.model.starts_with("failed");
+        if model_ready && !s.log_scanning {
+            eprintln!("model: {}, {} log calls in {} patterns, ready after {:.0}s", s.model, s.log_calls, s.log_patterns, waited.elapsed().as_secs_f32());
+            break;
+        }
+        assert!(waited.elapsed() < Duration::from_secs(600), "scan/model not ready in 10 minutes: {} scanning={}", s.model, s.log_scanning);
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    config
 }
 
 #[test]
@@ -169,54 +280,21 @@ fn the_pipeline_on_a_real_project() {
     let show = env("BENNU_QUALITY_SHOW").is_some();
     let check = env("BENNU_QUALITY_NOCHECK").is_none();
     let dump_path = env("BENNU_QUALITY_DUMP");
+    let order = env("BENNU_QUALITY_ORDER").is_some();
+    let lofo = order || env("BENNU_QUALITY_LOFO").is_some();
+    let stats_only = env("BENNU_QUALITY_STATS_ONLY").is_some();
+    apply_knobs();
     let prefs_path = env("BENNU_QUALITY_PREFS");
     let mut prefs = String::new();
     let mut pairs = 0usize;
     let mut dump = String::new();
     let label = Path::new(&root).file_name().and_then(|n| n.to_str()).unwrap_or("?").to_string();
 
-    // the index, built the way opening a project builds it
-    let svc = IndexService::global();
-    svc.open(&root, &env("BENNU_QUALITY_JDK").unwrap_or_else(|| "21".into()), "UTF-8", Arc::new(Quiet));
-    let started = Instant::now();
-    while !svc.has_resolver(&root) {
-        assert!(started.elapsed() < Duration::from_secs(600), "the index did not come up in 10 minutes");
-        std::thread::sleep(Duration::from_millis(500));
-    }
-    // the semantic engine is what types the project's own classes: wait for it too, but not forever
-    while !svc.has_semantic_engine(&root) && started.elapsed() < Duration::from_secs(180) {
-        std::thread::sleep(Duration::from_millis(500));
-    }
-    eprintln!("index ready after {:.0}s", started.elapsed().as_secs_f32());
-
-    let mut config = BennuConfig::default();
-    config.flc_logs = true;
-    config.flc_min_confidence = min_confidence;
-    config.flc_alternatives = env("BENNU_QUALITY_ALTERNATIVES").is_some() || env("BENNU_QUALITY_PREFS").is_some();
-    if let Some(dir) = env("BENNU_FLC_MODEL") {
-        config.flc_enabled = true;
-        config.flc_model_dir = dir;
-    }
-    apply_flc_settings(&config);
-
+    let config = open_for_replay(&root, min_confidence, stats_only);
     let mut files = Vec::new();
     java_files(Path::new(&root), &mut files);
     files.sort();
     assert!(!files.is_empty(), "no .java file under {root}");
-
-    // the first request starts the log scan and the model load; wait for both
-    prepare_now(&root);
-    let waited = Instant::now();
-    loop {
-        let s = status_now();
-        let model_ready = !config.flc_enabled || s.model == "ready" || s.model.starts_with("failed");
-        if model_ready && !s.log_scanning {
-            eprintln!("model: {}, {} log calls in {} patterns, ready after {:.0}s", s.model, s.log_calls, s.log_patterns, waited.elapsed().as_secs_f32());
-            break;
-        }
-        assert!(waited.elapsed() < Duration::from_secs(600), "scan/model not ready in 10 minutes: {} scanning={}", s.model, s.log_scanning);
-        std::thread::sleep(Duration::from_millis(500));
-    }
 
     // every eligible line gets one caret; a stride spreads the sample over the whole project
     let mut candidates: Vec<(usize, usize)> = Vec::new(); // (file index, line index)
@@ -246,15 +324,22 @@ fn the_pipeline_on_a_real_project() {
         let expected = line[rel..].trim_end();
         // the buffer as the editor holds it: the typed start, the rest of the line gone, the rest of the file as it is
         let eol = start + line.len();
-        let source = format!("{}{}", &text[..start + rel], &text[eol..]);
+        let source = if order { text[..start + rel].to_string() } else { format!("{}{}", &text[..start + rel], &text[eol..]) };
         asked += 1;
-        let t = Instant::now();
         crate::flc_check::set_enabled(check);
         if std::env::var("BENNU_QUALITY_TRACE").is_ok() {
             eprintln!("TRACE {} line {}", files[fi].display(), li + 1);
         }
-        let reply = suggest(FlcArgs { file: files[fi].to_string_lossy().into_owned(), offset: start + rel, source: Some(source.clone()) }).unwrap_or(None);
+        let key = files[fi].to_string_lossy().into_owned();
+        if lofo {
+            crate::flc::set_aside_file(&key);
+        }
+        let t = Instant::now();
+        let reply = suggest(FlcArgs { file: key.clone(), offset: start + rel, source: Some(source.clone()) }).unwrap_or(None);
         micros.push(t.elapsed().as_micros());
+        if lofo {
+            crate::flc::take_back_file(&key, text);
+        }
         // the verdict below is the measurement itself: it is always on
         crate::flc_check::set_enabled(true);
         if prefs_path.is_some() {
@@ -293,6 +378,21 @@ fn the_pipeline_on_a_real_project() {
         let got = reply.text.trim_end();
         let (exact, sim) = (got == expected, similarity(got, expected));
         let start_of_it = !exact && !got.is_empty() && expected.starts_with(got);
+        let renamed = !exact && same_up_to_names(got, expected);
+        // the replay is the user: what was written decides whether the ghost was taken
+        crate::flc_rejections::record(&reply.origin, &reply.text, exact || start_of_it);
+        // a right line the checker calls invented is a veto it should not give: what it holds against it, kept privately
+        if let Some(path) = env("BENNU_QUALITY_VETOES").filter(|_| exact || start_of_it) {
+            let file = files[fi].to_string_lossy();
+            if crate::flc_check::invents(&file, &source, start + rel, got) {
+                use std::io::Write;
+                let kinds = crate::flc_check::invented_names(&file, &source, start + rel, got);
+                let row = serde_json::json!({ "file": file, "line": li + 1, "origin": reply.origin, "kinds": kinds });
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                    let _ = writeln!(f, "{row}");
+                }
+            }
+        }
         let mut broken = None;
         // a right answer, or the right start of one, is not the model's invention: only the others are asked to compile
         if compile && !exact && !start_of_it {
@@ -303,7 +403,7 @@ fn the_pipeline_on_a_real_project() {
             // numbers only: where it came from, how sure it was, how long, and how it turned out
             let invented = broken.unwrap_or_else(|| crate::flc_check::invents(&files[fi].to_string_lossy(), &source, start + rel, got));
             let category = if got.contains("->") || got.contains("::") { "lambda" } else if got.matches('.').count().min(got.matches('(').count()) >= 2 { "chain" } else if got.contains('(') { "call" } else { "other" };
-            dump.push_str(&format!("{label}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{:.3}\t{}\t{category}\n", reply.origin, reply.confidence, got.len(), line[..rel].trim_start().len(), u8::from(exact), u8::from(start_of_it), sim, u8::from(invented)));
+            dump.push_str(&format!("{label}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{:.3}\t{}\t{category}\t{}\t{}\n", reply.origin, reply.confidence, got.len(), line[..rel].trim_start().len(), u8::from(exact), u8::from(start_of_it), sim, u8::from(invented), expected.len(), u8::from(renamed)));
         }
         if show {
             eprintln!("[{}] {:<8} {:.2}  {}| want {:?} got {:?}", if exact { "=" } else { "x" }, reply.origin, reply.confidence, &line[..rel].trim_start(), expected, got);
@@ -312,6 +412,7 @@ fn the_pipeline_on_a_real_project() {
             t.n += 1;
             t.exact += usize::from(exact);
             t.start_of_it += usize::from(start_of_it);
+            t.renamed += usize::from(renamed);
             t.similar += sim;
             if let Some(b) = broken {
                 t.checked += 1;
@@ -373,7 +474,7 @@ fn the_pipeline_on_a_real_project() {
         eprintln!("preference pairs written: {pairs} (from {asked} samples)");
     }
     micros.sort();
-    eprintln!("\n== {root_name} / cut {mode} / confidence >= {min_confidence}%{alt}{chk}", root_name = Path::new(&root).file_name().and_then(|n| n.to_str()).unwrap_or("?"), alt = if config.flc_alternatives { " / three candidates" } else { "" }, chk = if check { "" } else { " / NO check" });
+    eprintln!("\n== {root_name} / cut {mode} / confidence >= {min_confidence}%{alt}{chk}{lo}", lo = if order { " / written in order" } else if lofo { " / leave-one-file-out" } else { "" }, root_name = Path::new(&root).file_name().and_then(|n| n.to_str()).unwrap_or("?"), alt = if config.flc_alternatives { " / three candidates" } else { "" }, chk = if check { "" } else { " / NO check" });
     eprintln!("{}", all.line("ALL", asked));
     for (origin, t) in &by_origin {
         eprintln!("{}", t.line(origin, asked));
@@ -382,6 +483,92 @@ fn the_pipeline_on_a_real_project() {
         eprintln!("latency: avg {:.0} ms, p50 {} ms, p95 {} ms", micros.iter().sum::<u128>() as f64 / micros.len() as f64 / 1000.0, micros[micros.len() / 2] / 1000, micros[micros.len() * 95 / 100] / 1000);
     }
     assert!(asked > 0, "no line to replay");
+}
+
+/// The body of a method, as the editor asks for it right after its signature: every method of the project with its body
+/// emptied, the caret on the empty line, the file left out of the project's tables first. Answers the question the line replay
+/// cannot — what the body layers (`flc_similar`, the accessors, the derived blocks) are worth. Numbers only.
+/// `BENNU_QUALITY_PROJECT=<root> cargo test -p bennu-be flc_quality::the_bodies -- --ignored --nocapture` (`BENNU_QUALITY_N`, default 600)
+#[test]
+#[ignore = "needs a real project: see the module docs"]
+fn the_bodies_on_a_real_project() {
+    let Some(root) = env("BENNU_QUALITY_PROJECT") else {
+        eprintln!("BENNU_QUALITY_PROJECT not set: skipping");
+        return;
+    };
+    let wanted: usize = env("BENNU_QUALITY_N").and_then(|v| v.parse().ok()).unwrap_or(600);
+    apply_knobs();
+    open_for_replay(&root, 30, env("BENNU_QUALITY_STATS_ONLY").is_some());
+    let mut files = Vec::new();
+    java_files(Path::new(&root), &mut files);
+    files.sort();
+    // (file, body start, body end): the bodies of one statement and more
+    let mut bodies: Vec<(usize, usize, usize)> = Vec::new();
+    let texts: Vec<String> = files.iter().map(|f| std::fs::read_to_string(f).unwrap_or_default()).collect();
+    for (fi, text) in texts.iter().enumerate() {
+        let Some(tree) = bennu_java::prelude::parse_java(text) else { continue };
+        let mut stack = vec![tree.root_node()];
+        while let Some(n) = stack.pop() {
+            if n.kind() == "method_declaration" {
+                if let Some(b) = n.child_by_field_name("body") {
+                    if b.named_child_count() > 0 && text[b.start_byte()..b.end_byte()].contains('\n') {
+                        bodies.push((fi, b.start_byte(), b.end_byte()));
+                    }
+                }
+            }
+            let mut c = n.walk();
+            stack.extend(n.children(&mut c));
+        }
+    }
+    let stride = (bodies.len() / wanted.max(1)).max(1);
+    let line_indent = |text: &str, at: usize| -> String {
+        let ls = text[..at].rfind('\n').map_or(0, |p| p + 1);
+        text[ls..].chars().take_while(|c| *c == ' ' || *c == '\t').collect()
+    };
+    let flat = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let (mut asked, mut micros) = (0usize, Vec::new());
+    let mut by_origin: BTreeMap<String, (usize, usize, usize, usize, f32)> = BTreeMap::new(); // answered, exact, lines right, lines, similar
+    for &(fi, start, end) in bodies.iter().step_by(stride).take(wanted) {
+        let text = &texts[fi];
+        let inner = &text[start + 1..end - 1];
+        let Some(first) = inner.lines().find(|l| !l.trim().is_empty()) else { continue };
+        let body_indent: String = first.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+        let close_indent = line_indent(text, end - 1);
+        let buffer = format!("{}\n{body_indent}\n{close_indent}}}{}", &text[..start + 1], &text[end..]);
+        let offset = start + 2 + body_indent.len();
+        let key = files[fi].to_string_lossy().into_owned();
+        crate::flc::set_aside_file(&key);
+        asked += 1;
+        let t = Instant::now();
+        let reply = suggest(FlcArgs { file: key.clone(), offset, source: Some(buffer) }).unwrap_or(None);
+        micros.push(t.elapsed().as_micros());
+        crate::flc::take_back_file(&key, text);
+        let Some(reply) = reply else { continue };
+        let want: Vec<&str> = inner.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let got: Vec<&str> = reply.text.lines().map(str::trim).filter(|l| !l.is_empty() && *l != "}").collect();
+        let row = by_origin.entry(reply.origin.clone()).or_default();
+        row.0 += 1;
+        row.1 += usize::from(flat(&got.join("")) == flat(&want.join("")));
+        row.2 += got.iter().zip(&want).take_while(|(a, b)| flat(a) == flat(b)).count();
+        row.3 += want.len();
+        row.4 += similarity(&got.join("\n"), &want.join("\n"));
+    }
+    let label = Path::new(&root).file_name().and_then(|n| n.to_str()).unwrap_or("?");
+    eprintln!("\n== {label} / method bodies: {asked} asked of {} bodies", bodies.len());
+    let pct = |x: usize, of: usize| if of == 0 { 0.0 } else { 100.0 * x as f64 / of as f64 };
+    for (origin, (n, exact, right, lines, sim)) in &by_origin {
+        eprintln!(
+            "{origin:<10} answered {n:>4} ({:>4.1}% of {asked}), exact body {:>4.1}%, leading lines right {:>4.1}%, similar {:>4.1}%",
+            pct(*n, asked),
+            pct(*exact, *n),
+            pct(*right, *lines),
+            if *n == 0 { 0.0 } else { 100.0 * *sim as f64 / *n as f64 }
+        );
+    }
+    micros.sort();
+    if !micros.is_empty() {
+        eprintln!("latency: avg {:.0} ms, p50 {} ms, p95 {} ms", micros.iter().sum::<u128>() as f64 / micros.len() as f64 / 1000.0, micros[micros.len() / 2] / 1000, micros[micros.len() * 95 / 100] / 1000);
+    }
 }
 
 #[cfg(test)]
@@ -396,6 +583,15 @@ mod pure {
         let mid = cut_of(line, "mid", 0).unwrap();
         assert!(line.as_bytes()[mid - 1].is_ascii_alphanumeric() && line.as_bytes()[mid].is_ascii_alphanumeric());
         assert_eq!(cut_of(line, "start", 0), Some(8));
+    }
+
+    #[test]
+    fn a_line_with_its_variables_renamed_is_right_but_for_names() {
+        assert!(same_up_to_names("orderService.findById(id);", "ordineSvc.findById(id);"));
+        assert!(same_up_to_names("a.put(k, v);", "m.put(key, value);"));
+        assert!(!same_up_to_names("a.put(k, k);", "m.put(key, value);"), "one name for two");
+        assert!(!same_up_to_names("a.get(k);", "a.put(k);"), "a member is not a variable");
+        assert!(!same_up_to_names("a.get(k);", "a.get(k);"), "equal is exact, not renamed");
     }
 
     #[test]

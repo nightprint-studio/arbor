@@ -119,7 +119,7 @@ pub(crate) fn suggest(source: &str, offset: usize) -> Option<Handling> {
     let total: u32 = row.values().sum();
     let (stmt, count) = row.iter().max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))?;
     let share = *count as f32 / total as f32;
-    (*count >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| Handling { text: stmt.replace(SLOT, &name), confidence: share })
+    (*count >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| Handling { text: stmt.replace(SLOT, &name), confidence: bennu_flc::prelude::confidence(share, *count) })
 }
 
 fn is_comment(n: Node<'_>) -> bool {
@@ -225,7 +225,7 @@ mod tests {
         fill(3, "e");
         let h = at("ex").expect("seen three times");
         assert_eq!(h.text, "throw new DataAccessException(\"failed\", ex);");
-        assert!((h.confidence - 1.0).abs() < 1e-6);
+        assert!((h.confidence - bennu_flc::prelude::confidence(1.0, 3)).abs() < 1e-6);
     }
 
     #[test]

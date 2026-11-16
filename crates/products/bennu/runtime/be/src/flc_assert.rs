@@ -121,7 +121,7 @@ pub(crate) fn suggest(file: &str, source: &str, offset: usize) -> Option<Asserti
     let total: u32 = h.shapes.values().sum();
     let (shape, count) = h.shapes.iter().max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))?;
     let share = *count as f32 / total as f32;
-    (*count >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| Assertion { text: shape.replace(SLOT, &var), confidence: share })
+    (*count >= MIN_SIGHTINGS && share >= MIN_SHARE).then(|| Assertion { text: shape.replace(SLOT, &var), confidence: bennu_flc::prelude::confidence(share, *count) })
 }
 
 fn is_comment(n: Node<'_>) -> bool {
@@ -269,7 +269,8 @@ mod tests {
         ]);
         let a = at("var total = order.total();").expect("seen three times");
         assert_eq!(a.text, "assertThat(total).isEqualTo(");
-        assert!((a.confidence - 1.0).abs() < 1e-6);
+        // three out of three: the whole share, discounted for being three
+        assert!((a.confidence - bennu_flc::prelude::confidence(1.0, 3)).abs() < 1e-6);
     }
 
     #[test]

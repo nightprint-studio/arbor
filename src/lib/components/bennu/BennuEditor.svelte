@@ -263,7 +263,7 @@
     ) => void;
     replaceLines: (fromLine: number, toLine: number, text: string) => void;
     changeBlocks: () => ChangeBlock[];
-    openSearch: () => void;
+    openSearch: (query?: string) => void;
     scrollToLineCol: (line: number, col?: number) => void;
     /** Scroll to a remembered pixel offset, retried until the layout exists. */
     restoreScrollTop: (top: number) => void;
@@ -1394,9 +1394,14 @@
   // object: a server reports progress several times a second while it indexes, and an effect
   // reading the statuses directly would re-request every token in the file on each of those ticks.
   const lspState = $derived(bennuLspStore.statusFor(activePath)?.state ?? null);
+  //
+  // A `.ptn` takes the same road with no server behind it: its tokens are Patina's own highlighting, answered by the Patina
+  // package (see `patina-lang.ts`), the same rule and palette as fulcrum's studio. Lexical and a few milliseconds, so it is
+  // asked sooner — what it replaces is the instant layer, and the shorter the wait the less the colours shift.
   $effect(() => {
     const path = activePath;
-    if (!path || !isLspFileOf(path)) {
+    const patina = !!path && isPatinaFileOf(path);
+    if (!path || !(isLspFileOf(path) || patina)) {
       editorComp?.setSemanticTokens([]);
       bennuLspStore.setTokenCount(0);
       return;
@@ -1415,7 +1420,7 @@
           bennuLspStore.setTokenCount(tokens.length);
         })
         .catch(() => {});
-    }, 250);
+    }, patina ? 60 : 250);
     return () => { cancelled = true; clearFocusedTimeout(t); };
   });
 
@@ -2222,8 +2227,8 @@
     void indexed;
     const src = editorComp?.getValue() ?? '';
     // A library source view is under no project: its uses are in the index of the project it was
-    // opened from, which the backend needs to be told (the open project's root does as well).
-    const origin = isDecompiledView ? (decompiledCtx?.originFile ?? projectStore.project?.root) : undefined;
+    // opened from, which the backend needs to be told (see `libraryOrigin`).
+    const origin = libraryOrigin();
     let cancelled = false;
     const t = setFocusedTimeout(() => {
       void ipcUsageCounts(path, src, origin)
@@ -3507,13 +3512,21 @@
   let gotoValue = $state('');
   let gotoInputEl = $state<HTMLInputElement | null>(null);
 
+  /** Jumps to `line` (1-based), as Ctrl+G does. */
+  export function gotoLine(line: number) {
+    if (!activePath || !(line > 0)) return;
+    noteNavigation(line, 1);
+    editorComp?.scrollToLineCol(line, 1);
+    editorComp?.focus();
+  }
+
   export function openGoto() {
     if (!activePath) return;
     gotoOpen = true; gotoValue = '';
     queueMicrotask(() => gotoInputEl?.focus());
   }
   /** Open the editor's in-buffer search panel (Ctrl+F when the pane is focused). */
-  export function openSearch() { editorComp?.openSearch(); }
+  export function openSearch(query?: string) { editorComp?.openSearch(query); }
   /**
    * Ask for completions at the caret — the explicit request behind `Ctrl+Shift+Space`.
    *
@@ -4374,7 +4387,8 @@
 
   /** Open the inline rename for the symbol under the caret. No-op (with a toast) when
    *  the caret isn't on an identifier. */
-  export function openRename() {
+  /** `suggested`: the new name a short command already said (`rinomina in customerName`): the field opens on it. */
+  export function openRename(suggested?: string) {
     if (!activePath || !editorComp) return;
     const initial = editorComp.wordAtCaret() ?? '';
     if (!initial) { toastStore.show('Place the caret on a symbol to rename', 'info'); return; }
@@ -4385,7 +4399,7 @@
       initialName: initial,
     };
     renameAnchor = editorComp.coordsAtCaret();
-    renameName = initial;
+    renameName = suggested || initial;
     renameOpen = true;
     queueMicrotask(() => renameInputEl?.select());
   }
@@ -4522,17 +4536,7 @@
         return;
       }
 
-      // Inside a library source view the buffer is under no project root, so the backend
-      // cannot tell from its path which index holds the use sites — it needs to be told.
-      //
-      // The registered context is the precise answer but not always present: a tab restored
-      // from a previous session, or one reached through the library→library chain, has the
-      // view without the registration. `isDecompiledView` recognises those (it also tests the
-      // path), and the open project's root serves as the origin just as well — the backend
-      // only uses it to pick a slot, and any path inside the project picks the same one.
-      const origin = decompiledCtx?.originFile
-        ?? (isDecompiledView ? projectStore.project?.root : undefined);
-      const res = await ipcReferences(activePath, source, offset, origin);
+      const res = await ipcReferences(activePath, source, offset, libraryOrigin());
       if (res && res.usages.length) {
         bennuRefactorStore.setUsages(res.target_label, res.usages);
         return;
@@ -4541,6 +4545,21 @@
     } catch {
       bennuRefactorStore.setUsages(null, []);
     }
+  }
+
+  /**
+   * The project file a **library source view** was opened from, or `undefined` for a project buffer.
+   *
+   * Inside a library view the buffer is under no project root, so the backend cannot tell from its
+   * path which index holds the use sites or the implementors — it needs to be told. The registered
+   * context is the precise answer but not always present: a tab restored from a previous session, or
+   * one reached through the library→library chain, has the view without the registration.
+   * `isDecompiledView` recognises those (it also tests the path), and the open project's root serves
+   * as the origin just as well — the backend only uses it to pick a slot, and any path inside the
+   * project picks the same one.
+   */
+  function libraryOrigin(): string | undefined {
+    return decompiledCtx?.originFile ?? (isDecompiledView ? projectStore.project?.root : undefined);
   }
 
   /** Find usages of the symbol under the caret (Alt+F7) — opens the popover anchored
@@ -4652,7 +4671,7 @@
     const offset = editorComp.caretByteOffset();
     const anchor = editorComp.coordsAtCaret();
     const word = editorComp.wordAtCaret() || null;
-    const res = await ipcImplementations(activePath, source, offset).catch(() => null);
+    const res = await ipcImplementations(activePath, source, offset, libraryOrigin()).catch(() => null);
     if (!res || res.usages.length === 0) {
       toastStore.show('No implementations found', 'info');
       return;

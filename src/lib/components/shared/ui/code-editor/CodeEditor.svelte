@@ -36,7 +36,7 @@
   import { indentUnit as cmIndentUnit, foldEffect, foldedRanges, unfoldEffect } from '@codemirror/language';
   import { setDiagnostics as cmSetDiagnostics, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
   import { tooltip } from '$lib/actions/tooltip';
-  import { openSearchPanel, searchPanelOpen } from '@codemirror/search';
+  import { openSearchPanel, searchPanelOpen, setSearchQuery, SearchQuery } from '@codemirror/search';
 
   import type { LanguageDescriptor, EditorDiagnostic, EditorViewSnapshot } from './types';
   import { convertCaseInView } from './case-command';
@@ -1162,9 +1162,10 @@
   }
 
   /** Open CodeMirror's search panel + focus its query field (routed here from the
-   *  host's Ctrl+F when the editor pane has focus). */
-  export function openSearch() {
+   *  host's Ctrl+F when the editor pane has focus). With `query`, the panel opens on it. */
+  export function openSearch(query?: string) {
     if (!view) return;
+    if (query) view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: query })) });
     // Already open: CodeMirror's command would re-focus a `[main-field]` it cannot find in our
     // widget and do nothing, leaving the caret in the code. Focus the Find field ourselves.
     if (searchPanelOpen(view.state)) {

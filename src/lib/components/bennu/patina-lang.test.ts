@@ -9,57 +9,124 @@ vi.mock('./lsp-lang', () => ({
   keyBackendCompletionSource: () => () => null,
   backendHoverSource: () => () => null,
 }));
-// Comment rendering pulls in the markdown editor (DOM widgets, Tauri, mermaid); the tokenizer needs none of it.
-vi.mock('$lib/utils/comment-markdown', () => ({ commentMarkdown: () => [] }));
+// The palette is asked of the backend over Tauri; the tokenizer needs none of it.
+vi.mock('$lib/ipc/bennu/lsp', () => ({ patinaHighlightPalette: () => Promise.resolve([]) }));
 
-import { patinaMode } from './patina-lang';
+import { INSTANT_KINDS, patinaMode } from './patina-lang';
 import '$lib/utils/prism-languages/patina';
 
-/** Tokenise one line with a real {@link StringStream}, as `StreamLanguage` would. */
-function tokens(line: string): Array<[string, string | null]> {
+/** Tokenise several lines with a real {@link StringStream}, carrying the state across them as `StreamLanguage` does. */
+function tokensOver(lines: string[]): Array<[string, string | null]> {
   const state = patinaMode.startState!(2);
-  const stream = new StringStream(line, 2, 2, undefined);
   const out: Array<[string, string | null]> = [];
-  let guard = 0;
-  while (!stream.eol()) {
-    const before = stream.pos;
-    const style = patinaMode.token(stream, state);
-    expect(stream.pos, `stalled at ${before} in ${JSON.stringify(line)}`).toBeGreaterThan(before);
-    out.push([line.slice(before, stream.pos), style]);
-    stream.start = stream.pos;
-    if (++guard > 200) throw new Error('runaway');
+  for (const line of lines) {
+    const stream = new StringStream(line, 2, 2, undefined);
+    let guard = 0;
+    while (!stream.eol()) {
+      const before = stream.pos;
+      const style = patinaMode.token(stream, state);
+      expect(stream.pos, `stalled at ${before} in ${JSON.stringify(line)}`).toBeGreaterThan(before);
+      out.push([line.slice(before, stream.pos), style]);
+      stream.start = stream.pos;
+      if (++guard > 400) throw new Error('runaway');
+    }
   }
   return out;
 }
 
+const tokens = (line: string) => tokensOver([line]);
 const styleOf = (line: string, text: string) => tokens(line).find(([s]) => s === text)?.[1];
 
-describe('patina stream mode: primitive types', () => {
-  it('colours a primitive in an annotation, a signature and a return type', () => {
-    expect(styleOf('let x: int = 3', 'int')).toBe('primitiveType');
-    expect(styleOf('fn f(a: str) -> fx {', 'str')).toBe('primitiveType');
-    expect(styleOf('fn f(a: str) -> fx {', 'fx')).toBe('primitiveType');
+// The instant layer is a stopgap until Patina's own rule answers: its kinds must be names of that rule (the palette's
+// classes), and on what it does colour it must agree with it — or the colours would jump when the answer lands.
+describe('patina instant layer: the kinds are Patina’s', () => {
+  it('names only kinds of Patina’s palette', () => {
+    // `patina_syntax::highlight::Kind::name()`, all of them.
+    const patina = new Set([
+      'keyword', 'self_value', 'boolean', 'type', 'type_decl', 'primitive_type', 'function', 'function_decl', 'method',
+      'associated_fn', 'field', 'named_arg', 'variant', 'constant', 'module_path', 'variable', 'macro', 'attribute', 'label',
+      'comment', 'doc_comment', 'comment_code', 'comment_strong', 'comment_heading', 'string', 'string_hole', 'hole_path',
+      'i18n_key', 'catalog_id', 'number', 'duration', 'operator', 'punctuation', 'bracket',
+    ]);
+    for (const k of INSTANT_KINDS) expect(patina.has(k), k).toBe(true);
   });
 
-  it('colours a primitive inside generics and after `as`', () => {
-    expect(styleOf('List<int>', 'int')).toBe('primitiveType');
-    expect(styleOf('Option<bool>', 'bool')).toBe('primitiveType');
-    expect(styleOf('x as f32', 'f32')).toBe('primitiveType');
+  it('every token it gives is a `ptn_` kind or nothing', () => {
+    const all = tokensOver(['#[on(StepOn)]', 'pub fn f(p: Player) -> int { // c', '  let x = block!("tnt") + 40t + 1.5', '}']);
+    for (const [, style] of all) {
+      if (style === null) continue;
+      expect(style.startsWith('ptn_'), style).toBe(true);
+      expect((INSTANT_KINDS as readonly string[]).includes(style.slice(4)), style).toBe(true);
+    }
+  });
+});
+
+describe('patina instant layer: what a line shows on its face', () => {
+  it('keywords, reserved words, self and booleans', () => {
+    expect(styleOf('pub fn f() {', 'pub')).toBe('ptn_keyword');
+    expect(styleOf('pub fn f() {', 'fn')).toBe('ptn_keyword');
+    expect(styleOf('let x = async', 'async')).toBe('ptn_keyword');
+    expect(styleOf('self.x', 'self')).toBe('ptn_self_value');
+    expect(styleOf('-> Self', 'Self')).toBe('ptn_self_value');
+    expect(styleOf('x = true', 'true')).toBe('ptn_boolean');
   });
 
-  it('keeps other types, associated calls and keywords apart', () => {
-    expect(styleOf('List<int>', 'List')).toBe('typeName');
-    expect(styleOf('let p: BlockPos = x', 'BlockPos')).toBe('typeName');
-    expect(styleOf('Foo::new()', 'new')).toBe('staticCall');
-    expect(styleOf('let x: int = 3', 'let')).toBe('keyword');
-    expect(styleOf('fn f(a: str) -> fx {', 'fn')).toBe('keyword');
+  it('comments, and `///` documentation apart from `////`', () => {
+    expect(styleOf('let a = 1 // note', '// note')).toBe('ptn_comment');
+    expect(styleOf('/// Doc.', '/// Doc.')).toBe('ptn_doc_comment');
+    expect(styleOf('//// not doc', '//// not doc')).toBe('ptn_comment');
   });
 
-  it('does not colour a name that happens to spell a primitive', () => {
-    expect(styleOf('p.str', 'str')).toBe('propertyName');
-    expect(styleOf('Foo { str: 1 }', 'str')).toBe('propertyName');
-    expect(styleOf('fn f(str: int) {', 'str')).not.toBe('primitiveType');
-    expect(styleOf('int::MAX', 'int')).toBe('namespace');
+  it('strings, raw strings, and one that does not close ends with its line', () => {
+    expect(styleOf('f("a\\"b")', '"a\\"b"')).toBe('ptn_string');
+    expect(styleOf('r"{x}"', 'r"{x}"')).toBe('ptn_string');
+    const two = tokensOver(['let a = "open', 'let b = 1']);
+    expect(two.filter(([s, st]) => s === 'let' && st === 'ptn_keyword').length).toBe(2);
+  });
+
+  it('numbers and durations, as the lexer tells them apart', () => {
+    expect(styleOf('g(42)', '42')).toBe('ptn_number');
+    expect(styleOf('g(2.0f32)', '2.0f32')).toBe('ptn_number');
+    expect(styleOf('g(0x1F)', '0x1F')).toBe('ptn_number');
+    expect(styleOf('g(40t)', '40t')).toBe('ptn_duration');
+    expect(styleOf('g(500ms)', '500ms')).toBe('ptn_duration');
+    expect(styleOf('g(3min)', '3min')).toBe('ptn_duration');
+  });
+
+  it('a label', () => {
+    expect(styleOf("break 'outer", "'outer")).toBe('ptn_label');
+  });
+
+  it('a form with its `!`, and `!=` left as a comparison', () => {
+    expect(styleOf('ui!("x")', 'ui!')).toBe('ptn_macro');
+    expect(styleOf('a != b', 'a')).toBe(null);
+    expect(styleOf('a != b', '!=')).toBe('ptn_operator');
+  });
+
+  it('a capitalised name is a type, a name before `(` a call, any other name nothing', () => {
+    expect(styleOf('let p: BlockPos = x', 'BlockPos')).toBe('ptn_type');
+    expect(styleOf('spot(1)', 'spot')).toBe('ptn_function');
+    expect(styleOf('spot (1)', 'spot')).toBe(null);
+    expect(styleOf('let x = y', 'y')).toBe(null);
+  });
+
+  it('the `#` and the name of an attribute, even across lines; the arguments keep their own', () => {
+    expect(styleOf('#[server]', '#')).toBe('ptn_attribute');
+    expect(styleOf('#[server]', 'server')).toBe('ptn_attribute');
+    expect(styleOf('#![allow]', '#!')).toBe('ptn_attribute');
+    expect(styleOf('#[on(StepOn, every: 10t)]', 'StepOn')).toBe('ptn_type');
+    expect(styleOf('#[on(StepOn, every: 10t)]', '10t')).toBe('ptn_duration');
+    const split = tokensOver(['#[', 'test]']);
+    expect(split.find(([s]) => s === 'test')?.[1]).toBe('ptn_attribute');
+    expect(styleOf('a # [b]', 'b')).toBe(null);
+  });
+
+  it('brackets are left to the rainbow layer; operators and punctuation have their kinds', () => {
+    expect(styleOf('f(x)', '(')).toBe(null);
+    expect(styleOf('a ..= b', '..=')).toBe('ptn_operator');
+    expect(styleOf('a -> b', '->')).toBe('ptn_operator');
+    expect(styleOf('a, b', ',')).toBe('ptn_punctuation');
+    expect(styleOf('a::b', ':')).toBe('ptn_punctuation');
   });
 });
 
@@ -89,118 +156,5 @@ describe('patina Prism grammar: primitive types', () => {
 
   it('leaves a field called like a primitive alone', () => {
     expect(classes('Foo { str: 1 }', 'str')).not.toContain('primitive-type');
-  });
-});
-
-/** Tokenise several lines, carrying the state across them as `StreamLanguage` does. */
-function tokensOver(lines: string[]): Array<[string, string | null]> {
-  const state = patinaMode.startState!(2);
-  const out: Array<[string, string | null]> = [];
-  for (const line of lines) {
-    const stream = new StringStream(line, 2, 2, undefined);
-    let guard = 0;
-    while (!stream.eol()) {
-      const before = stream.pos;
-      const style = patinaMode.token(stream, state);
-      expect(stream.pos).toBeGreaterThan(before);
-      out.push([line.slice(before, stream.pos), style]);
-      stream.start = stream.pos;
-      if (++guard > 200) throw new Error('runaway');
-    }
-  }
-  return out;
-}
-
-describe('patina stream mode: attributes', () => {
-  it('colours the `#` and the name of a bare attribute', () => {
-    expect(tokens('#[server]')).toEqual([['#', 'attribute'], ['[', null], ['server', 'attribute'], [']', null]]);
-    expect(styleOf('#[worldgen]', 'worldgen')).toBe('attribute');
-    expect(styleOf('#[protected]', 'protected')).toBe('attribute');
-    expect(styleOf('#![allow]', '#')).toBe(undefined); // `#!` is one token, below
-    expect(tokens('#![allow]')[0]).toEqual(['#!', 'attribute']);
-  });
-
-  it('names the attribute and leaves the arguments to their own colours', () => {
-    const line = '#[on(DecorateChunk, decoration: "dungeon_doors")]';
-    expect(styleOf(line, 'on')).toBe('attribute');
-    expect(styleOf(line, 'DecorateChunk')).toBe('typeName');
-    expect(styleOf(line, 'decoration')).toBe('propertyName');
-    expect(styleOf(line, '"dungeon_doors"')).toBe('string');
-    expect(styleOf('#[command(name: "tp", ok: true)]', 'command')).toBe('attribute');
-  });
-
-  it('does not mistake a name in the arguments for the attribute name', () => {
-    const t = tokens('#[on(StepOn)]').filter(([, s]) => s === 'attribute').map(([x]) => x);
-    expect(t).toEqual(['#', 'on']);
-  });
-
-  it('colours the name when the `#[` and the name are on different lines, and after the attribute ends', () => {
-    const out = tokensOver(['#[', '    server', ']', 'fn f() {}']);
-    expect(out.filter(([, s]) => s === 'attribute').map(([x]) => x)).toEqual(['#', 'server']);
-    expect(out).toContainEqual(['fn', 'keyword']);
-    expect(out).toContainEqual(['f', 'variableName.definition']);
-  });
-
-  it('colours each attribute of a stack, one per line', () => {
-    const out = tokensOver(['#[server]', '#[protected]', '#[command(name: "x")]', 'fn f() {}']);
-    expect(out.filter(([, s]) => s === 'attribute').map(([x]) => x)).toEqual(['#', 'server', '#', 'protected', '#', 'command']);
-  });
-
-  it('an attribute that never closes stops at the next `{`, not at the end of the file', () => {
-    const out = tokensOver(['#[server', 'fn f() {', '    let x = 1;', '}']);
-    expect(out).toContainEqual(['fn', 'keyword']);
-    expect(out).toContainEqual(['let', 'keyword']);
-  });
-
-  it('a lone `#` is not an attribute', () => {
-    expect(styleOf('a # b', '#')).toBe('punctuation');
-  });
-});
-
-describe('patina stream mode: strings that carry an id or a hole', () => {
-  it('keeps a plain string as one token', () => {
-    expect(tokens('let a = "hello"')).toContainEqual(['"hello"', 'string']);
-  });
-
-  it('gives the argument of t!(…) the text-key colour and the other catalog forms the id colour', () => {
-    expect(styleOf('let a = t!("ui:avvio.solo")', '"ui:avvio.solo"')).toBe('textKey');
-    expect(styleOf('let a = block!("tnt")', '"tnt"')).toBe('catalogId');
-    expect(styleOf('let a = ui!("barra", "matassa-1")', '"barra"')).toBe('catalogId');
-    expect(styleOf('let a = ui!("barra", "matassa-1")', '"matassa-1"')).toBe('catalogId');
-  });
-
-  it('leaves a string that is not directly the argument of a form as text', () => {
-    expect(styleOf('let a = t!(f("x"))', '"x"')).toBe('string');
-    expect(styleOf('assert!(ok, "message")', '"message"')).toBe('string');
-    expect(styleOf('log!("line")', '"line"')).toBe('string');
-    expect(styleOf('let a = t!("k") + "plain"', '"plain"')).toBe('string');
-  });
-
-  it('cuts a string around its interpolation holes', () => {
-    expect(tokens('let a = "hi {p.name} and {n}!"').filter(([, st]) => st !== null)).toEqual([
-      ['let', 'keyword'], ['a', 'variableName'], ['=', 'operator'],
-      ['"', 'string'], ['hi ', 'string'], ['{', 'holeBrace'], ['p.name', 'holePath'], ['}', 'holeBrace'],
-      [' and ', 'string'], ['{', 'holeBrace'], ['n', 'holePath'], ['}', 'holeBrace'], ['!', 'string'], ['"', 'string'],
-    ]);
-  });
-
-  it('reads {{ }} and a lone { as text, and an escape as part of the string', () => {
-    expect(tokens('let a = "{{x}} {1}"')).toContainEqual(['"{{x}} {1}"', 'string']);
-    const out = tokens('let a = "{{x}}"');
-    expect(out.filter(([, s]) => s === 'holeBrace')).toEqual([]);
-    expect(tokens('let a = "{1}"').filter(([, s]) => s === 'holeBrace')).toEqual([]);
-  });
-
-  it('colours a hole inside a catalog form the same way and ends the string at the closing quote', () => {
-    const out = tokens('let a = t!("k {x}") + 1');
-    expect(out).toContainEqual(['x', 'holePath']);
-    expect(out).toContainEqual(['1', 'number']);
-    expect(out.find(([s]) => s === 'k ')?.[1]).toBe('textKey');
-  });
-
-  it('forgets an unterminated string at the end of its line', () => {
-    const out = tokensOver(['let a = "open {x', 'let b = 2']);
-    expect(out).toContainEqual(['let', 'keyword']);
-    expect(out.filter(([s]) => s === 'b').map(([, st]) => st)).toEqual(['variableName']);
   });
 });

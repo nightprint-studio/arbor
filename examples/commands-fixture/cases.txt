@@ -1,0 +1,99 @@
+# Short commands typed at the `// CARET` line of app/src/main/java/shop/web/Screen.java.
+#
+#   phrase => expected
+#
+# `expected` is one or more terms joined by ` && `, all of which must hold:
+#   text          the answer's code (questions filled with their first option) contains it, whitespace ignored
+#   !text         the answer's code does NOT contain it (passes on silence too)
+#   ASK           the answer is code that asks a question
+#   SILENT        no answer, or a silent one
+#   action:<id>   the answer is an IDE action, the first one with this id
+#
+# `## name` opens a category; any other `#` line is a comment. The expected answers are what a careful Java developer
+# would write, not what Bennu says today.
+
+## full commands
+cerca ordini stato bozza => ordiniService.search_ordini(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build())
+search ordini stato inviato => ordiniService.search_ordini(OrderFilter.builder().stato(exact_value(OrderState.INVIATO)).build())
+conta ordini stato scaduto => ordiniService.count_ordini(OrderFilter.builder().stato(exact_value(OrderState.SCADUTO)).build())
+trova ordine codice A100 => ordiniService.find_ordine(OrderFilter.builder().codice(exact_value("A100")).build())
+cerca ordini paginati stato bozza => ordiniService.search_ordini_paged(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build(),
+cerca clienti stato attivo => customerService.findByStato(StatiCliente.ATTIVO)
+
+## no verb
+ordini stato bozza => ordiniService.search_ordini(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build())
+ordini stato chiuso applicativo api => .stato(exact_value(OrderState.CHIUSO)) && .applicativo(exact_value(Channel.API)) && search_ordini(
+ordine codice A100 => ordiniService.find_ordine(OrderFilter.builder().codice(exact_value("A100")).build())
+clienti attivi => customerService.findByStato(StatiCliente.ATTIVO)
+
+## entity only
+ordini inviati => ordiniService.search_ordini(OrderFilter.builder().stato(exact_value(OrderState.INVIATO)).build())
+ordini archiviati => ordiniService.search_ordini(OrderFilter.builder().stato(exact_value(OrderState.ARCHIVIATO)).build())
+ordini portale => ordiniService.search_ordini(OrderFilter.builder().applicativo(exact_value(Channel.PORTALE)).build())
+
+## singular vs plural
+ordine bozza => ordiniService.find_ordine(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build())
+ordini bozza => ordiniService.search_ordini(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build())
+ordine chiuso => ordiniService.find_ordine(OrderFilter.builder().stato(exact_value(OrderState.CHIUSO)).build())
+conta ordini bozza => ordiniService.count_ordini(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build())
+
+## two filters
+ordini in bozza e applicativo portale => .stato(exact_value(OrderState.BOZZA)) && .applicativo(exact_value(Channel.PORTALE)) && search_ordini(
+conta ordini scaduti dal backoffice => count_ordini( && .stato(exact_value(OrderState.SCADUTO)) && .applicativo(exact_value(Channel.BACKOFFICE))
+ordine bozza codice A100 => find_ordine( && .stato(exact_value(OrderState.BOZZA)) && .codice(exact_value("A100"))
+
+## filler collisions
+ordini in bozza => ordiniService.search_ordini(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build()) && !Direction.IN
+ordini in stato inviato => .stato(exact_value(OrderState.INVIATO)) && !Direction
+conta ordini in portale => ordiniService.count_ordini(OrderFilter.builder().applicativo(exact_value(Channel.PORTALE)).build()) && !Direction
+
+## labels are not values
+ordini in stato bozza => .stato(exact_value(OrderState.BOZZA)) && !Labels.BOZZA_LABEL
+ordini applicativo portale => .applicativo(exact_value(Channel.PORTALE)) && !Labels
+# no channel is called WSDM: the constant is a text, and a String is no Channel
+ordini applicativo wsdm => !Labels.WSDM
+
+## wrong filter trap
+# the view's filter has only `username`: a state cannot go there
+ordini bozza => !list_all_ordini_for_user && !username(
+ordini stato inviato => !vwOrdiniFullRepository && search_ordini(
+ordini utente mrossi => vwOrdiniFullRepository.list_all_ordini_for_user(OrderUserFilter.builder().username("mrossi").build())
+
+## method by name
+is_ordine_scaduto => ordiniService.is_ordine_scaduto(ordine)
+isOrdineScaduto => ordiniService.is_ordine_scaduto(ordine)
+ordine scaduto => ordiniService.is_ordine_scaduto(ordine)
+count_ordini bozza => ordiniService.count_ordini(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build())
+
+## factories
+# the project imports `exact_value` statically: that is the form, not the constructor
+ordini chiusi => exact_value(OrderState.CHIUSO) && !new ExactFilter
+ordini non in bozza => .stato(not_value(OrderState.BOZZA))
+# the project writes `LikeFilter.like_value` qualified everywhere: that is the form
+ordini con codice like A1 => .codice(LikeFilter.like_value("A1"))
+nuovo exact filter bozza => new ExactFilter<>(OrderState.BOZZA)
+
+## throw
+# the only constructor takes a message
+lancia eccezione ordine chiuso => throw new OrdineChiusoException("
+throw ordine chiuso exception => throw new OrdineChiusoException("
+
+## sorting a library entity
+# `lista_arc` is a `val` filled by a service returning `List<ArchivedOrder>`, an entity in the jar with private fields and an
+# embedded id
+sort arc per idord => lista_arc.sort(Comparator.comparing((ArchivedOrder o) -> o.getId().getIdord()))
+ordina arc for note => lista_arc.sort(Comparator.comparing(ArchivedOrder::getNote))
+
+## searches
+cerca nei file TODO => action:findproj
+cerca nel file ordine => action:find
+trova TODO nel progetto => action:findproj
+
+## the project's own ways
+# `Check.notNull` is how the project checks its arguments
+controlla che ordine non sia nullo => Check.notNull(ordine, && !Objects.requireNonNull
+# `Screen.ordineOrFail` already is `find_ordine(…codice…).orElseThrow(…)`
+trova ordine codice A100 o errore => ordineOrFail("A100") && !orElseThrow
+
+## nothing to say
+banana volante => SILENT
