@@ -22,6 +22,56 @@ pub struct UnknownField {
     pub message: String,
 }
 
+/// The `-- …` line comments of an HQL / JPQL query, as spans of `text` (from the dashes to the end of the
+/// line).
+///
+/// SQL has them and **HQL does not**: Hibernate's parser reads `--` as two minus signs and goes on to
+/// parse the words after it as part of the expression — `-- Campi tecnici ed economici` becomes `-(-Campi)
+/// tecnici` and the parse stops at `ed` with "missing ')'". The query is accepted by every tool that reads it
+/// as SQL, which is how it gets written, and fails when the Spring context starts.
+///
+/// A string literal's dashes are not a comment. The line ends at a newline, or at the `\n` escape of a
+/// one-line Java string.
+pub fn line_comments(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\'' => {
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\'' {
+                        if bytes.get(i + 1) == Some(&b'\'') {
+                            i += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    i += 1;
+                }
+                i += 1;
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i += 2;
+            }
+            b'-' if bytes.get(i + 1) == Some(&b'-') => {
+                let start = i;
+                while i < bytes.len() && bytes[i] != b'\n' && !(bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'n')) {
+                    i += 1;
+                }
+                out.push((start, i));
+            }
+            _ => i += 1,
+        }
+    }
+    out
+}
+
 /// Every `alias.field` of `text` that names a field the entity does not have.
 pub fn unknown_fields(model: &JpaModel, text: &str) -> Vec<UnknownField> {
     let scope = aliases(model, text);
@@ -77,6 +127,47 @@ pub fn unknown_fields(model: &JpaModel, text: &str) -> Vec<UnknownField> {
             check_path(model, &scope, text, &segments, &mut out);
         }
         i = j.max(i + 1);
+    }
+    out
+}
+
+/// A comma that has nothing after it, or nothing before the next one — a span of the query text.
+pub type StrayComma = UnknownField;
+
+/// Every comma of `text` that cannot be right: the one left behind when the last columns of a select
+/// list are commented out (`… as username,` then only `-- …` lines, then `from`), or one doubled.
+///
+/// Read lexically and the same for JPQL and native SQL, because it is the same mistake in both and
+/// both reject it — the provider when the context starts (JPQL) or the database when the query first
+/// runs (native). Strings and comments are skipped, so a comma inside either is never judged, and a
+/// comma is only reported before a keyword or a `)` that can never follow one.
+pub fn stray_commas(text: &str) -> Vec<StrayComma> {
+    use crate::sql_lex::{lex, Kind};
+    let toks = lex(text).lexemes;
+
+    const ENDS_A_LIST: &[&str] = &["from", "where", "group", "order", "having", "union", "intersect", "except", "limit"];
+    let mut out = Vec::new();
+    for pair in toks.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        if a.kind != Kind::Comma {
+            continue;
+        }
+        let what = match b.kind {
+            Kind::Comma => Some("a comma follows another"),
+            Kind::Close => Some("a comma with nothing after it before `)`"),
+            Kind::Word if ENDS_A_LIST.contains(&b.word.as_str()) => Some("a comma with no column after it"),
+            _ => None,
+        };
+        if let Some(what) = what {
+            out.push(StrayComma {
+                start: a.start,
+                end: a.end,
+                message: format!(
+                    "{what} — the query is rejected as it stands (the provider when it parses it, or the database when it runs). \
+                     Remove the comma; a column commented out leaves the one before it behind.",
+                ),
+            });
+        }
     }
     out
 }
@@ -196,6 +287,30 @@ mod tests {
         let mut m = model();
         m.entities[0].fields.push(field("meta", "ForeignType", "", ""));
         assert!(unknown_fields(&m, "select o from Order o where o.meta.anything = 1").is_empty());
+    }
+
+    fn strays(text: &str) -> Vec<usize> {
+        stray_commas(text).into_iter().map(|s| s.start).collect()
+    }
+
+    #[test]
+    fn a_comma_left_before_from_by_commented_out_columns_is_reported() {
+        let q = "select g.id as a,\n  g.name as username,\n  -- null as phase,\n  -- null as other\nfrom T g where g.x = 1";
+        assert_eq!(strays(q), vec![q.find("username,").unwrap() + "username".len()]);
+    }
+
+    #[test]
+    fn a_comma_before_a_closing_paren_or_a_clause_or_another_comma_is_reported() {
+        assert_eq!(strays("select a, from t").len(), 1);
+        assert_eq!(strays("select a from t where x in (1, 2, )").len(), 1);
+        assert_eq!(strays("select a,, b from t").len(), 1);
+        assert_eq!(strays("select a from t group by a, order by a").len(), 1);
+    }
+
+    #[test]
+    fn commas_in_strings_comments_and_ordinary_lists_are_not_judged() {
+        assert!(strays("select a, b, coalesce(c, 'x, from') as d from t where y in (1, 2) -- a, \norder by a, b").is_empty());
+        assert!(strays("select extract(year from d) as y, é from t").is_empty());
     }
 
     #[test]

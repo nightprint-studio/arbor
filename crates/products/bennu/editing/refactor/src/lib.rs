@@ -10,6 +10,7 @@
 //! | | |
 //! |---|---|
 //! | [`extract_method`] | a run of statements becomes a method and a call — with its parameters, its one return value, and a refusal by name when it cannot have either |
+//! | [`extract_interface`] | some of a class's or record's public methods become an interface it implements, with the file, the `implements` clause and the `@Override`s |
 //! | [`extract_var`] | an expression gets a name: a local, or a `private static final` when it is constant to read |
 //! | [`inline_var`] | a local goes back into its uses, parenthesised where the context binds tighter, refused where the value would move |
 //! | [`inline_method`] | a one-expression method goes back into its call, with its parameters substituted structurally |
@@ -45,6 +46,8 @@ pub mod body;
 // yet, so nothing outside the new file has to be rewritten.
 pub mod copy_class;
 pub mod create;
+// A class or record gives some public methods to a new interface and implements it.
+pub mod extract_interface;
 pub mod extract_method;
 // An expression gets a name.
 pub mod extract_var;

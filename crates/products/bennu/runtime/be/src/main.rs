@@ -189,6 +189,7 @@ mod lsp_route;
 // Refactor rename (docs §5 #10-12): `bennu_rename_plan` (preview) / `bennu_rename_apply`
 // (edits) — best-effort, config-aware, off the per-project semantic engine.
 mod rename;
+mod rename_queries;
 // Refactor add parameter: `bennu_add_parameter_plan` (preview) and the quick fix on a call that
 // passes one argument too many — planned like a rename, off the same engine.
 mod add_parameter;
@@ -254,6 +255,9 @@ mod jsp_nav;
 // `bennu_action_property_lint` (a field that matches NO property of the resolved action → warning).
 mod action_props;
 mod action_props_nav;
+mod jsp_var_decls;
+mod session_types;
+mod session_writes;
 // MyBatis mapper-XML navigation: `bennu_mybatis_nav` — go-to from inside a mapper (a statement
 // id → the Java interface method, `namespace` → the interface, `<include refid>` → its `<sql>`,
 // a `resultMap="…"` → its `<resultMap>`).
@@ -374,6 +378,7 @@ mod todos;
 // Spell-check (editor niceties): `bennu_spellcheck` (declaration names + comments, split by
 // case, checked against en_US/it_IT Hunspell + tech allow-list + custom dicts) /
 // `bennu_dict_add` / `bennu_spell_status` / `bennu_download_dictionaries` (LibreOffice dicts).
+mod soap_wsdl;
 mod spell;
 // Naming conventions (opt-in, per-repo): `bennu_get_naming_config` / `bennu_set_naming_config` /
 // `bennu_naming_catalog`, plus the scan that merges a declaration whose name breaks the project's
@@ -520,6 +525,9 @@ mod maven_advisories;
 // transforms are the pure `bennu-refactor` crate; this is the two things it cannot do on its own:
 // name a type with the project's resolver, and refuse when nothing can.
 mod refactor;
+// Extract interface — the dialog's model (methods, source root, packages) and its plan. The transform
+// is `bennu-refactor`; this is the project knowledge it cannot have.
+mod extract_interface;
 // The Spring beans an **allowlisted** dependency declares (`bennu_library_beans`): its jar's classes
 // decoded for their annotations, grouped by artifact. Display only — a bean declared in a jar is a
 // declaration Spring may or may not act on, so nothing here feeds resolution or a diagnostic.

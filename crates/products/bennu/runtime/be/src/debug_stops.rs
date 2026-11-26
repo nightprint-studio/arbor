@@ -124,11 +124,22 @@ impl Session {
 
     /// Step the current stop's thread.
     pub(super) fn step_current(&self, depth: StepDepth) -> Result<(), String> {
-        let (thread, policy, queued) = {
+        let (thread, policy, queued, near) = {
             let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
             let Some(p) = state.paused.as_ref() else { return Err("the program is not stopped".to_string()) };
-            (p.thread, p.policy, state.parked.len())
+            // The frame the step starts in and the one it may return to: the classes a step must be
+            // allowed to stop in.
+            let near: Vec<_> = p.frames.iter().take(2).map(|f| f.location.class).collect();
+            (p.thread, p.policy, state.parked.len(), near)
         };
+        // Resolved outside the state lock: a class name can be a round trip to the VM.
+        let near: Vec<String> = near.into_iter().map(|c| self.class_name_of(c)).collect();
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).relaxed = self
+            .excludes
+            .iter()
+            .filter(|pattern| near.iter().any(|class| pattern_matches(pattern, class)))
+            .cloned()
+            .collect();
         if policy == SuspendPolicy::All && queued > 0 {
             return Err(format!(
                 "{queued} more stop(s) are waiting behind this one and the whole program is suspended, so it cannot step: resume to move on to the next one, or give the breakpoint \"suspend only its thread\""

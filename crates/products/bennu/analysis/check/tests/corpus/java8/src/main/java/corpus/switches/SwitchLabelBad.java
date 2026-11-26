@@ -51,4 +51,8 @@ public class SwitchLabelBad {
     void labelOutsideTheByteRange(byte small) {
         switch (small) { case 200: break; } // error: compiler.err.prob.found.req
     }
+
+    void enumLabelsSeparatedByAPipe(Level level) {
+        switch (level) { case LOW | HIGH: break; } // error: compiler.err.enum.label.must.be.unqualified.enum
+    }
 }

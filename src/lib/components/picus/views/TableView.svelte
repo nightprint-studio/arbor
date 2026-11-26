@@ -31,13 +31,17 @@
   import DataGrid, { type DataGridColumn } from '$lib/components/shared/ui/DataGrid.svelte';
   import { columnKeyMarks } from '$lib/components/picus/panels/column-keys';
   import CodeEditor from '$lib/components/shared/ui/code-editor/CodeEditor.svelte';
-  import { sqlLanguage } from '../picus-sql-language';
+  import { foldableSqlLanguage, sqlLanguage } from '../picus-sql-language';
   import { tooltip } from '$lib/actions/tooltip';
   import { toastStore } from '$lib/feedback/stores/toasts.svelte';
   import { schemaStore } from '$lib/stores/picus/schema.svelte';
   import { picusSettingsStore } from '$lib/stores/picus/settings.svelte';
   import { picusTabsStore } from '$lib/stores/picus/tabs.svelte';
   import { picusUiStore } from '$lib/stores/picus/ui.svelte';
+  import { picusEditorStore } from '$lib/stores/picus/editor.svelte';
+  import { editorHandleOf } from '../editor-handle';
+  import SqlFolds from '../SqlFolds.svelte';
+  import { openObjectNamed } from '../goto-object';
   import { createResult, formatRowTotal, picusResultsStore } from '$lib/stores/picus/result.svelte';
   import { openRelation } from '$lib/ipc/picus/db';
   import type { PicusTab } from '$lib/types/picus';
@@ -56,6 +60,21 @@
   // answer a hover with the column's type — the same facts, in the place you are
   // most likely to want them.
   const language = $derived(sqlLanguage(conn?.dialect, conn?.id));
+  /** The DDL pane folds (a table's triggers and functions are long); the smaller panes beside it do not. */
+  const ddlLanguage = $derived(foldableSqlLanguage(conn?.dialect, conn?.id));
+
+  /** The DDL pane's editor, once it is on screen — registered below so Ctrl+F reaches it. */
+  let ddlEditor = $state<CodeEditor | null>(null);
+
+  // Let the window's commands reach the DDL: Ctrl+F opens its find panel, like in a query or a script.
+  // Read-only, so a replace asked of it changes nothing. Registered only while the pane is mounted.
+  $effect(() => {
+    const id = tab.id;
+    const held = ddlEditor;
+    if (!held) return;
+    picusEditorStore.bind(id, editorHandleOf(held, { readOnly: true }));
+    return () => picusEditorStore.bind(id, null);
+  });
 
   const relation = $derived(
     tab.table && (objectKind === 'table' || objectKind === 'view')
@@ -313,12 +332,12 @@
           />
         {:else}
           <div class="ov-code-box">
-            <CodeEditor value={triggerCode.definition} {language} readOnly />
+            {#key tab.id}<CodeEditor value={triggerCode.definition} {language} readOnly />{/key}
           </div>
           {#if triggerCode.functionBody}
             <h2>{triggerCode.functionName || 'Routine'}</h2>
             <div class="ov-code-box ov-code-tall">
-              <CodeEditor value={triggerCode.functionBody} {language} readOnly />
+              {#key tab.id}<CodeEditor value={triggerCode.functionBody} {language} readOnly />{/key}
             </div>
           {:else}
             <p class="ov-warn">
@@ -391,7 +410,7 @@
       <section class="st-block">
         <h2><Eye size={13} /> Definition</h2>
         <div class="st-code">
-          <CodeEditor value={relation.definition ?? ''} {language} readOnly />
+          {#key tab.id}<CodeEditor value={relation.definition ?? ''} {language} readOnly />{/key}
         </div>
       </section>
     {:else}
@@ -507,7 +526,12 @@
       </Button>
     </div>
     <div class="tv-ddl-code">
-      <CodeEditor value={ddl} {language} readOnly />
+      <!-- Keyed on the tab: a go-to from here opens ANOTHER object in this same view, and one
+           editor swapped from document to document is what showed an empty one. -->
+      {#key tab.id}
+        <CodeEditor bind:this={ddlEditor} value={ddl} language={ddlLanguage} readOnly onGoto={(word) => openObjectNamed(word, conn?.id)} />
+      {/key}
+      <SqlFolds editor={ddlEditor} text={ddl} />
     </div>
   </div>
 {/if}

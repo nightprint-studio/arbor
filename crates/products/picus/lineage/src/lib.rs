@@ -35,6 +35,7 @@
 //!
 //! ## Public API: use the [`prelude`]
 
+pub mod computation;
 pub mod model;
 pub mod prelude;
 pub mod resolve;

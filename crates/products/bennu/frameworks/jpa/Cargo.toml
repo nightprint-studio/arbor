@@ -18,5 +18,9 @@ bennu-proto = { path = "../../runtime/proto" }
 # Byte-offset mechanics (`line_number`) — and the completion machinery this crate will want
 # when repository method names start completing.
 bennu-complete = { path = "../../editing/complete" }
+# The SQL grammar Picus parses scripts with, used for the one thing a hand-written lexer cannot do: say
+# whether a native `@Query` is SQL at all. Only the parser — no driver, no connection, nothing of Picus's
+# backend — so the dependency is one grammar and the byte ranges it reports.
+picus-parse = { path = "../../../picus/parse" }
 
 serde = { workspace = true }

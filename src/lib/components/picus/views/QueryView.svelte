@@ -18,9 +18,10 @@
    * in the window.
    */
   import CodeEditor from '$lib/components/shared/ui/code-editor/CodeEditor.svelte';
+  import { picusViewStateStore } from '$lib/stores/picus/view-state.svelte';
   import DocumentBridge from '../DocumentBridge.svelte';
   import { astStore } from '$lib/stores/picus/ast.svelte';
-  import { sqlLanguage } from '../picus-sql-language';
+  import { foldableSqlLanguage } from '../picus-sql-language';
   import { sqlDiagnostics } from '../sql-intel';
   import { abbreviationLines } from '../sql-intel/abbrev';
   import { longLineMarks } from '../sql-intel/long-line';
@@ -33,6 +34,7 @@
   import { queryStore } from '$lib/stores/picus/query.svelte';
   import { picusEditorStore } from '$lib/stores/picus/editor.svelte';
   import { openObjectNamed } from '../goto-object';
+  import { editorHandleOf } from '../editor-handle';
   import { openEditorContextMenu } from '../editor-context-menu';
   import { picusResultsStore } from '$lib/stores/picus/result.svelte';
   import type { PicusTab } from '$lib/types/picus';
@@ -55,7 +57,7 @@
   const tabState = $derived(queryStore.read(tab.id));
   // Bound to the connection, so completion, hover and the diagnostics all measure
   // this buffer against THIS database's catalogue and no other.
-  const language = $derived(sqlLanguage(conn?.dialect, conn?.id));
+  const language = $derived(foldableSqlLanguage(conn?.dialect, conn?.id));
   /**
    * What is wrong with this buffer, from **both** the sources that can know.
    *
@@ -154,17 +156,7 @@
     const id = tab.id;
     if (!editor) return;
     const held = editor;
-    picusEditorStore.bind(id, {
-      focus: () => held.focus(),
-      openSearch: () => held.openSearch(),
-      getValue: () => held.getValue(),
-      selectionRange: () => held.selectionRange(),
-      selectRange: (from, to) => held.selectRange(from, to),
-      selectByteRange: (a, b) => held.selectByteRange(a, b),
-      replaceByteRange: (a, b, text) => held.replaceByteRange(a, b, text),
-      replaceByteRanges: (edits) => held.replaceByteRanges(edits),
-      wordAtCaret: () => held.wordAtCaret(),
-    });
+    picusEditorStore.bind(id, editorHandleOf(held));
     return () => picusEditorStore.bind(id, null);
   });
 
@@ -224,10 +216,16 @@
     <!-- Keyed on the descriptor: the editor builds its extensions once, at mount, so
          rebinding the tab to another database has to rebuild them — otherwise the
          completion would keep offering the previous connection's tables. -->
+    <!-- And on the tab: one editor per document, so its caret, scroll and undo history are
+         the document's own and come back with it (see `picusViewStateStore`). -->
+    {#key tab.id}
     {#key language}
       <CodeEditor
         bind:this={editor}
         value={tabState.sql}
+        stateKey={tab.id}
+        initialState={picusViewStateStore.get(tab.id)}
+        onViewState={(s, key) => picusViewStateStore.set(key, s)}
         {language}
         {diagnostics}
         {marks}
@@ -236,6 +234,7 @@
         oncaret={() => { if (editor) void astStore.revealAt(editor.caretByteOffset()); }}
         onGoto={(word) => openObjectNamed(word, conn?.id)}
       />
+    {/key}
     {/key}
     <!-- Keeps the right-hand tools describing THIS buffer. Worth having on a query
          as much as on a script: the syntax tree is how you find out why the

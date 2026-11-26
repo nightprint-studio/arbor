@@ -1,0 +1,1088 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bennu — Settings 2.0 (bozza)</title>
+<style>
+  :root {
+    --bg-base: #1e1f22; --bg-elevated: #2b2d30; --bg-card: #25272a; --bg-hover: #33363b; --bg-input: #1a1b1e;
+    --border: #3b3e44; --border-soft: #31343a;
+    --text: #dfe1e5; --text-2: #b4b8c0; --muted: #8b909b;
+    --accent: #4f8cff; --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+    --success: #5fb760; --warning: #e5a03a; --danger: #e5645a; --info: #56a8d8;
+    --syn-kw: #cf8e6d; --syn-type: #6fafbd; --syn-ann: #b3ae60; --syn-str: #6aab73; --syn-num: #2aacb8; --syn-com: #7a7e85;
+    --radius: 10px; --radius-sm: 6px;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --bg-base: #ffffff; --bg-elevated: #f0f1f4; --bg-card: #f8f9fb; --bg-hover: #e6e8ee; --bg-input: #ffffff;
+    --border: #cfd2da; --border-soft: #e1e3e9;
+    --text: #1f2127; --text-2: #4a4e59; --muted: #7a7f8c;
+    --accent: #2f6df0;
+    --syn-kw: #0033b3; --syn-type: #00627a; --syn-ann: #9e880d; --syn-str: #067d17; --syn-num: #1750eb; --syn-com: #8c8c8c;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg-elevated); color: var(--text);
+    font: 13px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  /* ── window ───────────────────────────────────────────── */
+  .modal {
+    width: min(1180px, 100%); height: min(760px, calc(100vh - 32px));
+    background: var(--bg-base); border: 1px solid var(--border); border-radius: 14px;
+    display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+  }
+  .m-head { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 44px; background: var(--bg-elevated); flex: none; }
+  .m-head h1 { font-size: 13px; font-weight: 600; margin: 0; }
+  .m-head .sp { flex: 1; }
+  .m-body { flex: 1; display: flex; min-height: 0; padding: 0 6px 0 6px; gap: 6px; background: var(--bg-elevated); }
+  .m-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--bg-elevated); flex: none; }
+  .m-foot .sp { flex: 1; }
+
+  /* ── nav ──────────────────────────────────────────────── */
+  .nav { width: 252px; flex: none; background: var(--bg-base); border-radius: var(--radius) var(--radius) 0 0; display: flex; flex-direction: column; min-height: 0; }
+  .search { position: relative; padding: 12px 12px 8px; }
+  .search input {
+    width: 100%; height: 34px; padding: 0 44px 0 32px; background: var(--bg-input);
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+  }
+  .search input::placeholder { color: var(--muted); }
+  .search svg { position: absolute; left: 22px; top: 22px; color: var(--muted); pointer-events: none; }
+  .search kbd { position: absolute; right: 22px; top: 21px; }
+  kbd {
+    font: 11px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--muted);
+    border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; background: var(--bg-card);
+  }
+  .tree { overflow: auto; padding: 4px 8px 12px; flex: 1; }
+  .grp { margin-top: 10px; }
+  .grp-h {
+    display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; text-align: left;
+    padding: 4px 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  }
+  .grp-h .chev { transition: transform .15s; }
+  .grp.closed .grp-h .chev { transform: rotate(-90deg); }
+  .grp.closed .grp-items { display: none; }
+  .item {
+    display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; padding: 0 8px 0 10px; margin: 1px 0;
+    background: none; border: 0; border-radius: var(--radius-sm); text-align: left; color: var(--text-2);
+  }
+  .item:hover { background: var(--bg-hover); }
+  .item.active { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+  .item.sub { padding-left: 34px; }
+  .item .ico { width: 16px; height: 16px; flex: none; color: var(--muted); }
+  .item.active .ico { color: var(--accent); }
+  .item .lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .count { font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 9px; padding: 0 6px; }
+  .lang { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .nav-empty { padding: 20px 14px; color: var(--muted); }
+
+  /* ── page ─────────────────────────────────────────────── */
+  .page { flex: 1; min-width: 0; background: var(--bg-base); border-radius: var(--radius) var(--radius) 0 0; display: flex; flex-direction: column; }
+  .p-head { padding: 16px 28px 10px; flex: none; }
+  .crumbs { color: var(--muted); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+  .p-title { display: flex; align-items: center; gap: 12px; margin-top: 2px; }
+  .p-title h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+  .p-title .sp { flex: 1; }
+  .p-desc { color: var(--text-2); margin: 4px 0 0; max-width: 70ch; }
+  .p-tools { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-soft); padding: 0 28px; flex: none; }
+  .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; color: var(--muted); margin-bottom: -1px; font-weight: 500; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .p-scroll { flex: 1; overflow: auto; padding: 14px 28px 28px; min-height: 0; }
+  .p-split { container-type: inline-size; }
+
+  .sec { margin: 0 0 22px; }
+  .sec-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; }
+  .sec-h h3 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-2); }
+  .sec-h p { margin: 0; color: var(--muted); font-size: 12px; }
+  .card { background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: var(--radius); }
+  .row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 24px; align-items: center;
+    padding: 11px 16px; border-bottom: 1px solid var(--border-soft); position: relative;
+    transition: background .2s;
+  }
+  .row:last-child { border-bottom: 0; }
+  .row:hover { background: color-mix(in srgb, var(--bg-hover) 55%, transparent); }
+  .row.hit { background: color-mix(in srgb, var(--warning) 20%, transparent); }
+  .row.dim { opacity: .45; pointer-events: none; }
+  .row .l { min-width: 0; }
+  .row .t { font-weight: 500; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row .d { color: var(--muted); font-size: 12px; margin-top: 1px; max-width: 62ch; }
+  .row .c { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+  .reset { background: none; border: 0; color: var(--muted); border-radius: 4px; padding: 2px 4px; opacity: 0; line-height: 1; }
+  .row:hover .reset, .reset:focus-visible { opacity: 1; }
+  .reset:hover { color: var(--text); background: var(--bg-hover); }
+  mark { background: color-mix(in srgb, var(--warning) 45%, transparent); color: inherit; border-radius: 2px; }
+
+  .chip { font-size: 11px; font-weight: 600; border-radius: 9px; padding: 0 7px; line-height: 17px; border: 1px solid transparent; white-space: nowrap; }
+  .chip.java { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
+  .chip.rust { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+  .chip.layer { color: var(--info); background: color-mix(in srgb, var(--info) 14%, transparent); }
+  .chip.proj { color: var(--accent); background: var(--accent-soft); }
+  .chip.new { color: var(--success); background: color-mix(in srgb, var(--success) 14%, transparent); }
+
+  /* controls */
+  .sw { width: 36px; height: 20px; border-radius: 10px; border: 0; background: var(--border); position: relative; transition: background .15s; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .sw[aria-checked="true"] { background: var(--accent); }
+  .sw[aria-checked="true"]::after { transform: translateX(16px); }
+  .step { display: inline-flex; align-items: center; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .step button { width: 28px; height: 28px; background: none; border: 0; color: var(--text-2); font-size: 15px; }
+  .step button:hover { background: var(--bg-hover); }
+  .step button:first-child { border-radius: 5px 0 0 5px; } .step button:last-child { border-radius: 0 5px 5px 0; }
+  .step span { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
+  .seg { display: inline-flex; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px; gap: 2px; }
+  .seg button { background: none; border: 0; border-radius: 4px; padding: 3px 11px; color: var(--text-2); white-space: nowrap; }
+  .seg button:hover { background: var(--bg-hover); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  select, .txt { height: 30px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 8px; min-width: 150px; }
+  .txt { min-width: 220px; }
+
+  .btn { height: 30px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-card); display: inline-flex; align-items: center; gap: 6px; }
+  .btn:hover { background: var(--bg-hover); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.ghost { background: none; border-color: transparent; color: var(--text-2); }
+  .btn.sm { height: 26px; padding: 0 9px; font-size: 12px; }
+  .pill { display: inline-flex; gap: 2px; background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: 18px; padding: 2px; }
+  .pill button { background: none; border: 0; border-radius: 14px; padding: 2px 12px; color: var(--text-2); }
+  .pill button[aria-pressed="true"] { background: var(--bg-hover); color: var(--text); font-weight: 600; }
+  label.chk { display: inline-flex; align-items: center; gap: 7px; color: var(--text-2); user-select: none; }
+
+  .callout { display: flex; gap: 10px; padding: 10px 14px; border-radius: var(--radius); background: color-mix(in srgb, var(--info) 12%, transparent); border: 1px solid color-mix(in srgb, var(--info) 30%, transparent); margin-bottom: 16px; }
+  .callout b { font-weight: 600; }
+  .callout.moved { background: color-mix(in srgb, var(--success) 10%, transparent); border-color: color-mix(in srgb, var(--success) 28%, transparent); }
+  .callout ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-2); }
+
+  /* ── formatter ────────────────────────────────────────── */
+  .fmt { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+  .fmt-prev { position: sticky; top: -14px; z-index: 2; align-self: start; order: -1; background: var(--bg-base); padding-bottom: 6px; }
+  .fmt-prev .code { max-height: 210px; }
+  @container (min-width: 760px) { .fmt { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); } .fmt-prev { top: 0; order: 0; padding-bottom: 0; } .fmt-prev .code { max-height: min(52vh, 460px); } }
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .preset { background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 8px 12px; text-align: left; min-width: 138px; }
+  .preset:hover { border-color: var(--border); background: var(--bg-hover); }
+  .preset b { display: block; font-weight: 600; }
+  .preset small { color: var(--muted); }
+  .preset.on { border-color: var(--accent); background: var(--accent-soft); }
+  /* The pill tab strip — the same one the app's Tabs (variant pill, overflow) draws today. */
+  .gnav { display: flex; gap: 2px; margin-bottom: 14px; padding: 3px; background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: 20px; overflow-x: auto; scrollbar-width: none; }
+  .gnav::-webkit-scrollbar { display: none; }
+  .gnav button { flex: none; background: none; border: 0; border-radius: 16px; padding: 4px 13px; color: var(--text-2); white-space: nowrap; }
+  .gnav button:hover { background: var(--bg-hover); }
+  .gnav button[aria-selected="true"] { background: var(--accent-soft); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+  .gnav .n { color: var(--accent); margin-left: 5px; font-size: 11px; }
+  .nolive { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+  .fw-label { margin: 8px 0 2px 34px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); opacity: .8; }
+  .hint { color: var(--text-2); background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 4px; padding: 0 4px; margin: 0 3px 0 1px; font-size: 11px; font-style: italic; }
+  .hint.t { margin: 0 0 0 4px; }
+  .lens { color: var(--muted); font-size: 11px; }
+  .prof { margin-left: 18px; font-size: 11px; color: var(--warning); }
+  .prof.cool { color: var(--success); }
+  .fold { color: var(--muted); background: var(--bg-hover); border-radius: 4px; padding: 0 6px; margin-left: 8px; font-size: 11px; }
+  .ln > .src { flex: 1; min-width: 0; }
+  .ln.empty .src::after { content: ' '; }
+  .pv { background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
+  .pv-h { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border-soft); }
+  .pv-h b { font-weight: 600; } .pv-h .sp { flex: 1; }
+  .code { margin: 0; padding: 8px 0; font: 12.5px/1.65 ui-monospace, "Cascadia Mono", Consolas, monospace; tab-size: 4; overflow: auto; max-height: min(52vh, 460px); background: var(--bg-base); }
+  .ln { display: flex; padding-right: 12px; white-space: pre; border-left: 3px solid transparent; }
+  .ln .no { width: 40px; flex: none; text-align: right; padding-right: 12px; color: var(--muted); user-select: none; opacity: .7; }
+  .ln.diff { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .ln.flash { animation: flash 1.3s ease-out; }
+  @keyframes flash { 0% { background: color-mix(in srgb, var(--warning) 40%, transparent); } 100% { background: transparent; } }
+  .k { color: var(--syn-kw); } .ty { color: var(--syn-type); } .an { color: var(--syn-ann); } .s { color: var(--syn-str); } .nm { color: var(--syn-num); }
+  .pv-f { padding: 7px 12px; border-top: 1px solid var(--border-soft); color: var(--muted); font-size: 12px; display: flex; gap: 12px; align-items: center; }
+
+  /* ── search results & notes ───────────────────────────── */
+  .res { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border-soft); padding: 10px 16px; }
+  .res:hover, .res.sel { background: var(--bg-hover); }
+  .res .path { color: var(--muted); font-size: 12px; }
+  .res .what { font-weight: 500; }
+  .notes { position: absolute; right: 18px; top: 58px; width: 340px; z-index: 20; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: 0 12px 34px rgba(0,0,0,.4); max-height: 70vh; overflow: auto; }
+  .notes h4 { margin: 0 0 6px; font-size: 13px; }
+  .notes ul { margin: 0 0 12px; padding-left: 18px; color: var(--text-2); }
+  .notes li { margin: 3px 0; }
+  .toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.4); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50; }
+  .toast.on { opacity: 1; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="modal" role="dialog" aria-label="Settings" style="position:relative">
+  <div class="m-head">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    <h1>Settings</h1>
+    <span class="chip new">bozza 2.0</span>
+    <span class="sp"></span>
+    <button class="btn ghost sm" id="btn-notes" aria-expanded="false">Note di design</button>
+    <button class="btn ghost sm" id="btn-theme" title="Tema chiaro/scuro">Tema</button>
+  </div>
+
+  <div class="m-body">
+    <nav class="nav" aria-label="Settings sections">
+      <div class="search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="q" type="search" placeholder="Cerca nei settings…" autocomplete="off" aria-label="Search settings">
+        <kbd id="q-kbd">Ctrl K</kbd>
+      </div>
+      <div class="tree" id="tree"></div>
+    </nav>
+    <main class="page" id="page"></main>
+  </div>
+
+  <div class="m-foot">
+    <button class="btn ghost" id="btn-reset-page">Ripristina questa pagina</button>
+    <span class="sp"></span>
+    <span style="color:var(--muted)" id="foot-info"></span>
+    <button class="btn primary" id="btn-done">Done</button>
+  </div>
+
+  <aside class="notes hidden" id="notes" aria-label="Design notes">
+    <h4>Cosa cambia rispetto a oggi</h4>
+    <ul>
+      <li><b>Ricerca globale</b> (<kbd>Ctrl K</kbd>): trova qualsiasi opzione per nome o descrizione, anche dentro il Formatter, e ci porta con la riga evidenziata.</li>
+      <li><b>Ciò che è solo Java sta sotto Java.</b> Completamento intelligente, ghost text sul codice, apprendimento, inlay hints, usi, profiler: sotto <i>Linguaggi › Java</i>. In <i>Intelligenza › Completamento</i> resta solo ciò che vale per ogni file (popup, filtro, ghost text e modello locale).</li>
+      <li><b>Framework sotto il linguaggio.</b> Spring, JPA, MyBatis, Struts sotto Java; Bevy sotto Rust. Come oggi compaiono solo dove il progetto li usa.</li>
+      <li><b>Anteprime dove aiutano</b>: Aiuti nell'editor e Stile del codice mostrano l'effetto di ogni interruttore, come il Formatter.</li>
+      <li><b>Voce</b> ha i campi che mancavano: motore, modello (tiny … large-v3), cartella dei modelli, microfono, tasto, silenzio, voce e velocità di lettura. Marcati «proposta».</li>
+      <li><b>Scope in testa alla pagina</b> (Globale / Questo progetto) per le pagine che hanno entrambi i livelli.</li>
+      <li><b>Righe più leggibili</b>: titolo + descrizione, controlli a destra, pallino sulle modificate, reset al passaggio, «Solo modificate».</li>
+    </ul>
+    <h4>Formatter</h4>
+    <ul>
+      <li><b>Tab a pillola</b> come adesso, otto gruppi (Indentazione · Graffe · Spaziatura · A capo · Righe vuote · Import · Commenti · Riscritture), frecce ←/→ per spostarsi, contatore delle modifiche per gruppo.</li>
+      <li><b>Preset</b> di partenza e «Rileva dal progetto».</li>
+      <li><b>Anteprima viva</b>: la riga toccata lampeggia; <i>Confronta col default</i> segna a margine cosa cambia.</li>
+      <li><b>Proposta:</b> «After package and imports» diviso in due opzioni e «tra gruppi di import».</li>
+    </ul>
+    <h4>Da decidere</h4>
+    <ul>
+      <li>Il nome in italiano o inglese per le voci dell'albero?</li>
+      <li>«Project Configuration» resta separata, o diventa lo scope «Questo progetto» di ogni pagina?</li>
+    </ul>
+  </aside>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* ═══ Data ═══════════════════════════════════════════════════════════════════════════════
+   Ogni pagina ha sezioni di righe. Una riga: { k, label, desc, type, def, ... }.
+   Tipi: toggle · int · seg · select · text.  java:true → chip "Java" (solo dove serve). */
+const T = (k, label, desc, def, extra = {}) => ({ k, label, desc, type: 'toggle', def, ...extra });
+const N = (k, label, desc, def, min, max, suffix = '', extra = {}) => ({ k, label, desc, type: 'int', def, min, max, suffix, ...extra });
+const S = (k, label, desc, def, opts, extra = {}) => ({ k, label, desc, type: opts.length <= 3 ? 'seg' : 'select', def, opts, ...extra });
+const X = (k, label, desc, def, extra = {}) => ({ k, label, desc, type: 'text', def, ...extra });
+
+const ICON = {
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+  kbd: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  term: '<path d="m4 17 6-6-6-6M12 19h8"/>',
+  text: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  cursor: '<path d="M5 3l14 8-6 2-2 6z"/>',
+  find: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
+  fold: '<path d="M12 3v6M9 6l3 3 3-3M12 21v-6M9 18l3-3 3 3M4 12h16"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  coin: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5h4a1.8 1.8 0 0 1 0 3.5h-3a1.8 1.8 0 0 0 0 3.5h4"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',
+  wand: '<path d="m15 4 5 5L8 21l-5-5zM14 5l5 5"/>',
+  ruler: '<path d="M3 17 17 3l4 4L7 21zM8 12l2 2M11 9l2 2M14 6l2 2"/>',
+  tag: '<path d="M3 12V3h9l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
+  bug: '<path d="M8 8h8v8a4 4 0 0 1-8 0zM9 3l2 3M15 3l-2 3M3 11h5M16 11h5M4 19l4-2M20 19l-4-2"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 8h.01M7 17h.01"/>',
+  cube: '<path d="M12 2l9 5v10l-9 5-9-5V7z"/>',
+  flow: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M10 6.5h4a3 3 0 0 1 3 3V14"/>',
+  coffee: '<path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 9h2a2 2 0 0 1 0 4h-2M7 3v2M11 3v2"/>',
+  flask: '<path d="M9 3h6M10 3v6L4 19a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3l-6-10V3"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>',
+  undo: '<path d="M3 7v6h6M3 13a9 9 0 1 0 3-7"/>',
+};
+const ic = (n) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
+
+/* Formatter: gruppi → opzioni. `tag` collega l'opzione alle righe dell'anteprima che tocca. */
+const FMT_GROUPS = [
+  { id: 'ind', label: 'Indentazione', rows: [
+    N('f.indent', 'Dimensione del rientro', 'Spazi per ogni livello di annidamento.', 4, 2, 8, '', { tag: 'indent', layer: 'editorconfig' }),
+    T('f.tabs', 'Usa tabulazioni', 'Il rientro è un carattere di tab invece di spazi.', false, { tag: 'indent' }),
+    N('f.cont', 'Rientro delle continuazioni', 'Di quanto rientra una riga che continua un\'espressione.', 8, 2, 12, '', { noPreview: true }),
+    T('f.case', 'Rientra i case negli switch', 'I case stanno un livello dentro lo switch.', true, { noPreview: true }),
+  ]},
+  { id: 'brace', label: 'Graffe', rows: [
+    S('f.brace', 'Posizione della graffa di apertura', 'Sulla stessa riga del costrutto, o a capo.', 'eol', [['eol', 'Stessa riga'], ['next', 'A capo']], { tag: 'brace' }),
+    T('f.force', 'Graffe obbligatorie negli if', 'Un if senza graffe riceve il blocco. È una riscrittura: parte spenta.', false, { tag: 'force', rewrite: true }),
+    S('f.else', '«else» e «catch»', 'Sulla riga della graffa che chiude, o a capo.', 'cuddled', [['cuddled', 'Stessa riga'], ['own', 'A capo']], { noPreview: true }),
+  ]},
+  { id: 'space', label: 'Spaziatura', rows: [
+    T('f.paren', 'Spazio prima della parentesi di if / for', 'Scrive «if (x)» invece di «if(x)».', true, { tag: 'paren' }),
+    T('f.op', 'Spazi attorno agli operatori', 'Scrive «a * b» invece di «a*b».', true, { tag: 'op' }),
+    T('f.comma', 'Spazio dopo la virgola', 'Negli argomenti e nei parametri.', true, { tag: 'comma' }),
+    T('f.cast', 'Spazio dopo il cast', 'Scrive «(String) x» invece di «(String)x».', true, { noPreview: true }),
+  ]},
+  { id: 'wrap', label: 'A capo', rows: [
+    N('f.width', 'Larghezza massima', 'Oltre questa colonna il formatter va a capo dove può.', 120, 80, 200, '', { noPreview: true }),
+    S('f.chain', 'Chiamate a catena', 'Quando mandare a capo `.map().filter()`.', 'long', [['never', 'Mai'], ['long', 'Se troppo lunga'], ['always', 'Sempre']], { noPreview: true }),
+    S('f.params', 'Parametri di metodo', 'Quando mettere un parametro per riga.', 'long', [['never', 'Mai'], ['long', 'Se troppo lunga'], ['always', 'Sempre']], { noPreview: true }),
+  ]},
+  { id: 'blank', label: 'Righe vuote', rows: [
+    N('f.pkg', 'Dopo la riga package', 'Righe vuote forzate sotto «package». 0 lascia com\'è scritto.', 1, 0, 3, '', { tag: 'pkg', proposal: true }),
+    N('f.imp', 'Dopo gli import', 'Righe vuote forzate sotto l\'ultimo import.', 1, 0, 3, '', { tag: 'imp', proposal: true }),
+    N('f.member', 'Tra i membri', 'Righe vuote prima di ogni metodo dopo il primo membro.', 1, 0, 2, '', { tag: 'member' }),
+    N('f.maxblank', 'Righe vuote consecutive', 'Il massimo che resta; 0 le toglie tutte.', 2, 0, 5, '', { noPreview: true }),
+  ]},
+  { id: 'imports', label: 'Import', rows: [
+    T('f.sort', 'Ordina gli import', 'In ordine alfabetico, con il pacchetto java prima degli altri. Riscrittura.', false, { tag: 'imp', rewrite: true }),
+    T('f.group', 'Riga vuota tra gruppi di import', 'Separa java.* da org.* quando gli import sono ordinati.', false, { tag: 'imp', dependsOn: 'f.sort', proposal: true }),
+    N('f.star', 'Usa «*» da N import in su', 'Per lo stesso pacchetto. 0 non usa mai l\'asterisco.', 0, 0, 99, '', { noPreview: true, rewrite: true }),
+    T('f.unused', 'Rimuovi gli import inutilizzati', 'Solo quelli che nessun nome del file usa. Riscrittura.', false, { noPreview: true, rewrite: true }),
+  ]},
+  { id: 'comments', label: 'Commenti', rows: [
+    T('f.slash', 'Spazio dopo «//»', 'Scrive «// testo» invece di «//testo».', true, { noPreview: true }),
+    T('f.javadoc', 'Allinea i tag javadoc', '@param e @return in colonna.', false, { noPreview: true }),
+  ]},
+  { id: 'rewrite', label: 'Riscritture', rows: [
+    T('f.final', 'Variabili locali final', 'Aggiunge «final» alle locali che non vengono riassegnate. Riscrittura.', false, { tag: 'final', rewrite: true }),
+    T('f.trailing', 'Togli gli spazi a fine riga', 'Anche dentro i commenti.', true, { noPreview: true }),
+    T('f.eof', 'Una riga vuota a fine file', 'Il file finisce con un a capo.', true, { noPreview: true }),
+  ]},
+];
+const PRESETS = [
+  { id: 'min', name: 'Solo indentazione', hint: 'Come oggi: non riscrive nulla', vals: {} },
+  { id: 'classic', name: 'Classico', hint: 'Graffe a capo, 2 righe dopo gli import', vals: { 'f.brace': 'next', 'f.imp': 2, 'f.sort': true, 'f.group': true } },
+  { id: 'compact', name: 'Compatto', hint: 'Rientro 2, nessuna riga extra', vals: { 'f.indent': 2, 'f.pkg': 0, 'f.imp': 1, 'f.member': 1, 'f.force': false } },
+];
+
+/* Pagine. `scoped` → ha lo scope Globale / Questo progetto. */
+const PAGES = [
+  { g: 'Generale', id: 'appearance', label: 'Aspetto', icon: 'eye', desc: 'Tema, densità e animazioni dell\'interfaccia.', sections: [
+    { title: 'Tema', rows: [
+      S('a.theme', 'Tema', 'Il tema dell\'interfaccia e dell\'editor.', 'Arbor Dark', ['Arbor Dark', 'Arbor Light', 'Nord', 'Solarized']),
+      S('a.density', 'Densità', 'Quanto sono compatte liste e righe.', 'Normale', [['c', 'Compatta'], ['n', 'Normale'], ['r', 'Comoda']].map(([a,b])=>b)),
+      N('a.scale', 'Zoom dell\'interfaccia', 'Ingrandisce testo e controlli di tutta la finestra.', 100, 80, 150, '%'),
+    ]},
+    { title: 'Animazioni', rows: [
+      T('a.anim', 'Animazioni', 'Transizioni di pannelli, popup e finestre.', true),
+      T('a.reduce', 'Riduci il movimento', 'Sostituisce gli scorrimenti con dissolvenze.', false),
+    ]},
+  ]},
+  { g: 'Generale', id: 'keys', label: 'Tastiera', icon: 'kbd', desc: 'Scorciatoie e modalità di input.', sections: [
+    { title: 'Input', rows: [
+      T('k.keystrokes', 'Mostra i tasti premuti', 'Un\'etichetta con la scorciatoia usata, utile in registrazione.', false),
+      S('k.keymap', 'Mappa tasti', 'Il set di scorciatoie di partenza.', 'IntelliJ', ['IntelliJ', 'VS Code', 'Emacs']),
+    ]},
+  ]},
+  { g: 'Generale', id: 'term', label: 'Terminali', icon: 'term', desc: 'Le shell del terminale integrato.', sections: [
+    { title: 'Shell', rows: [
+      S('t.shell', 'Shell predefinita', 'Quella che si apre con un nuovo terminale.', 'PowerShell', ['PowerShell', 'Git Bash', 'cmd']),
+      N('t.scroll', 'Righe di scrollback', 'Quante righe tiene ogni terminale.', 5000, 500, 50000),
+    ]},
+  ]},
+
+  { g: 'Editor', id: 'display', label: 'Visualizzazione', icon: 'text', desc: 'Come appare il testo, valido per ogni linguaggio.', sections: [
+    { title: 'Testo', rows: [
+      N('e.font', 'Dimensione del carattere', 'Corpo del testo nell\'editor.', 14, 9, 28, 'px'),
+      T('e.nums', 'Numeri di riga', 'Mostra la colonna con i numeri.', true),
+      T('e.cur', 'Evidenzia la riga corrente', 'Una tinta leggera sulla riga col cursore.', true),
+      T('e.ws', 'Mostra gli spazi', 'Punti per gli spazi e frecce per le tab.', false),
+      N('e.margin', 'Margine destro', 'Colonna della linea guida. 0 la nasconde.', 120, 0, 200, ''),
+    ]},
+    { title: 'Margini e guide', rows: [
+      T('e.markers', 'Segnalazioni nella grondaia', 'Errori e avvisi accanto ai numeri di riga.', true),
+      T('e.change', 'Marcatori delle modifiche', 'Una barra colorata sulle righe cambiate rispetto a git.', true),
+      T('e.guides', 'Guide di indentazione', 'Linee verticali per ogni livello.', true),
+      T('e.sticky', 'Sticky scroll', 'Tiene in alto la firma del metodo e della classe in cui sei.', true),
+      T('e.overview', 'Panoramica nella barra di scorrimento', 'Mostra errori e modifiche lungo la barra.', true),
+      T('e.blame', 'Messaggio del commit nel Blame', 'Oltre all\'autore, il messaggio completo.', false),
+    ]},
+  ]},
+  { g: 'Editor', id: 'behaviour', label: 'Comportamento', icon: 'cursor', desc: 'Cursore, rientro e a capo.', sections: [
+    { title: 'Cursore', rows: [
+      S('b.cstyle', 'Stile', 'La forma del cursore.', 'Linea', ['Linea', 'Blocco', 'Sottolineato']),
+      T('b.blink', 'Lampeggia', 'Il cursore si accende e si spegne.', true),
+    ]},
+    { title: 'Rientro e a capo', rows: [
+      N('b.tab', 'Dimensione della tab', 'Larghezza di una tabulazione.', 4, 1, 8),
+      S('b.indent', 'Rientra con', 'Cosa inserisce il tasto Tab.', 'Spazi', ['Spazi', 'Tabulazioni']),
+      T('b.wrap', 'A capo automatico', 'Le righe lunghe vanno a capo invece di scorrere.', false),
+    ]},
+  ]},
+  { g: 'Editor', id: 'search', label: 'Ricerca e marcatori', icon: 'find', desc: 'Come cerca il campo Find e quali parole vengono evidenziate nei commenti.', sections: [
+    { title: 'Find', rows: [
+      S('s.dialect', 'Dialetto delle espressioni', 'Quale sintassi usa il campo quando le regex sono attive.', 'JavaScript', ['JavaScript', 'Java', 'Rust']),
+      T('s.regex', 'Espressioni regolari di default', 'Il campo parte con le regex accese.', false),
+    ]},
+    { title: 'Marcatori nei commenti', rows: [
+      T('s.mark', 'Evidenzia i marcatori', 'TODO, FIXME e simili nei commenti.', true),
+      X('s.words', 'Parole', 'Separate da virgola.', 'TODO, FIXME, HACK'),
+      T('s.case', 'Distingui maiuscole', 'TODO e todo sono diversi.', true),
+    ]},
+  ]},
+  { g: 'Editor', id: 'files', label: 'File e cronologia', icon: 'save', desc: 'Salvataggio automatico e cronologia locale.', sections: [
+    { title: 'Salvataggio', rows: [
+      S('fl.autosave', 'Salvataggio automatico', 'Quando il file viene scritto senza chiedere.', 'Dopo una pausa', ['Mai', 'Dopo una pausa', 'Al cambio di focus']),
+    ]},
+    { title: 'Cronologia locale', rows: [
+      T('fl.hist', 'Cronologia locale', 'Una copia di ogni versione salvata.', true),
+      N('fl.days', 'Conserva per', 'Giorni prima che una versione sia scartata.', 14, 1, 90, ' giorni'),
+      N('fl.size', 'Limite di spazio', 'Dimensione massima della cronologia.', 512, 64, 4096, ' MB'),
+    ]},
+  ]},
+  { g: 'Editor', id: 'folding', label: 'Riduzione', icon: 'fold', desc: 'Il folding del codice, per ogni linguaggio.', sections: [
+    { title: 'Folding', rows: [
+      T('fo.on', 'Abilita la riduzione del codice', 'Frecce nella grondaia per chiudere blocchi.', true),
+      T('fo.comments', 'Chiudi i commenti a blocco all\'apertura', 'Il commento lungo in testa resta chiuso.', false),
+    ]},
+  ]},
+
+  { g: 'Intelligenza', id: 'completion', label: 'Completamento', icon: 'list', desc: 'Il popup di suggerimenti e la riga grigia, per ogni linguaggio.',
+    note: 'Qui c\'è ciò che vale per <b>ogni</b> file. Ordinamento, ghost text e apprendimento che dipendono dal codice Java stanno in <b>Linguaggi › Java › Completamento</b>.',
+    tabs: [
+    { id: 'popup', label: 'Popup', sections: [
+      { title: 'Apertura', rows: [
+        T('c.auto', 'Apri mentre scrivi', 'Il popup compare da solo dopo qualche carattere.', true),
+        N('c.delay', 'Ritardo del popup', 'Quanto attende dopo l\'ultimo tasto.', 150, 0, 1000, ' ms'),
+      ]},
+      { title: 'Filtro', rows: [
+        T('c.case', 'Distingui maiuscole', 'Il filtro tratta «Map» e «map» come diversi.', false),
+        T('c.anim', 'Anima il popup', 'Una breve dissolvenza all\'apertura.', true),
+      ]},
+    ]},
+    { id: 'ghost', label: 'Ghost text', sections: [
+      { title: 'Riga grigia', rows: [
+        T('g.on', 'Mostra il ghost text', 'Una continuazione in grigio, accettata con Tab.', true),
+        T('g.model', 'Finisci la riga col modello locale', 'Usa il modello scaricato in locale.', false),
+        X('g.dir', 'Cartella del modello', 'Dove sta il modello scaricato.', ''),
+        N('g.conf', 'Sicurezza richiesta', 'Sotto questa soglia non propone nulla.', 70, 30, 99, '%'),
+      ]},
+    ]},
+  ]},
+  { g: 'Intelligenza', id: 'imber', label: 'Imber', icon: 'spark', desc: 'L\'assistente: connessione, conversazioni, cosa può toccare e quanto costa.', tabs: [
+    { id: 'conn', label: 'Connessione', sections: [{ title: 'Chiave', rows: [
+      X('i.key', 'Chiave API', 'Resta nel portachiavi di sistema, mai in un file.', ''),
+      S('i.model', 'Modello', 'Quello usato di default nelle conversazioni.', 'Sonnet', ['Haiku', 'Sonnet', 'Opus']),
+    ]}]},
+    { id: 'conv', label: 'Conversazioni', sections: [{ title: 'Storico', rows: [
+      T('i.keep', 'Conserva le conversazioni', 'Per progetto, in .arbor/.', true),
+      N('i.max', 'Messaggi in contesto', 'Più sono, più costa.', 40, 5, 200),
+    ]}]},
+    { id: 'acc', label: 'Accesso e strumenti', sections: [{ title: 'Cosa può fare', rows: [
+      T('i.write', 'Può modificare i file', 'Ogni modifica mostra un diff da approvare.', true),
+      T('i.run', 'Può eseguire comandi', 'Build e test, mai senza conferma.', false),
+    ]}]},
+    { id: 'cost', label: 'Modelli e costo', sections: [{ title: 'Limiti', rows: [
+      N('i.budget', 'Budget mensile', 'Avvisa quando lo superi.', 20, 0, 500, ' €'),
+    ]}]},
+  ]},
+  { g: 'Intelligenza', id: 'voice', label: 'Voce', icon: 'mic', desc: 'Dettatura e risposta vocale: quale motore, quale modello, con quale tasto.', sections: [
+    { title: 'Motore', rows: [
+      T('v.on', 'Abilita la voce', 'Il pulsante microfono nella barra.', false),
+      S('v.engine', 'Riconoscimento', 'In locale nulla lascia il computer; nel cloud è più preciso ma manda l\'audio.', 'Locale', ['Locale', 'Cloud'], { proposal: true }),
+      S('v.model', 'Modello', 'Più grande è, più capisce e più è lento. Si scarica alla prima scelta.', 'small', ['tiny', 'base', 'small', 'medium', 'large-v3'], { proposal: true }),
+      X('v.dir', 'Cartella dei modelli', 'Dove vengono scaricati. Vuota: la cartella dati di Arbor.', '', { proposal: true }),
+      S('v.lang', 'Lingua parlata', 'Quella del riconoscimento.', 'Italiano', ['Italiano', 'English', 'Rileva']),
+      S('v.device', 'Microfono', 'Il dispositivo di ingresso.', 'Predefinito', ['Predefinito', 'Cuffie USB', 'Microfono integrato']),
+    ]},
+    { title: 'Dettatura', rows: [
+      X('v.key', 'Tasto per parlare', 'Tenuto premuto mentre parli.', 'Ctrl+Shift+Space'),
+      T('v.vad', 'Fermati al silenzio', 'Smette di ascoltare quando smetti di parlare.', true),
+      N('v.silence', 'Silenzio che chiude la frase', 'Quanto deve durare.', 900, 300, 3000, ' ms'),
+      T('v.punct', 'Punteggiatura automatica', 'Virgole e punti messi dal modello.', true),
+    ]},
+    { title: 'Risposta vocale', rows: [
+      T('v.tts', 'Leggi le risposte di Imber', 'Una voce legge ciò che Imber scrive.', false),
+      S('v.voice', 'Voce', 'Tra quelle installate.', 'Elsa', ['Elsa', 'Diego', 'Isabella'], { proposal: true }),
+      N('v.rate', 'Velocità', 'Rispetto al normale.', 100, 60, 180, '%', { proposal: true }),
+    ]},
+  ]},
+
+  { g: 'Linguaggi', id: 'java', label: 'Java', icon: 'coffee', lang: 'var(--warning)', desc: 'Progetto e build: ciò che riguarda i sorgenti Java e Maven.', java: true, sections: [
+    { title: 'Sorgenti', rows: [
+      S('j.enc', 'Codifica predefinita', 'Per i file senza una codifica dichiarata.', 'UTF-8', ['UTF-8', 'ISO-8859-1', 'windows-1252']),
+      X('j.excl', 'Cartelle escluse', 'Non indicizzate né validate.', 'target, build, node_modules'),
+    ]},
+    { title: 'Maven', rows: [
+      T('j.net', 'Maven può usare la rete', 'Scarica dipendenze mancanti.', true),
+      T('j.central', 'Cerca versioni più nuove su Maven Central', 'Mostra l\'aggiornamento accanto alla dipendenza.', true),
+      T('j.vuln', 'Controlla le vulnerabilità note', 'Confronta le dipendenze con un database di CVE.', false),
+    ]},
+    { title: 'Indice e validazione', rows: [
+      T('j.rebuild', 'Ricostruisci l\'indice all\'apertura', 'Più lento all\'avvio, sempre fresco.', false),
+      T('j.validate', 'Valida il progetto all\'apertura', 'Cerca gli errori in tutto il progetto.', true),
+      N('j.vthreads', 'Thread per la validazione', 'Più thread, più rapida e più rumorosa.', 4, 1, 16),
+      N('j.ithreads', 'Thread per l\'indice', 'Lo stesso per l\'indicizzazione.', 4, 1, 16),
+      N('j.jvm', 'Ferma la JVM dopo', 'Minuti di inattività.', 10, 1, 120, ' min'),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'jaide', label: 'Aiuti nell\'editor', icon: 'wand', parent: 'java', java: true, preview: 'aids',
+    desc: 'Ciò che l\'editor aggiunge al codice Java senza che lo scriva tu. L\'anteprima mostra l\'effetto di ogni interruttore.',
+    moved: [
+      'Inlay hints, Conteggio degli usi, Indicazioni del profiler — prima in Editor › Editor',
+      'Chiudi gli import all\'apertura — prima in Editor › Folding',
+    ], sections: [
+    { title: 'Nel testo', rows: [
+      T('ja.inlay', 'Inlay hints', 'Nomi dei parametri e tipi dedotti accanto al codice.', true, { tag: 'inlay' }),
+      T('ja.usages', 'Conteggio degli usi', 'Sopra ogni metodo e classe, quante volte è usato.', true, { tag: 'usages' }),
+      T('ja.prof', 'Indicazioni del profiler', 'Tempi e allocazioni sulle righe misurate.', true, { tag: 'prof' }),
+    ]},
+    { title: 'Import', rows: [
+      T('ja.foldimp', 'Chiudi gli import all\'apertura', 'Il blocco degli import resta ridotto a una riga.', true, { tag: 'foldimp' }),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'jcomp', label: 'Completamento', icon: 'list', parent: 'java', java: true,
+    desc: 'Come il popup e la riga grigia ragionano sul codice Java: cosa sale in cima, cosa viene copiato dal progetto, cosa viene imparato.',
+    moved: [
+      'Importa accettando un suggerimento, Ordina i tipi per import — prima in Editor › Completion',
+      'Tutta Smart suggestions, Ghost text (le voci che leggono codice Java) e Learning',
+    ], tabs: [
+    { id: 'popup', label: 'Popup', sections: [{ title: 'Import', rows: [
+      T('ja.autoimp', 'Importa accettando un suggerimento', 'Aggiunge l\'import del tipo scelto.', true),
+      T('ja.byimp', 'Ordina i tipi per ciò che il progetto importa', 'A parità di nome, vince il pacchetto più usato.', true),
+    ]}]},
+    { id: 'rank', label: 'Ordinamento', sections: [{ title: 'Cosa sale in cima', rows: [
+      T('c.members', 'Ordina i membri per ciò che il progetto chiama', 'Mai un filtro: cambia solo l\'ordine.', true),
+      T('c.seq', 'Impara le sequenze di chiamate', 'Dopo open() propone read().', true),
+      T('c.chain', 'Completamento a catena', 'Propone passi che arrivano a un tipo che serve.', true),
+      T('c.echo', 'Riecheggia il nome da riempire', 'Il nome di un parametro in cima agli argomenti.', true),
+      T('c.tpl', 'Modelli di istruzione', 'Propone intere istruzioni tipiche, come un for su una lista.', true),
+    ]}]},
+    { id: 'ghost', label: 'Ghost text', sections: [
+      { title: 'Cosa propone', rows: [
+        T('g.certain', 'Continuazioni certe', 'Solo quando c\'è una sola scelta sensata.', true),
+        T('g.copy', 'Copia righe dal progetto', 'Righe quasi identiche già scritte altrove.', true),
+        T('g.log', 'Completa le istruzioni di log', 'Il messaggio e gli argomenti del logger.', true),
+        T('g.names', 'Suggerisci nomi di variabile', 'Dal tipo e dal modo in cui il progetto li chiama.', true),
+        T('g.args', 'Suggerisci argomenti usuali', 'Quelli che il progetto passa di solito.', true),
+        T('g.create', 'Suggerisci argomenti di creazione', 'Per un new o un builder.', true),
+        T('g.repeat', 'Ripeti gli elementi di lista', 'In una lista già cominciata.', true),
+      ]},
+      { title: 'Controlli', rows: [
+        T('g.check', 'Verifica con Bennu', 'Scarta ciò che non compila.', true),
+        T('g.comments', 'Ignora il codice commentato', 'Non lo prende come esempio.', true),
+        T('g.three', 'Prova tre candidati', 'Più lento, più giusto.', false),
+      ]},
+    ]},
+    { id: 'learn', label: 'Apprendimento', sections: [{ title: 'Cosa ricorda', rows: [
+      T('l.count', 'Conta quanto spesso accetti i suggerimenti', 'Solo contatori, nessun testo.', true),
+      T('l.corr', 'Impara dalle correzioni', 'Quando cambi un suggerimento già accettato.', true),
+      T('l.text', 'Conserva anche il testo', 'Altrimenti restano solo i contatori.', false),
+      T('l.carry', 'Porta quello che impara tra i progetti', 'Altrimenti ogni progetto parte da zero.', false),
+    ]}]},
+  ]},
+  { g: 'Linguaggi', id: 'jstyle', label: 'Stile del codice', icon: 'wand', parent: 'java', java: true, scoped: true, preview: 'style',
+    desc: 'Come Bennu scrive il codice che genera. Per l\'aspetto di un file già scritto c\'è il Formatter. L\'anteprima è un metodo generato con questi valori.', sections: [
+    { title: 'Variabili', rows: [
+      T('js.final', 'Parametri e locali final', 'Nel codice generato.', false, { tag: 'final' }),
+      S('js.var', 'Locali con', 'Il tipo scritto per esteso, var o Lombok val.', 'Tipo', ['Tipo', 'var', 'val'], { tag: 'var' }),
+    ]},
+    { title: 'Forma', rows: [
+      T('js.switch', 'Switch con return', 'Un return per ramo invece di una variabile.', false, { tag: 'switch' }),
+      T('js.spaces', 'Spazi dentro le graffe', 'Per gli inizializzatori di array.', false, { tag: 'spaces' }),
+      T('js.blank', 'Riga vuota tra i membri', 'Nel codice generato.', true, { tag: 'blank' }),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'formatter', label: 'Formatter', icon: 'ruler', parent: 'java', java: true, scoped: true, formatter: true, desc: 'Come Alt+Shift+F riscrive un file Java, su una selezione e al salvataggio. Di base cambia solo il rientro; ogni riscrittura è un\'opzione.' },
+  { g: 'Linguaggi', id: 'jnaming', label: 'Nomi e ortografia', icon: 'tag', parent: 'java', java: true, scoped: true, desc: 'Convenzioni dei nomi e dizionario. Il progetto può dire diversamente da te.', sections: [
+    { title: 'Convenzioni', rows: [
+      S('jn.field', 'Campi', 'Come si scrive un campo.', 'camelCase', ['camelCase', 'snake_case', 'mPrefix']),
+      S('jn.const', 'Costanti', 'Come si scrive una costante.', 'UPPER_SNAKE', ['UPPER_SNAKE', 'camelCase']),
+    ]},
+    { title: 'Ortografia', rows: [
+      T('jn.spell', 'Controlla l\'ortografia', 'In commenti, stringhe e identificatori.', true),
+      S('jn.lang', 'Lingua del dizionario', 'Le parole accettate di base.', 'Italiano + English', ['Italiano', 'English', 'Italiano + English']),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'jtpl', label: 'Modelli e valori di test', icon: 'flask', parent: 'java', java: true, desc: 'I modelli di codice e i valori che Bennu dà ai campi nei test.', sections: [
+    { title: 'Modelli', rows: [
+      T('jt.live', 'Abbreviazioni nell\'editor', 'Scrivi «sout» e premi Tab.', true),
+      T('jt.post', 'Modelli postfix', '«x.var» diventa una dichiarazione.', true),
+    ]},
+    { title: 'Valori di test', rows: [
+      T('jt.values', 'Valori plausibili dal nome del campo', 'Un campo «email» riceve un indirizzo.', true),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'jrun', label: 'Esecuzione e debug', icon: 'bug', parent: 'java', java: true, desc: 'Le JDK installate e il debugger.', sections: [
+    { title: 'JDK', rows: [
+      X('jr.paths', 'Dove cercare le JDK', 'Cartelle, separate da virgola.', 'C:\\Program Files\\Java'),
+    ]},
+    { title: 'Debugger', rows: [
+      T('jr.fold', 'Raggruppa i frame delle librerie', 'Una riga per una serie di frame di framework.', true),
+      T('jr.step', 'Salta le classi dei framework', 'Lo step non entra in org.springframework.*', true),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'spring', label: 'Spring', icon: 'box', parent: 'java', fw: true, lang: 'var(--success)', desc: 'Presente perché il progetto usa Spring. Una pagina di framework compare solo dove il progetto lo usa.', sections: [
+    { title: 'Beans', rows: [
+      T('sp.gutter', 'Segni nella grondaia per i bean', 'Dove viene iniettato, chi lo definisce.', true),
+      T('sp.env', 'Mostra il valore delle proprietà', 'Accanto a ${chiave} nel codice.', true),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'jpa', label: 'JPA e Spring Data', icon: 'box', parent: 'java', fw: true, lang: 'var(--success)', desc: 'Presente perché il progetto usa JPA o Spring Data.', sections: [
+    { title: 'Query', rows: [
+      T('jp.hql', 'Colora le query dentro le stringhe', 'JPQL e SQL nativo con colori diversi.', true),
+      T('jp.derived', 'Controlla i nomi dei derived query', 'Un nome di proprietà sbagliato fallisce all\'avvio.', true),
+      T('jp.named', 'Segui le named query', 'Sottolinea e apre la definizione da `@Query(name = …)`.', true),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'mybatis', label: 'MyBatis', icon: 'box', parent: 'java', fw: true, lang: 'var(--info)', desc: 'Presente perché il progetto ha mapper MyBatis.', sections: [
+    { title: 'Mapper', rows: [
+      T('mb.sql', 'Colora l\'SQL nei mapper', 'Con i colori dell\'editor SQL.', true),
+      T('mb.check', 'Controlla gli id e i parametri', 'Un id senza metodo, un #{x} senza parametro.', true),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'struts', label: 'Struts e JSP', icon: 'flow', parent: 'java', fw: true, lang: 'var(--info)', desc: 'Presente perché il progetto usa Struts o JSP.', sections: [
+    { title: 'Azioni', rows: [
+      T('st.warn', 'Avvisa su class inesistenti', 'In un <action class="…">.', true),
+    ]},
+  ]},
+
+  { g: 'Linguaggi', id: 'rust', label: 'Rust', icon: 'cube', lang: 'var(--danger)', desc: 'Toolchain e controlli del codice Rust.', sections: [
+    { title: 'Toolchain', rows: [
+      S('r.chan', 'Canale', 'Quale toolchain usano build e controlli.', 'stable', ['stable', 'beta', 'nightly']),
+      T('r.clippy', 'Controlla con Clippy', 'Al posto di cargo check.', true),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'rstyle', label: 'Stile del codice', icon: 'wand', parent: 'rust', desc: 'Come Bennu scrive il codice Rust che genera; rustfmt resta il formatter.', sections: [
+    { title: 'Tipi generati', rows: [
+      T('r.derive', 'Aggiungi Debug ai tipi generati', 'Un #[derive(Debug)] su struct ed enum.', true),
+      S('r.vis', 'Visibilità', 'Quella dei membri generati.', 'pub(crate)', ['pub', 'pub(crate)', 'privata']),
+      T('r.doc', 'Commenti di documentazione', 'Un /// segnaposto sui pubblici.', true),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'rdebug', label: 'Debugger', icon: 'bug', parent: 'rust', desc: 'Come viene avviato e fermato un binario Rust sotto debug.', sections: [
+    { title: 'Avvio', rows: [
+      S('r.dbg', 'Debugger', 'Quello che avvia il binario.', 'lldb', ['lldb', 'gdb']),
+      T('r.break', 'Ferma al primo main', 'Un breakpoint all\'inizio del programma.', false),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'bevy', label: 'Bevy', icon: 'cube', parent: 'rust', fw: true, lang: 'var(--danger)', desc: 'Presente perché il progetto usa Bevy.', sections: [
+    { title: 'Esecuzione', rows: [
+      T('bv.brp', 'Connetti a BRP all\'avvio', 'Per ispezionare entità e risorse.', true),
+      T('bv.hot', 'Ricarica gli shader a caldo', 'Alla modifica del file.', true),
+    ]},
+  ]},
+  { g: 'Linguaggi', id: 'lsp', label: 'Language server', icon: 'server', desc: 'I server di linguaggio installati e dove trovarli.', sections: [
+    { title: 'Server', rows: [
+      T('ls.auto', 'Avvia i server all\'apertura', 'Solo per i linguaggi presenti nel progetto.', true),
+    ]},
+  ]},
+];
+
+/* ═══ State ══════════════════════════════════════════════════════════════════════════════ */
+const rowsOf = (p) => p.formatter ? FMT_GROUPS.flatMap((g) => g.rows) : p.tabs ? p.tabs.flatMap((t) => t.sections.flatMap((s) => s.rows)) : (p.sections || []).flatMap((s) => s.rows);
+const ALL = new Map();
+PAGES.forEach((p) => rowsOf(p).forEach((r) => ALL.set(r.k, { row: r, page: p })));
+
+const st = {
+  page: 'display', tab: {}, scope: {}, group: 'ind', onlyModified: false, compare: false,
+  glob: {}, proj: {},            // valori: globale e override di progetto
+  closed: {}, q: '', hit: null, preset: null, lastTag: null,
+};
+const EC = { 'f.indent': 2 };    // valori che imporrebbe un .editorconfig del progetto (finto, per la demo)
+
+const scopeOf = (p) => (p.scoped ? (st.scope[p.id] || 'global') : 'global');
+function valueOf(k, scope) {
+  const r = ALL.get(k).row;
+  // Layers, last wins: default < global < .editorconfig < project.
+  if (scope === 'project' && k in st.proj) return st.proj[k];
+  if (scope === 'project' && k in EC) return EC[k];
+  return k in st.glob ? st.glob[k] : r.def;
+}
+const layerOf = (k, scope) => (scope === 'project' ? (k in st.proj ? 'project' : k in EC ? 'editorconfig' : null) : null);
+const modified = (k, scope) => (scope === 'project' ? k in st.proj : (k in st.glob && st.glob[k] !== ALL.get(k).row.def));
+function setVal(k, v, scope) {
+  if (scope === 'project') {
+    if (v === valueOf(k, 'global') && !(k in EC)) delete st.proj[k]; else st.proj[k] = v;
+  } else if (v === ALL.get(k).row.def) delete st.glob[k]; else st.glob[k] = v;
+}
+function resetVal(k, scope) { if (scope === 'project') delete st.proj[k]; else delete st.glob[k]; }
+const pageById = (id) => PAGES.find((p) => p.id === id);
+
+/* ═══ Helpers ════════════════════════════════════════════════════════════════════════════ */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function hl(text) {
+  const q = st.q.trim();
+  if (!q) return esc(text);
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return esc(text);
+  return esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length));
+}
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1800); }
+
+/* ═══ Nav ════════════════════════════════════════════════════════════════════════════════ */
+function modifiedCount(p) {
+  const sc = scopeOf(p);
+  return rowsOf(p).filter((r) => modified(r.k, sc)).length;
+}
+function renderTree() {
+  const q = st.q.trim().toLowerCase();
+  const matchPages = q ? new Set(searchRows(q).map((m) => m.page.id)) : null;
+  const groups = [...new Set(PAGES.map((p) => p.g))];
+  const html = groups.map((g) => {
+    const items = PAGES.filter((p) => p.g === g && (!matchPages || matchPages.has(p.id)));
+    if (!items.length) return '';
+    const closed = !q && st.closed[g];
+    return `<div class="grp ${closed ? 'closed' : ''}">
+      <button class="grp-h" data-g="${g}" aria-expanded="${!closed}">
+        <svg class="chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">${ICON.chev}</svg>${g}
+      </button>
+      <div class="grp-items">${items.map((p, i) => {
+        const n = modifiedCount(p);
+        const prev = items[i - 1];
+        const label = p.fw && (!prev || prev.parent !== p.parent || !prev.fw) ? '<div class="fw-label">Framework</div>' : '';
+        return label + `<button class="item ${p.parent ? 'sub' : ''} ${st.page === p.id ? 'active' : ''}" data-p="${p.id}">
+          ${p.lang ? `<span class="lang" style="background:${p.lang}"></span>` : ic(p.icon)}
+          <span class="lbl">${hl(p.label)}</span>${n ? `<span class="count">${n}</span>` : ''}</button>`;
+      }).join('')}</div></div>`;
+  }).join('');
+  $('#tree').innerHTML = html || '<div class="nav-empty">Nessuna pagina corrisponde.</div>';
+}
+
+/* ═══ Rows ═══════════════════════════════════════════════════════════════════════════════ */
+function control(r, v, sc) {
+  const lock = '';
+  if (r.type === 'toggle') return `<button class="sw" role="switch" aria-checked="${v}" aria-label="${esc(r.label)}" data-k="${r.k}" ${lock}></button>`;
+  if (r.type === 'int') return `<span class="step" data-k="${r.k}"><button data-d="-1" aria-label="Diminuisci">−</button><span>${v}${esc(r.suffix || '')}</span><button data-d="1" aria-label="Aumenta">+</button></span>`;
+  if (r.type === 'seg') return `<span class="seg" data-k="${r.k}">${r.opts.map((o) => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<button aria-pressed="${v === val}" data-v="${esc(val)}">${esc(lab)}</button>`; }).join('')}</span>`;
+  if (r.type === 'select') return `<select data-k="${r.k}" aria-label="${esc(r.label)}">${r.opts.map((o) => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${v === val ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
+  return `<input class="txt" data-k="${r.k}" value="${esc(v)}" aria-label="${esc(r.label)}" placeholder="…">`;
+}
+function rowHtml(r, sc, javaChip) {
+  const v = valueOf(r.k, sc);
+  const layer = layerOf(r.k, sc);
+  const dep = r.dependsOn && !valueOf(r.dependsOn, sc);
+  const mod = modified(r.k, sc);
+  return `<div class="row ${dep ? 'dim' : ''} ${st.hit === r.k ? 'hit' : ''}" data-row="${r.k}">
+    <div class="l"><div class="t">${mod ? '<span class="dot" title="Modificata"></span>' : ''}${hl(r.label)}
+      ${javaChip ? '<span class="chip java">Java</span>' : ''}${r.rewrite ? '<span class="chip layer" title="Riscrive il codice">riscrittura</span>' : ''}
+      ${r.proposal ? '<span class="chip new">proposta</span>' : ''}
+      ${layer === 'project' ? '<span class="chip proj">progetto</span>' : layer === 'editorconfig' ? '<span class="chip layer" title="Deciso dal .editorconfig del progetto">.editorconfig</span>' : ''}</div>
+      <div class="d">${hl(r.desc)}</div></div>
+    <div class="c">${mod ? `<button class="reset" data-reset="${r.k}" title="${sc === 'project' ? 'Torna allo stile sotto il progetto' : 'Ripristina il valore di default'}" aria-label="Ripristina">${`<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">${ICON.undo}</svg>`}</button>` : ''}${control(r, v, sc)}</div>
+  </div>`;
+}
+function sectionsHtml(sections, sc, javaChip) {
+  return sections.map((s) => {
+    const rows = s.rows.filter((r) => !st.onlyModified || modified(r.k, sc));
+    if (!rows.length) return '';
+    return `<section class="sec"><div class="sec-h"><h3>${esc(s.title)}</h3></div><div class="card">${rows.map((r) => rowHtml(r, sc, javaChip)).join('')}</div></section>`;
+  }).join('') || '<p style="color:var(--muted)">Nessuna opzione modificata in questa pagina.</p>';
+}
+
+/* ═══ Formatter: anteprima viva ══════════════════════════════════════════════════════════ */
+const KW = /\b(package|import|public|private|protected|class|final|return|if|else|null|new|static|void|this)\b/;
+function highlightCode(line) {
+  return esc(line).replace(/(@\w+)|(&quot;[^&]*?&quot;)|\b(package|import|public|private|class|final|return|if|null|new|this|var)\b|\b([A-Z]\w*)\b|\b(\d+)\b/g,
+    (m, an, str, kw, ty, num) => an ? `<span class="an">${m}</span>` : str ? `<span class="s">${m}</span>` : kw ? `<span class="k">${m}</span>` : ty ? `<span class="ty">${m}</span>` : `<span class="nm">${m}</span>`);
+}
+function buildSource(o) {
+  const unit = o['f.tabs'] ? '\t' : ' '.repeat(o['f.indent']);
+  const out = [];
+  const L = (text, ...tags) => out.push({ text, tags });
+  const blank = (n, ...tags) => { for (let i = 0; i < n; i++) L('', ...tags); };
+  const open = (head, depth, ...tags) => {
+    const pad = unit.repeat(depth);
+    if (o['f.brace'] === 'next') { L(pad + head, 'brace', ...tags); L(pad + '{', 'brace'); } else L(pad + head + ' {', 'brace', ...tags);
+  };
+  const kwp = o['f.paren'] ? ' (' : '(';
+  L('package it.comune.gestionale.core.service;', 'pkg');
+  blank(o['f.pkg'], 'pkg');
+  const imps = ['org.springframework.stereotype.Service', 'java.util.Optional', 'java.util.List'];
+  const list = o['f.sort'] ? [...imps].sort((a, b) => (a.startsWith('java') === b.startsWith('java') ? a.localeCompare(b) : a.startsWith('java') ? -1 : 1)) : imps;
+  list.forEach((imp, i) => {
+    if (o['f.sort'] && o['f.group'] && i > 0 && list[i - 1].startsWith('java') && !imp.startsWith('java')) L('', 'imp');
+    L(`import ${imp};`, 'imp');
+  });
+  blank(o['f.imp'], 'imp');
+  L('@Service');
+  open('public class PraticaService', 0);
+  L(unit + 'private final PraticaRepository repository;');
+  blank(o['f.member'], 'member');
+  open('public PraticaService(PraticaRepository repository)', 1);
+  L(unit.repeat(2) + 'this.repository = repository;');
+  L(unit + '}');
+  blank(o['f.member'], 'member');
+  open('public Optional<Pratica> trova(Long id)', 1);
+  L(unit.repeat(2) + 'return repository.findById(id);');
+  L(unit + '}');
+  blank(o['f.member'], 'member');
+  const cm = o['f.comma'] ? ', ' : ',';
+  const mul = o['f.op'] ? ' * ' : '*';
+  open(`public List<Pratica> aperte(String stato${cm}int pagina)`, 1, 'comma');
+  const d2 = unit.repeat(2), d3 = unit.repeat(3);
+  if (o['f.force']) {
+    if (o['f.brace'] === 'next') { L(`${d2}if${kwp}stato == null)`, 'force', 'paren', 'brace'); L(d2 + '{', 'force', 'brace'); L(d3 + 'return List.of();', 'force'); L(d2 + '}', 'force'); }
+    else { L(`${d2}if${kwp}stato == null) {`, 'force', 'paren', 'brace'); L(d3 + 'return List.of();', 'force'); L(d2 + '}', 'force'); }
+  } else L(`${d2}if${kwp}stato == null) return List.of();`, 'force', 'paren');
+  L(`${d2}${o['f.final'] ? 'final ' : ''}String chiave = stato.trim();`, 'final');
+  L(`${d2}int limite = pagina${mul}20;`, 'op');
+  L(`${d2}return repository.findByStato(chiave${cm}limite);`, 'comma');
+  L(unit + '}');
+  L('}');
+  return out;
+}
+const fmtVals = (sc) => Object.fromEntries(FMT_GROUPS.flatMap((g) => g.rows).map((r) => [r.k, valueOf(r.k, sc)]));
+const DEFAULTS = Object.fromEntries(FMT_GROUPS.flatMap((g) => g.rows).map((r) => [r.k, r.def]));
+
+function previewHtml(sc, flashTag) {
+  const lines = buildSource(fmtVals(sc));
+  const base = buildSource(DEFAULTS).map((l) => l.text);
+  const pool = new Map(); base.forEach((t) => pool.set(t, (pool.get(t) || 0) + 1));
+  let changed = 0;
+  const body = lines.map((l, i) => {
+    let diff = false;
+    if (pool.get(l.text) > 0) pool.set(l.text, pool.get(l.text) - 1); else diff = true;
+    if (diff) changed++;
+    const flash = flashTag && l.tags.includes(flashTag) ? 'flash' : '';
+    return `<div class="ln ${st.compare && diff ? 'diff' : ''} ${flash}"><span class="no">${i + 1}</span><span>${highlightCode(l.text) || ' '}</span></div>`;
+  }).join('');
+  return { body, changed };
+}
+/** Lines of a preview as the shared code card: gutter number, source, optional right-hand note. */
+function codeCard(title, chip, lines, flash, foot) {
+  const body = lines.map((l, i) => {
+    const f = flash && l.tags && l.tags.includes(flash) ? 'flash' : '';
+    const code = highlightCode(l.text || '').replace(/\u0001(.*?)\u0002/g, '<span class="hint">$1</span>').replace(/\u0003(.*?)\u0004/g, '<span class="hint t">$1</span>');
+    return `<div class="ln ${f} ${l.text || l.html ? '' : 'empty'}"><span class="no">${i + 1}</span><span class="src">${l.html || code}</span>${l.after || ''}</div>`;
+  }).join('');
+  return `<div class="pv"><div class="pv-h"><b>${title}</b><span class="chip layer">${chip}</span></div><div class="code">${body}</div><div class="pv-f">${foot}</div></div>`;
+}
+
+/** Aiuti nell'editor: the Java sample as the editor draws it with each switch. */
+function aidsPreview(sc, flash) {
+  const v = (k) => valueOf(k, sc);
+  const L = [];
+  const add = (text, tags, extra = {}) => L.push({ text, tags, ...extra });
+  if (v('ja.foldimp')) add('import java.util.List;', ['foldimp'], { after: '<span class="fold">… +2 import</span>' });
+  else { add('import java.util.List;', ['foldimp']); add('import java.util.Optional;', ['foldimp']); add('import org.springframework.stereotype.Service;', ['foldimp']); }
+  add('');
+  add('@Service');
+  add('public class PraticaService {');
+  add('    private final PraticaRepository repository;');
+  add('');
+  if (v('ja.usages')) add('', ['usages'], { html: '<span class="lens">    4 usi</span>' });
+  add('    public List<Pratica> aperte(String stato, int pagina) {', [], v('ja.prof') ? { tags: ['prof'], after: '<span class="prof">● 38 ms</span>' } : {});
+  add(v('ja.inlay') ? '        var chiave\u0003: String\u0004 = stato.trim();' : '        var chiave = stato.trim();', ['inlay']);
+  add('        int limite = pagina * 20;');
+  add(v('ja.inlay') ? '        return repository.findByStato(\u0001stato:\u0002chiave, \u0001limite:\u0002limite);' : '        return repository.findByStato(chiave, limite);', ['inlay'],
+    v('ja.prof') ? { after: '<span class="prof cool">● 12 ms</span>' } : {});
+  add('    }');
+  add('}');
+  return codeCard('Anteprima', 'Java', L, flash, 'Gli stessi segni che l\'editor disegna sul codice vero.');
+}
+
+/** Stile del codice: a method as Bennu writes it with these values. */
+function stylePreview(sc, flash) {
+  const v = (k) => valueOf(k, sc);
+  const fin = v('js.final') ? 'final ' : '';
+  const kind = v('js.var');
+  const local = (type) => (kind === 'val' ? 'val' : kind === 'var' ? `${fin}var` : `${fin}${type}`);
+  const open = v('js.spaces') ? '{ ' : '{';
+  const close = v('js.spaces') ? ' }' : '}';
+  const L = [];
+  const add = (text, ...tags) => L.push({ text, tags });
+  add('/** Crea una pratica nello stato dato. */');
+  add(`public Pratica crea(${fin}String stato) {`, 'final');
+  add(`    ${local('Pratica')} nuova = new Pratica(stato);`, 'var', 'final');
+  add(`    ${local('String[]')} stati = new String[] ${open}"APERTA", "CHIUSA"${close};`, 'var', 'spaces');
+  add('    nuova.setStati(stati);');
+  add('    return nuova;');
+  add('}');
+  if (v('js.blank')) add('', 'blank');
+  add(`public int codice(${fin}String stato) {`, 'final');
+  if (v('js.switch')) {
+    add('    switch (stato) {', 'switch'); add('        case "APERTA":', 'switch'); add('            return 1;', 'switch');
+    add('        case "CHIUSA":', 'switch'); add('            return 2;', 'switch'); add('        default:', 'switch'); add('            return 0;', 'switch'); add('    }', 'switch');
+  } else {
+    add(`    ${fin}int codice;`.replace('final int codice;', 'int codice;'), 'switch');
+    add('    switch (stato) {', 'switch'); add('        case "APERTA":', 'switch'); add('            codice = 1;', 'switch'); add('            break;', 'switch');
+    add('        case "CHIUSA":', 'switch'); add('            codice = 2;', 'switch'); add('            break;', 'switch'); add('        default:', 'switch'); add('            codice = 0;', 'switch'); add('    }', 'switch');
+    add('    return codice;', 'switch');
+  }
+  add('}');
+  return codeCard('Anteprima', 'Java', L, flash, 'Il codice che generatori e modelli scrivono con questi valori.');
+}
+
+function formatterPage(p, sc) {
+  const g = FMT_GROUPS.find((x) => x.id === st.group) || FMT_GROUPS[0];
+  const counts = Object.fromEntries(FMT_GROUPS.map((x) => [x.id, x.rows.filter((r) => modified(r.k, sc)).length]));
+  const pv = previewHtml(sc, st.lastTag);
+  st.lastTag = null;
+  return `<div class="fmt">
+    <div>
+      <div class="presets" role="group" aria-label="Preset">${PRESETS.map((x) => `<button class="preset ${st.preset === x.id ? 'on' : ''}" data-preset="${x.id}"><b>${x.name}</b><small>${x.hint}</small></button>`).join('')}
+        <button class="preset" data-detect="1"><b>Rileva dal progetto…</b><small>Legge .editorconfig e il codice</small></button></div>
+      <div class="gnav" role="tablist" aria-label="Gruppi di opzioni del formatter">${FMT_GROUPS.map((x) => `<button role="tab" aria-selected="${x.id === g.id}" tabindex="${x.id === g.id ? 0 : -1}" data-group="${x.id}">${x.label}${counts[x.id] ? `<span class="n">${counts[x.id]}</span>` : ''}</button>`).join('')}</div>
+      <div class="card">${g.rows.filter((r) => !st.onlyModified || modified(r.k, sc)).map((r) => rowHtml(r, sc, false)).join('') || '<div class="row"><div class="l d">Nessuna opzione modificata in questo gruppo.</div></div>'}</div>
+      ${g.rows.some((r) => r.noPreview) ? '<p class="nolive">Le opzioni senza effetto nell\'esempio (frase troppo corta, nessun commento) agiscono sul file vero.</p>' : ''}
+    </div>
+    <div class="fmt-prev"><div class="pv">
+      <div class="pv-h"><b>Anteprima</b><span class="chip layer">Java</span><span class="sp"></span>
+        <label class="chk"><input type="checkbox" id="cmp" ${st.compare ? 'checked' : ''}> Confronta col default</label></div>
+      <div class="code" aria-label="Anteprima formattata">${pv.body}</div>
+      <div class="pv-f"><span>${pv.changed ? `${pv.changed} righe diverse dal default` : 'Identico al default'}</span></div>
+    </div></div>
+  </div>`;
+}
+
+/* ═══ Page ═══════════════════════════════════════════════════════════════════════════════ */
+function searchRows(q) {
+  q = q.toLowerCase();
+  const out = [];
+  ALL.forEach(({ row, page }) => {
+    const hay = (row.label + ' ' + row.desc + ' ' + page.label).toLowerCase();
+    if (hay.includes(q)) out.push({ row, page });
+  });
+  PAGES.forEach((p) => { if (p.label.toLowerCase().includes(q) && !out.some((o) => o.page === p)) out.push({ row: null, page: p }); });
+  return out;
+}
+function pathOf(p) {
+  const parent = p.parent ? pageById(p.parent) : null;
+  return [p.g, parent ? parent.label : null, p.label].filter(Boolean);
+}
+function renderPage() {
+  const p = pageById(st.page);
+  const sc = scopeOf(p);
+  const q = st.q.trim();
+  let html = '';
+  if (q) {
+    const found = searchRows(q);
+    html = `<div class="p-head"><div class="crumbs">Ricerca</div><div class="p-title"><h2>${found.length} risultati per «${esc(q)}»</h2></div></div>
+      <div class="p-scroll"><div class="card">${found.length ? found.slice(0, 40).map((m, i) => `<button class="res ${i === 0 ? 'sel' : ''}" data-go="${m.page.id}" data-hit="${m.row ? m.row.k : ''}">
+        <div class="what">${m.row ? hl(m.row.label) : hl(m.page.label) + ' <span class="path">(pagina)</span>'}</div>
+        <div class="path">${pathOf(m.page).map(esc).join(' › ')}${m.row ? ' — ' + hl(m.row.desc) : ''}</div></button>`).join('') : '<div class="row"><div class="l d">Nessun risultato. Prova con una parola più corta.</div></div>'}</div></div>`;
+    $('#page').innerHTML = html;
+    return;
+  }
+  const scopeSwitch = p.scoped ? `<span class="pill" role="group" aria-label="Scope">
+      <button aria-pressed="${sc === 'global'}" data-scope="global">Globale</button>
+      <button aria-pressed="${sc === 'project'}" data-scope="project">Questo progetto</button></span>` : '';
+  const tools = `<div class="p-tools">${scopeSwitch}
+      ${p.scoped && sc === 'project' ? `<span style="color:var(--muted)">Salvato in <code>.arbor/bennu/config.toml</code>: solo ciò che differisce.</span>` : ''}
+      <span style="flex:1"></span>
+      <label class="chk"><input type="checkbox" id="only-mod" ${st.onlyModified ? 'checked' : ''}> Solo modificate</label></div>`;
+  const head = `<div class="p-head">
+      <div class="crumbs">${pathOf(p).map(esc).join(' <span>›</span> ')}</div>
+      <div class="p-title"><h2>${esc(p.label)}</h2>${p.java ? '<span class="chip java">Java</span>' : ''}</div>
+      <p class="p-desc">${esc(p.desc)}</p>${tools}</div>`;
+  let body;
+  const javaChip = false;
+  if (p.formatter) body = `<div class="p-scroll"><div class="p-split">${formatterPage(p, sc)}</div></div>`;
+  else if (p.tabs) {
+    const cur = p.tabs.find((t) => t.id === st.tab[p.id]) || p.tabs[0];
+    const note = p.note ? `<div class="callout"><div>${p.note}</div></div>` : '';
+    const moved2 = p.moved ? `<div class="callout moved"><div><b>Spostate qui da altre pagine.</b> Funzionano solo su Java, quindi vivono con Java.<ul>${p.moved.map((m) => `<li>${esc(m)}</li>`).join('')}</ul></div></div>` : '';
+    body = `<div class="tabs" role="tablist">${p.tabs.map((t) => `<button class="tab ${t.id === cur.id ? 'active' : ''}" role="tab" aria-selected="${t.id === cur.id}" data-tab="${t.id}">${esc(t.label)}</button>`).join('')}</div>
+      <div class="p-scroll">${note}${cur.id === p.tabs[0].id ? moved2 : ''}${sectionsHtml(cur.sections, sc, javaChip)}</div>`;
+  } else {
+    const moved = p.moved ? `<div class="callout moved"><div><b>Spostate qui da altre pagine.</b> Funzionano solo su Java, quindi vivono con Java.<ul>${p.moved.map((m) => `<li>${esc(m)}</li>`).join('')}</ul></div></div>` : '';
+    const flash = st.lastTag; st.lastTag = null;
+    const left = `${moved}${sectionsHtml(p.sections, sc, javaChip)}`;
+    body = p.preview
+      ? `<div class="p-scroll"><div class="p-split"><div class="fmt"><div>${left}</div><div class="fmt-prev">${p.preview === 'aids' ? aidsPreview(sc, flash) : stylePreview(sc, flash)}</div></div></div></div>`
+      : `<div class="p-scroll">${left}</div>`;
+  }
+  $('#page').innerHTML = head + body;
+}
+function render() { renderTree(); renderPage(); $('#foot-info').textContent = `${[...ALL.keys()].filter((k) => k in st.glob).length} modificate globalmente · ${Object.keys(st.proj).length} nel progetto`; }
+
+function go(id, hit) {
+  const p = pageById(id);
+  st.q = ''; $('#q').value = ''; st.page = id; st.hit = hit || null; st.onlyModified = false;
+  if (hit) {
+    if (p.tabs) { const t = p.tabs.find((t) => t.sections.some((s) => s.rows.some((r) => r.k === hit))); if (t) st.tab[p.id] = t.id; }
+    if (p.formatter) { const g = FMT_GROUPS.find((g) => g.rows.some((r) => r.k === hit)); if (g) st.group = g.id; }
+  }
+  render();
+  if (hit) {
+    const el = $(`[data-row="${hit}"]`);
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setTimeout(() => { st.hit = null; const e = $(`[data-row="${hit}"]`); if (e) e.classList.remove('hit'); }, 1800);
+  }
+}
+
+/* ═══ Events ═════════════════════════════════════════════════════════════════════════════ */
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  const c = (s) => t.closest(s);
+  let el;
+  if ((el = c('[data-g]'))) { st.closed[el.dataset.g] = !st.closed[el.dataset.g]; renderTree(); return; }
+  if ((el = c('[data-p]'))) { go(el.dataset.p); return; }
+  if ((el = c('[data-go]'))) { go(el.dataset.go, el.dataset.hit); return; }
+  if ((el = c('[data-tab]'))) { st.tab[st.page] = el.dataset.tab; renderPage(); return; }
+  if ((el = c('[data-scope]'))) { st.scope[st.page] = el.dataset.scope; render(); return; }
+  if ((el = c('[data-group]'))) { st.group = el.dataset.group; renderPage(); return; }
+  if ((el = c('[data-preset]'))) {
+    const pr = PRESETS.find((x) => x.id === el.dataset.preset); const sc = scopeOf(pageById(st.page));
+    FMT_GROUPS.flatMap((g) => g.rows).forEach((r) => resetVal(r.k, sc));
+    Object.entries(pr.vals).forEach(([k, v]) => setVal(k, v, sc));
+    st.preset = pr.id; render(); toast(`Preset «${pr.name}» applicato`); return;
+  }
+  if (c('[data-detect]')) { toast('Rilevamento: qui comparirebbe il riepilogo di ciò che Bennu ha letto nel codice'); return; }
+  if ((el = c('[data-reset]'))) { const sc = scopeOf(pageById(st.page)); resetVal(el.dataset.reset, sc); render(); return; }
+  if ((el = c('.sw'))) { const sc = scopeOf(pageById(st.page)); const k = el.dataset.k; setVal(k, !valueOf(k, sc), sc); changed(k); return; }
+  if ((el = c('.step button'))) { const k = el.closest('.step').dataset.k; const r = ALL.get(k).row; const sc = scopeOf(pageById(st.page));
+    setVal(k, Math.min(r.max, Math.max(r.min, valueOf(k, sc) + Number(el.dataset.d))), sc); changed(k); return; }
+  if ((el = c('.seg button'))) { const k = el.closest('.seg').dataset.k; const sc = scopeOf(pageById(st.page)); setVal(k, el.dataset.v, sc); changed(k); return; }
+  if (c('#btn-theme')) { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'light' ? 'dark' : 'light'; return; }
+  if (c('#btn-notes')) { const n = $('#notes'); n.classList.toggle('hidden'); $('#btn-notes').setAttribute('aria-expanded', String(!n.classList.contains('hidden'))); return; }
+  if (c('#btn-done')) { toast('Done — in Arbor chiuderebbe la finestra'); return; }
+  if (c('#btn-reset-page')) {
+    const p = pageById(st.page); const sc = scopeOf(p); rowsOf(p).forEach((r) => resetVal(r.k, sc)); st.preset = 'min'; render(); toast(`«${p.label}» ripristinata`); return;
+  }
+});
+document.addEventListener('change', (e) => {
+  const t = e.target; const sc = scopeOf(pageById(st.page));
+  if (t.id === 'only-mod') { st.onlyModified = t.checked; renderPage(); return; }
+  if (t.id === 'cmp') { st.compare = t.checked; renderPage(); return; }
+  if (t.matches('select[data-k], input.txt[data-k]')) { setVal(t.dataset.k, t.value, sc); changed(t.dataset.k, true); }
+});
+function changed(k, keepFocus) {
+  const r = ALL.get(k).row;
+  if (r.tag) st.lastTag = r.tag;
+  st.preset = null;
+  render();
+}
+$('#q').addEventListener('input', (e) => { st.q = e.target.value; renderTree(); renderPage(); });
+$('#q').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { st.q = ''; e.target.value = ''; render(); e.target.blur(); }
+  if (e.key === 'Enter') { const first = $('.res'); if (first) first.click(); }
+});
+document.addEventListener('keydown', (e) => {
+  const tab = e.target.closest && e.target.closest('.gnav [role="tab"]');
+  if (tab && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+    const tabs = [...document.querySelectorAll('.gnav [role="tab"]')];
+    const next = tabs[(tabs.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+    e.preventDefault(); st.group = next.dataset.group; renderPage();
+    document.querySelector(`.gnav [data-group="${st.group}"]`).focus();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
+  if (e.key === 'Escape' && !$('#notes').classList.contains('hidden')) $('#notes').classList.add('hidden');
+  if (e.target.closest && e.target.closest('#tree') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    const items = [...document.querySelectorAll('#tree .item')]; const i = items.indexOf(document.activeElement);
+    if (i >= 0) { e.preventDefault(); (items[i + (e.key === 'ArrowDown' ? 1 : -1)] || items[i]).focus(); }
+  }
+});
+
+/* Parte con qualche modifica, perché la pagina si capisca: pallini, contatori, anteprima. */
+st.glob['f.imp'] = 2; st.glob['f.sort'] = true; st.glob['e.font'] = 15;
+render();
+</script>
+</body>
+</html>

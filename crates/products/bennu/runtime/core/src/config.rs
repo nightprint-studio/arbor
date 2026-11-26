@@ -77,6 +77,9 @@ pub struct BennuConfig {
     /// Collapse a file's import block when it opens (`import …`). `true` by default. Needs `folding_enabled`; an
     /// opening state, and a tab keeps whatever was done to the fold until it is closed.
     pub fold_imports: bool,
+    /// Also fold multi-line subqueries and CTE bodies in `.sql` files. `false` by default; object definitions and
+    /// blocks (`CREATE FUNCTION`, `BEGIN … END`, `DO $ … $`) always fold. Needs `folding_enabled`.
+    pub fold_sql_nested_queries: bool,
     /// Open the completion popup on its own while an identifier is being typed. `true` by default;
     /// off leaves completion to the explicit chord (`Ctrl+Space`, `Cmd+Shift+Space` on a Mac).
     pub completion_auto_popup: bool,
@@ -522,6 +525,22 @@ pub struct BennuConfig {
     /// checked/navigated against. Empty (the common case) → the binding is auto-resolved from the
     /// page's forms + the single reverse-lookup candidate.
     pub jsp_action_bindings: BTreeMap<String, String>,
+    /// Which class a **session / request attribute** is, for one JSP: `"<jsp path>#session.user"`
+    /// → the class's FQCN.
+    ///
+    /// A key written in Java (`session.put("user", …)`) is only typed automatically when every
+    /// write agrees. The same key is routinely a different object in another flow, and nothing in
+    /// the page says which — so the user picks, and the pick is stored per page.
+    pub jsp_session_choices: BTreeMap<String, String>,
+    /// Which declaration a **page variable** means on one JSP, when the page declares the name more than
+    /// once with different values — `"<jsp path>#helper"` → the chosen declaration's value expression
+    /// (`%{#session.dettaglio}`).
+    ///
+    /// A legacy page defines the helper it uses inside `<s:if>` / `<s:else>`, one declaration each, and
+    /// which one a reference means is a fact about the request, not about the text. Stored as the
+    /// expression rather than a position, so the pick survives edits above it and is ignored (not
+    /// misapplied) once no declaration has that expression.
+    pub jsp_var_choices: BTreeMap<String, String>,
     /// Which **dependencies contribute their Spring beans** to the Library beans view.
     ///
     /// Empty by default, and empty means no jar is ever opened — this reads a project's
@@ -997,6 +1016,7 @@ impl Default for BennuConfig {
             assistant: AssistantConfig::default(),
             fold_block_comments: false,
             fold_imports: true,
+            fold_sql_nested_queries: false,
             completion_auto_popup: true,
             completion_delay_ms: 150,
             completion_case_sensitive: false,
@@ -1109,6 +1129,8 @@ impl Default for BennuConfig {
             encoding_overrides: BTreeMap::new(),
             spring_property_files: BTreeMap::new(),
             jsp_action_bindings: BTreeMap::new(),
+            jsp_session_choices: BTreeMap::new(),
+            jsp_var_choices: BTreeMap::new(),
             library_beans: LibraryBeansConfig::default(),
             lsp: LspConfig::default(),
             cargo: CargoConfig::default(),
@@ -1166,6 +1188,14 @@ pub struct ProjectSession {
     /// Rows closed against their default, same keys as [`Self::expanded`]. Omitted when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub collapsed: Vec<String>,
+    /// Navigation history's **Back** stops (Ctrl+Alt+←), oldest first, each `"line:col:file"`.
+    /// Opaque here: the FE owns the format. Flat lists for the same array-of-tables reason as
+    /// [`Self::open_carets`]. Omitted when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nav_back: Vec<String>,
+    /// The **Forward** stops, same format as [`Self::nav_back`]. Omitted when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nav_forward: Vec<String>,
 }
 
 /// One named **workspace** — an ordered set of Java projects, each with its own editor session,
@@ -1573,6 +1603,25 @@ scroll = 42
         let old = parse_workspaces(older);
         assert_eq!(old.workspaces[0].projects[0].open_files.len(), 2);
         assert!(old.workspaces[0].projects[0].split_files.is_empty());
+    }
+
+    /// Back / Forward stops survive the TOML round trip (a Windows path's colon included), and a
+    /// project that has none writes nothing.
+    #[test]
+    fn navigation_stops_round_trip_and_an_empty_history_writes_nothing() {
+        let mut store = BennuWorkspaces {
+            active_id: "w1".to_string(),
+            workspaces: vec![ws("w1", "Backend", &["c:/a", "c:/b"])],
+        };
+        store.workspaces[0].projects[0].nav_back = vec!["12:5:c:/a/A.java".to_string(), "3:1:c:/a/B.java".to_string()];
+        store.workspaces[0].projects[0].nav_forward = vec!["40:2:c:/a/C.java".to_string()];
+
+        let text = toml::to_string_pretty(&store).expect("serializes");
+        let back = parse_workspaces(&text);
+        assert_eq!(back.workspaces[0].projects[0].nav_back, vec!["12:5:c:/a/A.java", "3:1:c:/a/B.java"]);
+        assert_eq!(back.workspaces[0].projects[0].nav_forward, vec!["40:2:c:/a/C.java"]);
+        assert!(back.workspaces[0].projects[1].nav_back.is_empty());
+        assert_eq!(text.matches("nav_back").count(), 1, "an empty list is not written");
     }
 
     /// The remembered tree rows survive the TOML round trip, are left out of the file when there

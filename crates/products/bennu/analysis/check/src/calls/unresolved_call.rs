@@ -76,7 +76,7 @@ use tree_sitter::Node;
 
 use crate::support::nodes::generated_names;
 use crate::support::resolve::type_binary;
-use crate::support::scopes::{scope_is_top_across_lambdas, single_top_level_type};
+use crate::support::scopes::{single_top_level_type, type_scopes_between};
 use crate::support::walk::{for_each_supertype, hierarchy_fully_known};
 
 /// `java.lang.Object`'s methods — callable bare from any class body. Hard-listed rather than trusted
@@ -191,6 +191,7 @@ pub fn unresolved_call_errors_in(
     }
 
     let mut out = Vec::new();
+    let mut nested_methods: std::collections::HashMap<usize, Option<HashSet<String>>> = std::collections::HashMap::new();
     for &n in nodes {
         if n.kind() != "method_invocation" {
             continue;
@@ -205,14 +206,22 @@ pub fn unresolved_call_errors_in(
         if name_node.has_error() {
             continue;
         }
-        // The call must bind to the top type — no nested / anonymous / local class in between, any of
-        // which could declare the method we're about to call missing. A lambda declares no methods and
-        // does not rebind `this`, so a bare call inside one binds exactly as it would outside.
-        if !scope_is_top_across_lambdas(n, top.node) {
-            continue;
-        }
+        // A nested, local or anonymous class between the call and the top type may inherit the method from a
+        // supertype of its own: each one is read below, and one that cannot be read silences the call. A lambda
+        // declares no methods and does not rebind `this`, so a bare call inside one binds as it would outside.
+        let Some(scopes) = type_scopes_between(n, top.node) else { continue };
         let Ok(name) = name_node.utf8_text(bytes) else { continue };
         if known.contains(name) {
+            continue;
+        }
+        let bound_by_nested = scopes.iter().any(|scope| {
+            nested_methods
+                .entry(scope.id())
+                .or_insert_with(|| nested_scope_methods(*scope, bytes, symbols, resolver))
+                .as_ref()
+                .is_none_or(|names| names.contains(name))
+        });
+        if bound_by_nested {
             continue;
         }
         out.push(
@@ -221,6 +230,47 @@ pub fn unresolved_call_errors_in(
         );
     }
     out
+}
+
+/// The method names a nested, local or anonymous type can be called by bare beyond the file's own: what its
+/// fully-known supertypes declare, an enum's `values` / `valueOf`, a record's accessors. `None` when they cannot
+/// all be read — a supertype that does not resolve, one whose hierarchy has a gap, or a Lombok generator on it.
+fn nested_scope_methods(scope: Node, bytes: &[u8], symbols: &FileSymbols, resolver: &dyn TypeResolver) -> Option<HashSet<String>> {
+    // An anonymous class is its `class_body`; the creation around it names the one supertype.
+    let site = if scope.kind() == "class_body" { bennu_java::prelude::parent_of(scope)? } else { scope };
+    let (mut supers, _) = crate::support::supertypes::override_site(site, bytes, symbols, resolver)?;
+    // Every supertype that is written must have resolved: a dropped one is exactly where the method may be.
+    if site.kind() != "object_creation_expression" && supers.len() != crate::support::supertypes::all(site, bytes).len() {
+        return None;
+    }
+    // The one nobody writes: an enum's `ordinal()` / `name()` are `Enum`'s, and must be readable to be known.
+    let implicit = match site.kind() {
+        "enum_declaration" => Some("java/lang/Enum"),
+        "record_declaration" => Some("java/lang/Record"),
+        _ => None,
+    };
+    if let Some(implicit) = implicit {
+        resolver.members_of(implicit)?;
+        supers.push(implicit.to_string());
+    }
+    if site.kind() != "object_creation_expression" && generated_names(site, bytes).calls {
+        return None;
+    }
+    let mut names = HashSet::new();
+    for s in &supers {
+        if !hierarchy_fully_known(resolver, s) {
+            return None;
+        }
+        for_each_supertype(resolver, s, &mut |_bn, cm| {
+            names.extend(cm.methods.iter().filter(|m| m.kind == MemberKind::Method).map(|m| m.name.clone()));
+        });
+    }
+    match site.kind() {
+        "enum_declaration" => names.extend(ENUM_IMPLICIT_METHODS.iter().map(|s| s.to_string())),
+        "record_declaration" => names.extend(crate::support::supertypes::record_components(site, bytes)),
+        _ => {}
+    }
+    Some(names)
 }
 
 #[cfg(test)]
@@ -451,10 +501,28 @@ mod tests {
         assert!(diags("Runnable r = () -> own(); Runnable i = () -> { inherited(); toString(); };").is_empty());
     }
 
-    /// The anonymous class, not the lambda, is what hides the binding.
+    /// The anonymous class, not the lambda, is where the name binds — and `Object` is read to the end, so a
+    /// name it does not have is missing there too.
     #[test]
-    fn a_lambda_inside_an_anonymous_class_is_still_skipped() {
+    fn a_lambda_inside_an_anonymous_class_is_judged_against_that_class() {
         let src = "package com.acme;\nclass C extends Base { void own() {} void m() { Object o = new Object() { void run() { Runnable r = () -> nothingAnywhere(); } }; } }";
+        let d = diags_with(src, &resolver());
+        assert_eq!(d.len(), 1, "{d:?}");
+    }
+
+    /// A nested class is judged too: the name is in none of what it can see.
+    #[test]
+    fn a_missing_call_inside_a_nested_class_is_flagged() {
+        let src = "package com.acme;\nclass C extends Base { void own() {} class In { void f() { nothingAnywhere(); own(); } } }";
+        let d = diags_with(src, &resolver());
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].contains("`nothingAnywhere`"), "{d:?}");
+    }
+
+    /// …but one whose supertype cannot be read may inherit it: nothing is said.
+    #[test]
+    fn a_nested_class_with_an_unreadable_supertype_is_not_judged() {
+        let src = "package com.acme;\nclass C extends Base { void own() {} class In extends Mystery { void f() { nothingAnywhere(); } } }";
         assert!(diags_with(src, &resolver()).is_empty());
     }
 

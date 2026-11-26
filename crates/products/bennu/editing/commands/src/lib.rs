@@ -13,6 +13,7 @@ pub mod catalog;
 pub mod compose;
 pub(crate) mod constructs;
 pub mod decl;
+pub mod docs;
 pub mod engine;
 pub mod expr;
 pub mod fuzzy;
@@ -20,6 +21,7 @@ pub mod grammar;
 pub mod habits;
 pub mod hints;
 pub mod inspect;
+pub mod intents;
 pub mod jpa;
 pub mod layout;
 pub mod measure;
@@ -40,5 +42,7 @@ pub mod words;
 mod knowledge_tests;
 #[cfg(test)]
 mod phrasebook_tests;
+#[cfg(test)]
+mod robustness_tests;
 #[cfg(test)]
 mod sort_tests;

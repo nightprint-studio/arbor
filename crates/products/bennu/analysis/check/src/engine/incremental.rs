@@ -149,7 +149,7 @@ pub fn check_file_resolved_incremental(
     // file. Keeping it is sound because an entry is replayed only when the structure, the resolver
     // revision and the body's own text hash the same as when it was stored, and a body with an error in
     // it cannot hash the same once the error is fixed.
-    let quarantine = crate::engine::quarantine::quarantine(root);
+    let quarantine = crate::engine::quarantine::quarantine(root, source);
     if quarantine == crate::engine::quarantine::Quarantine::WholeFile {
         stats.syntax_error = true;
         cache.stats = stats;
@@ -235,7 +235,17 @@ pub fn check_file_resolved_incremental(
     out.extend(resolved::per_body_diagnostics(&subject, &outside, &infer));
     stats.remainder_us = lap(&mut since);
 
-    *cache = IncrementalCache { structural_hash: structural, resolver_rev, bodies: new_bodies, stats };
+    if stats.syntax_error {
+        // A buffer with a parse error has a different set of bodies than the file it is a stage of — the
+        // broken member is left out — so what this run saw is not what the next clean run should be
+        // compared with. The cache is KEPT as the last clean run left it (the comment above is the
+        // argument for it being sound), and only the stats are this run's. Overwriting it here made every
+        // pause mid-expression cost the whole file its replay: the next clean run found two bodies where
+        // the cache held one, and recomputed all of them.
+        cache.stats = stats;
+    } else {
+        *cache = IncrementalCache { structural_hash: structural, resolver_rev, bodies: new_bodies, stats };
+    }
 
     finish(out)
 }

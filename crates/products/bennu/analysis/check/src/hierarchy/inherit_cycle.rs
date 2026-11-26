@@ -139,19 +139,27 @@ fn check_overrides(
     if annotated.is_empty() {
         return;
     }
-    let object_methods = crate::hierarchy::inheritance::object_method_names(resolver);
+    // What a type can override without writing a supertype: `Object`'s methods, plus — because a record
+    // declares its components' accessors (an `@Override` on one is legal) and an enum extends `Enum` — those.
+    // An enum whose `Enum` cannot be read is not judged: what it inherits is not known.
+    let mut object_methods = crate::hierarchy::inheritance::object_method_names(resolver);
+    match n.kind() {
+        "record_declaration" => object_methods.extend(crate::support::supertypes::record_components(n, bytes)),
+        "enum_declaration" => match resolver.members_of("java/lang/Enum") {
+            Some(cm) => object_methods.extend(cm.methods.iter().map(|m| m.name.clone())),
+            None => return,
+        },
+        _ => {}
+    }
     let written_supers = crate::support::supertypes::all(n, bytes);
     if written_supers.is_empty() {
-        // Records override their implicit accessors and enums inherit `Enum`: only a plain class
-        // with nothing written after its name has `Object` as its whole hierarchy.
-        if n.kind() == "class_declaration" {
-            for (_, name_node, name) in &annotated {
-                if !object_methods.contains(name) {
-                    out.push(CheckId::OverrideOverridesNothing.at(
-                        *name_node,
-                        "Method does not override or implement a method from a supertype",
-                    ));
-                }
+        // Nothing written after its name: `Object` (and what the line above added) is the whole hierarchy.
+        for (_, name_node, name) in &annotated {
+            if !object_methods.contains(name) {
+                out.push(CheckId::OverrideOverridesNothing.at(
+                    *name_node,
+                    "Method does not override or implement a method from a supertype",
+                ));
             }
         }
         return;
@@ -164,11 +172,7 @@ fn check_overrides(
 /// of the two fixes. A `static` one is reported here, at once: it overrides nothing by definition.
 fn annotated_overrides<'t>(body: Node<'t>, bytes: &[u8], out: &mut Vec<Diagnostic>) -> Vec<(Node<'t>, Node<'t>, String)> {
     let mut annotated = Vec::new();
-    let mut mc = body.walk();
-    for m in body.named_children(&mut mc) {
-        if m.kind() != "method_declaration" {
-            continue;
-        }
+    for m in crate::support::supertypes::declared_methods(body) {
         let Some(annotation) = override_annotation(m, bytes) else { continue };
         let Some(name_node) = m.child_by_field_name("name") else { continue };
         let Ok(name) = name_node.utf8_text(bytes) else { continue };
@@ -497,9 +501,11 @@ mod tests {
         assert!(d[0].contains("does not override or implement"), "{d:?}");
     }
 
-    /// Same name, different arity across the hierarchy → we still SKIP (name match = might override).
+    /// Same name, but no declaration in the hierarchy takes that many parameters → javac's own error:
+    /// `run(int)` is an overload of `run()`, not an override of it. Arity is the one thing compared
+    /// (erased generics and covariant returns are legal overrides), so the same arity is left alone.
     #[test]
-    fn same_name_different_arity_is_not_flagged() {
+    fn same_name_different_arity_is_flagged_and_the_same_arity_is_not() {
         let mut members = HashMap::new();
         members.insert("java/lang/Object".to_string(), cm(None, &[], vec![], ClassFlags::default()));
         members.insert(
@@ -511,9 +517,14 @@ mod tests {
             .map(|(s, b)| (s.to_string(), b.to_string()))
             .collect();
         let r = MapResolver { members, simple };
-        // run(int) vs Base.run() — different arity, but name matches → conservative skip.
+        // run(int) vs Base.run() — an overload, and `@Override` on it is what javac rejects.
         let src = "package com.acme; class X extends Base { @Override public void run(int a) {} }";
-        assert!(diags(src, &r).is_empty(), "{:?}", diags(src, &r));
+        let d = diags(src, &r);
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].contains("does not override or implement"), "{d:?}");
+        // run() against Base.run() overrides it.
+        let ok = "package com.acme; class X extends Base { @Override public void run() {} }";
+        assert!(diags(ok, &r).is_empty(), "{:?}", diags(ok, &r));
     }
 
     /// `@Override` where a supertype is UNRESOLVABLE does NOT flag (conservative).

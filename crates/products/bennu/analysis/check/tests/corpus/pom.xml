@@ -35,6 +35,7 @@
     <module>clean8gaps</module>
     <module>clean21</module>
     <module>lombok8</module>
+    <module>lombok8bad</module>
   </modules>
 
   <properties>

@@ -123,6 +123,8 @@ corpus/cast/CastLossyBad.java:38:26: compiler.err.prob.found.req
 corpus/cast/CastLossyBad.java:42:27: compiler.err.prob.found.req
 corpus/cast/CastLossyBad.java:46:29: compiler.err.prob.found.req
 corpus/cast/CastLossyBad.java:50:16: compiler.err.prob.found.req
+corpus/cast/CastTernaryBad.java:6:27: compiler.err.prob.found.req
+corpus/cast/CastTernaryBad.java:11:23: compiler.err.prob.found.req
 corpus/condition/ConditionBad.java:6:13: compiler.err.prob.found.req
 corpus/condition/ConditionBad.java:12:16: compiler.err.prob.found.req
 corpus/condition/ConditionBad.java:18:22: compiler.err.prob.found.req
@@ -224,6 +226,8 @@ corpus/flow/FlowReturnBad.java:16:95: compiler.err.missing.ret.stmt
 corpus/flow/FlowReturnBad.java:18:113: compiler.err.missing.ret.stmt
 corpus/flow/FlowReturnBad.java:20:83: compiler.err.missing.ret.stmt
 corpus/flow/FlowReturnBad.java:22:69: compiler.err.prob.found.req
+corpus/generic/CallReturnBad.java:15:30: compiler.err.prob.found.req
+corpus/generic/CallReturnBad.java:19:46: compiler.err.prob.found.req
 corpus/generic/GenericArityBad.java:13:13: compiler.err.wrong.number.type.args
 corpus/generic/GenericArityBad.java:17:12: compiler.err.wrong.number.type.args
 corpus/generic/GenericArityBad.java:21:13: compiler.err.wrong.number.type.args
@@ -267,6 +271,9 @@ corpus/generic/GenericExplicitBad.java:18:27: compiler.err.cant.apply.symbol.noa
 corpus/generic/GenericExplicitBad.java:22:13: compiler.err.cant.apply.symbol.noargs
 corpus/generic/GenericExplicitBad.java:26:13: compiler.err.cant.apply.symbol.noargs
 corpus/generic/GenericExplicitBad.java:26:15: compiler.err.type.found.req
+corpus/generic/GenericJoiningBad.java:11:30: compiler.err.cant.apply.symbols
+corpus/generic/GenericJoiningBad.java:15:32: compiler.err.cant.apply.symbols
+corpus/generic/GenericJoiningBad.java:19:59: compiler.err.cant.apply.symbols
 corpus/generic/GenericReifyBad.java:14:46: compiler.err.generic.throwable
 corpus/generic/GenericReifyBad.java:18:20: compiler.err.type.found.req
 corpus/generic/GenericReifyBad.java:22:16: compiler.err.generic.array.creation
@@ -451,6 +458,10 @@ corpus/resolve/ResolveMethodBad.java:56:32: compiler.err.cant.resolve.location.a
 corpus/resolve/ResolveMethodBad.java:60:14: compiler.err.cant.resolve.args
 corpus/resolve/ResolveMethodBad.java:64:13: compiler.err.cant.resolve.args
 corpus/resolve/ResolveMethodBad.java:68:13: compiler.err.cant.resolve.location.args
+corpus/resolve/ResolveNestedScopeBad.java:11:27: compiler.err.cant.resolve.location
+corpus/resolve/ResolveNestedScopeBad.java:18:27: compiler.err.cant.resolve
+corpus/resolve/ResolveNestedScopeBad.java:26:28: compiler.err.cant.resolve.location
+corpus/resolve/ResolveNestedScopeBad.java:33:82: compiler.err.cant.resolve
 corpus/resolve/ResolveScopeBad.java:6:16: compiler.err.cant.resolve.location
 corpus/resolve/ResolveScopeBad.java:10:16: compiler.err.cant.resolve.location
 corpus/resolve/ResolveSupertypeBad.java:4:42: compiler.err.cant.resolve
@@ -530,6 +541,7 @@ corpus/switches/SwitchLabelBad.java:40:36: compiler.err.enum.label.must.be.unqua
 corpus/switches/SwitchLabelBad.java:44:31: compiler.err.enum.label.must.be.unqualified.enum
 corpus/switches/SwitchLabelBad.java:48:31: compiler.err.prob.found.req
 corpus/switches/SwitchLabelBad.java:52:31: compiler.err.prob.found.req
+corpus/switches/SwitchLabelBad.java:56:35: compiler.err.enum.label.must.be.unqualified.enum
 corpus/switches/SwitchSelectorBad.java:9:16: compiler.err.selector.type.not.allowed
 corpus/switches/SwitchSelectorBad.java:13:16: compiler.err.selector.type.not.allowed
 corpus/switches/SwitchSelectorBad.java:17:16: compiler.err.selector.type.not.allowed

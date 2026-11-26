@@ -12,10 +12,11 @@
  * nine, and "Generate" is one intent, not six.
  */
 
-import { ClipboardPaste, Copy, Play, Save, Scissors, Wand2 } from 'lucide-svelte';
+import { AlignLeft, ClipboardPaste, Copy, Play, Save, Scissors, Wand2 } from 'lucide-svelte';
 import type { MenuItem } from '$lib/components/shared/ContextMenu.svelte';
 import { picusContextMenuStore } from '$lib/stores/picus/contextmenu.svelte';
 import { OBJECT_KIND_ICONS } from './PicusObjectKindIcon.svelte';
+import { formatSelectionOrDocument } from './format-document';
 import { SKELETON_LABELS, SKELETON_ORDER, skeleton, type SkeletonKind } from './generate-skeleton';
 import type { Dialect } from '$lib/types/picus';
 
@@ -61,6 +62,7 @@ export function openEditorContextMenu(e: MouseEvent, opts: EditorMenuOptions) {
     { id: 'cut', label: 'Cut', icon: Scissors, shortcut: 'Ctrl+X' },
     { id: 'copy', label: 'Copy', icon: Copy, shortcut: 'Ctrl+C' },
     { id: 'paste', label: 'Paste', icon: ClipboardPaste, shortcut: 'Ctrl+V' },
+    { id: 'format', label: 'Format', icon: AlignLeft, shortcut: 'Ctrl+Shift+L' },
     { id: 'sep-generate', label: '', separator: true },
     {
       id: 'generate',
@@ -94,6 +96,7 @@ export function openEditorContextMenu(e: MouseEvent, opts: EditorMenuOptions) {
       case 'cut': editor.cutSelection(); break;
       case 'copy': editor.copySelection(); break;
       case 'paste': void editor.pasteClipboard(); break;
+      case 'format': void formatSelectionOrDocument(); break;
       case 'run': onRun?.(); break;
       case 'save': onSave?.(); break;
     }

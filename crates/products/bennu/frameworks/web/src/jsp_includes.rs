@@ -22,7 +22,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::jsp::{attr_value, find_from, masked_regions, region_covering, tag_local_name};
+use crate::jsp::{attr_value, find_from, masked_regions, region_covering, tag_close, tag_local_name};
 
 /// A JSP include / view reference — the path attribute value verbatim plus its byte span
 /// (inside the quotes) and whether the value is a runtime expression.
@@ -257,7 +257,7 @@ fn scan_tag(source: &str, open: usize, out: &mut Vec<JspInclude>) -> Option<usiz
     if matches!(bytes[after], b'/' | b'%' | b'!') {
         return None;
     }
-    let close = find_from(source, after, ">")?;
+    let close = tag_close(source, after)?;
     let name = tag_local_name(source, after, close)?;
 
     let attrs = INCLUDE_ATTRS.iter().find(|(n, _)| *n == name).map(|(_, a)| *a);

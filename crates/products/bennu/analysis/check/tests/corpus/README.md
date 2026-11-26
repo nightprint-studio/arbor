@@ -37,6 +37,9 @@ tests/corpus/
   lombok8/ pom.xml         release 8, legal code only, Lombok on the classpath + annotation processing
            src/main/java/corpus/<category>/**/*.java
            expected.txt
+  lombok8bad/ pom.xml      release 8, Lombok on the classpath: the mistakes only Lombok makes possible (marked lines,
+           src/main/java/corpus/lombokbad/*.java   like `java8`): a `withX()` with no `@With`, a generated
+           expected.txt    getter of a type the interface does not allow
   refresh-expected.ps1     regenerate the golden files (Windows PowerShell 5.1+)
   refresh-expected.sh      the same, POSIX shell; both write byte-identical output
 ```
@@ -247,7 +250,7 @@ Rules for adding code:
 | clean8gaps | — | 1 | ~25 | the known false positives, one reduction per file; see "Known gaps" at the end |
 | clean8 | `legacy` (C-style) | 2 | ~330 | `String names[]` fields, parameters and locals, `int m()[]`, `int a, b[]`, raw `Vector`/`Hashtable`/`Enumeration`, `new Integer(5)`, anonymous classes, labels, string `switch` with fall-through, `String.format` with a conditional argument |
 | clean8 | `statics` | 7 | 239 | single and on-demand static imports of fields and methods, enum constants (imported and as `switch` labels), interface constants, a nested class's statics by their full path, statics inherited across packages, an own method hiding an on-demand import, a local with the name of an imported method, JDK statics (`Collectors`, `Comparator.comparing`, `emptyList`, `TimeUnit`, `StandardCharsets`) whose type arguments come from the target |
-| lombok8 | `lombok` | 10 | 203 | `@Data`, `@Value` + `@Builder(toBuilder)` + `@Singular` + `@With`, `@Builder.Default`, fluent `@Accessors`, `@RequiredArgsConstructor`/`@NonNull`, `@Log`'s `log`, `val`, `@SneakyThrows`/`@Cleanup`, `@Delegate`, a `@SuperBuilder` hierarchy — all read through the members they generate |
+| lombok8 | `lombok` | 11 | 285 | the constructors `@With`/`@Builder` call and a lazy getter, `@Data`, `@Value` + `@Builder(toBuilder)` + `@Singular` + `@With`, `@Builder.Default`, fluent `@Accessors`, `@RequiredArgsConstructor`/`@NonNull`, `@Log`'s `log`, `val`, `@SneakyThrows`/`@Cleanup`, `@Delegate`, a `@SuperBuilder` hierarchy — all read through the members they generate |
 | clean21 | `records` | 2 | 212 | compact canonical and delegating constructors, static factories, generic records, records implementing interfaces, a record nested in a record, local records/enums/interfaces |
 | clean21 | `sealed` | 6 | 248 | sealed interface and abstract sealed class, final/sealed/non-sealed subclasses across files, exhaustive pattern switches without `default`, nested record patterns, guards |
 | clean21 | `modern` | 3 | 401 | switch expressions (arrows, `yield`, colon groups), qualified enum labels, `case null`, pattern scope out of negated `if`/`while`, `var` and `var` lambda parameters, text blocks, private interface methods, effectively-final resources, anonymous diamond, `Stream.toList()` |

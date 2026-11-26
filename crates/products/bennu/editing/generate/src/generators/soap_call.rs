@@ -13,6 +13,8 @@ use crate::names::{camel, java_string, kebab, pascal};
 use crate::output::{parse_options, require_class_name, require_package, GenFile, Output, SourceRoot};
 use crate::registry::{Generator, GeneratorMeta, Target};
 use crate::soap::{parse_soap, parse_wsdl, Soap, Wsdl, SAMPLE_ENVELOPE};
+use crate::soap_models::{models, ModelStyle};
+use crate::wsdl_schema::{parse_model, sample_envelope};
 
 pub struct SoapCall;
 
@@ -38,6 +40,16 @@ pub struct SoapOptions {
     /// `jaxb`: the class the first element of the response Body is unmarshalled to.
     pub response_type: String,
     pub timeout_seconds: u32,
+    /// Write the request from the WSDL, for [`Self::operation`], instead of using the pasted envelope.
+    pub from_wsdl: bool,
+    /// The operation to call, when the request comes from the WSDL; empty is the first one.
+    pub operation: String,
+    /// With `from_wsdl`: a SOAP 1.2 envelope rather than 1.1.
+    pub soap12: bool,
+    /// Also write the classes the WSDL's types stand for (JAXB-annotated, in the project's style).
+    pub models: bool,
+    /// Where they go; empty is `<package>.model`.
+    pub model_package: String,
 }
 
 impl Default for SoapOptions {
@@ -55,6 +67,11 @@ impl Default for SoapOptions {
             response_fields: Vec::new(),
             response_type: String::new(),
             timeout_seconds: 30,
+            from_wsdl: false,
+            operation: String::new(),
+            soap12: false,
+            models: false,
+            model_package: String::new(),
         }
     }
 }
@@ -90,15 +107,41 @@ impl Generator for SoapCall {
     }
 
     fn generate(&self, options: &Value, ctx: &GenContext) -> Result<Output, String> {
-        let o: SoapOptions = parse_options(options)?;
+        let mut o: SoapOptions = parse_options(options)?;
         require_package(&o.package)?;
-        let soap = parse_soap(&o.envelope, o.ws_security && o.variant != "cxf-port")?;
         let wsdl = if o.wsdl.trim().is_empty() { None } else { Some(parse_wsdl(&o.wsdl)?) };
+        let model = if o.wsdl.trim().is_empty() { None } else { Some(parse_model(&o.wsdl)?) };
+
+        // The request: pasted, or written from the WSDL for one of its operations.
+        let envelope = if o.from_wsdl {
+            let (Some(m), Some(w)) = (&model, &wsdl) else { return Err("Paste the WSDL, or fetch it from its URL, to write the request from it".to_string()) };
+            let op = if o.operation.trim().is_empty() { m.operations.first().map(|x| x.name.clone()).unwrap_or_default() } else { o.operation.trim().to_string() };
+            sample_envelope(m, &w.target_ns, &op, o.soap12)?
+        } else {
+            o.envelope.clone()
+        };
+        let soap = parse_soap(&envelope, o.ws_security && o.variant != "cxf-port")?;
         if !["jdk", "webservicetemplate", "webclient", "cxf-dispatch", "cxf-port", "apache"].contains(&o.variant.as_str()) {
             return Err(format!("Unknown variant `{}`", o.variant));
         }
         if !["xpath", "jaxb", "raw"].contains(&o.response.as_str()) {
             return Err(format!("Unknown response reading `{}`", o.response));
+        }
+
+        // The response class: typed, or — left empty — the one the WSDL says the operation answers with.
+        let operation = model.as_ref().and_then(|m| m.operations.iter().find(|op| op.name == soap.operation));
+        let response_element = operation.and_then(|op| op.output.clone());
+        let mut notes: Vec<String> = Vec::new();
+        if o.response == "jaxb" && o.response_type.trim().is_empty() {
+            let derived = match (&model, &response_element) {
+                (Some(m), Some(element)) => {
+                    let ty = m.schema.elements.iter().find(|e| &e.name == element).map(|e| e.ty.clone()).unwrap_or_else(|| element.clone());
+                    pascal(&ty)
+                }
+                _ => format!("{}Response", pascal(&soap.operation)),
+            };
+            notes.push(format!("The response type was left empty: `{derived}` is used{}.", if response_element.is_some() { ", as the WSDL names it" } else { " — name it, or give the WSDL, to use the real one" }));
+            o.response_type = derived;
         }
         if o.response == "jaxb" {
             require_class_name(&o.response_type, "Response type")?;
@@ -106,10 +149,37 @@ impl Generator for SoapCall {
         let class = if o.class_name.trim().is_empty() { format!("{}Client", pascal(&soap.operation)) } else { o.class_name.trim().to_string() };
         require_class_name(&class, "Class name")?;
 
-        let c = Plan::new(&o, &soap, wsdl.as_ref(), class.clone(), ctx);
+        // The classes the WSDL's types stand for, in the project's style.
+        let mut model_files = Vec::new();
+        let model_package = if o.model_package.trim().is_empty() { format!("{}.model", o.package) } else { o.model_package.trim().to_string() };
+        if o.models {
+            require_package(&model_package)?;
+            match (&model, operation) {
+                (Some(m), Some(op)) if !m.schema.elements.is_empty() || !m.schema.complex.is_empty() => {
+                    let roots: Vec<String> = [op.input.clone(), op.output.clone()].into_iter().flatten().collect();
+                    let style = ModelStyle { lombok: ctx.project.lombok(), ee: if ctx.project.jakarta() { "jakarta" } else { "javax" } };
+                    let made = models(&m.schema, &roots, &model_package, style);
+                    notes.extend(made.notes);
+                    if o.response == "jaxb" && !made.files.iter().any(|f| f.name == format!("{}.java", o.response_type)) {
+                        notes.push(format!("`{}` is not one of the generated classes: it has to exist, or be generated by `wsimport`.", o.response_type));
+                    }
+                    model_files = made.files;
+                }
+                (Some(_), None) => notes.push(format!("The WSDL has no operation `{}`: no model classes were written.", soap.operation)),
+                _ => notes.push("Model classes are written from the WSDL's types — paste the WSDL, or fetch it from its URL.".to_string()),
+            }
+        }
+
+        let o = o;
+        let mut c = Plan::new(&o, &soap, wsdl.as_ref(), class.clone(), ctx);
+        c.notes.extend(notes);
         let mut f = JavaFile::new(&o.package);
+        if o.response == "jaxb" && model_files.iter().any(|m| m.name == format!("{}.java", o.response_type)) && model_package != o.package {
+            f.imports.add(format!("{model_package}.{}", o.response_type));
+        }
         write_class(&mut f, &c);
         let mut out = Output::file(GenFile::java(SourceRoot::Main, &o.package, &class, f.render()));
+        out.files.extend(model_files);
         for n in &c.notes {
             out = out.note(n.clone());
         }
@@ -882,6 +952,53 @@ mod tests {
         let ctx = sample_context();
         assert!(SoapCall.generate(&serde_json::json!({ "envelope": "<a/>" }), &ctx).is_err());
         assert!(SoapCall.generate(&serde_json::json!({ "variant": "soapui" }), &ctx).is_err());
-        assert!(SoapCall.generate(&serde_json::json!({ "response": "jaxb" }), &ctx).is_err());
+        assert!(SoapCall.generate(&serde_json::json!({ "response": "jaxb", "response_type": "not a name" }), &ctx).is_err());
+    }
+
+    /// The bug: JAXB with the type left empty was refused ("Response type `` is not a valid Java name").
+    /// It now falls back to a name and says so.
+    #[test]
+    fn an_empty_jaxb_response_type_is_derived_not_refused() {
+        let out = gen(serde_json::json!({ "response": "jaxb" }));
+        let t = text(&out);
+        assert!(t.contains("private static GetWeatherResponse parseResponse(String xml) {"), "{t}");
+        assert!(out.notes.iter().any(|n| n.contains("`GetWeatherResponse`")), "{:?}", out.notes);
+    }
+
+    const WSDL: &str = crate::wsdl_schema::tests::WSDL;
+
+    #[test]
+    fn with_the_wsdl_the_response_type_is_the_class_of_the_operations_output() {
+        let out = gen(serde_json::json!({ "response": "jaxb", "wsdl": WSDL }));
+        let t = text(&out);
+        assert!(t.contains("private static Forecast parseResponse(String xml) {"), "the output element is typed Forecast: {t}");
+        assert!(out.notes.iter().any(|n| n.contains("as the WSDL names it")), "{:?}", out.notes);
+    }
+
+    #[test]
+    fn the_request_can_be_written_from_the_wsdl_instead_of_pasted() {
+        let out = gen(serde_json::json!({ "wsdl": WSDL, "from_wsdl": true, "envelope": "", "operation": "GetWeather" }));
+        let t = text(&out);
+        assert!(t.contains("<tns:GetWeather>") && t.contains("<tns:City>%s</tns:City>"), "{t}");
+        assert!(t.contains("getWeather(String city, String days)"), "{t}");
+        let ctx = sample_context();
+        assert!(SoapCall.generate(&serde_json::json!({ "from_wsdl": true }), &ctx).is_err(), "no WSDL, nothing to write it from");
+    }
+
+    #[test]
+    fn model_classes_are_written_next_to_the_client_and_imported_by_it() {
+        let out = gen(serde_json::json!({ "response": "jaxb", "wsdl": WSDL, "models": true, "package": "com.acme.soap" }));
+        let names: Vec<&str> = out.files.iter().map(|f| f.name.as_str()).collect();
+        assert!(names.contains(&"GetWeatherClient.java") && names.contains(&"Forecast.java") && names.contains(&"Sky.java"), "{names:?}");
+        let forecast = out.files.iter().find(|f| f.name == "Forecast.java").unwrap();
+        assert_eq!(forecast.package, "com.acme.soap.model");
+        assert!(text(&out).contains("import com.acme.soap.model.Forecast;"), "{}", text(&out));
+    }
+
+    #[test]
+    fn models_without_a_wsdl_are_explained_not_invented() {
+        let out = gen(serde_json::json!({ "models": true }));
+        assert_eq!(out.files.len(), 1);
+        assert!(out.notes.iter().any(|n| n.contains("paste the WSDL")), "{:?}", out.notes);
     }
 }

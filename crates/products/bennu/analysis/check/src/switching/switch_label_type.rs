@@ -219,6 +219,12 @@ fn check_enum_label(
 ) {
     let Ok(text) = cst.utf8_text(bytes) else { return };
 
+    // `case A | B` — an expression, not two labels: no enum switch accepts it.
+    if let Some(op) = list_operator(cst, bytes) {
+        out.push(CheckId::IncompatibleCaseLabel.at(cst, list_operator_message(text, op, enum_simple)));
+        return;
+    }
+
     // `case Level.LOW` — Java 21 accepts the qualified name; every earlier release wants it bare.
     if before_21 && cst.kind() == "field_access" {
         out.push(CheckId::IncompatibleCaseLabel.at(
@@ -277,6 +283,14 @@ fn check_scalar_label(
     if let Some(message) = enum_constant_on_scalar(cst, bytes, symbols, resolver, binary, simple) {
         out.push(CheckId::IncompatibleCaseLabel.at(cst, message));
         return;
+    }
+    // `case "a" | "b"`: never a constant of a `String` (or of a pattern-only selector). An integral selector is
+    // left alone — `case 1 | 2` is the constant 3 there, odd but legal.
+    if binary == "java/lang/String" || pattern_selector {
+        if let (Some(op), Ok(text)) = (list_operator(cst, bytes), cst.utf8_text(bytes)) {
+            out.push(CheckId::IncompatibleCaseLabel.at(cst, list_operator_message(text, op, simple)));
+            return;
+        }
     }
     let Some(lit) = literal_kind(cst) else { return };
     let wrong = if binary == "java/lang/String" {
@@ -339,6 +353,23 @@ fn enum_constant_on_scalar(
         crate::support::text::short(cst.utf8_text(bytes).ok()?.trim()),
         simple_name(&enum_binary),
     ))
+}
+
+/// The operator of a label written as `A | B` (or `A || B`) — somebody listing several cases the way a regex or
+/// a `catch` does. The grammar reads it as one expression, so only the semantics can say it is wrong.
+fn list_operator<'a>(node: Node, bytes: &'a [u8]) -> Option<&'a str> {
+    if node.kind() != "binary_expression" {
+        return None;
+    }
+    let op = node.child_by_field_name("operator")?.utf8_text(bytes).ok()?;
+    matches!(op, "|" | "||").then_some(op)
+}
+
+fn list_operator_message(text: &str, op: &str, selector_simple: &str) -> String {
+    format!(
+        "`case {}` — `{op}` does not separate labels, and is not a constant of `{selector_simple}`: list them with a comma, `case A, B`",
+        crate::support::text::short(text.trim()),
+    )
 }
 
 /// The literal family of a label expression, or `None` when it isn't a literal.
@@ -544,6 +575,17 @@ mod tests {
     fn string_labels_on_a_string_selector_are_silent() {
         let d = diags("switch (s) { case \"a\": break; case \"b\": break; }");
         assert!(d.is_empty(), "{d:?}");
+    }
+
+    /// `case CSV | TSV ->`: two labels written as one expression.
+    #[test]
+    fn an_or_separated_label_is_an_error_on_an_enum_or_a_string() {
+        let d = diags("switch (f) { case CSV | TSV -> {} default -> {} }");
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].contains("case A, B"), "{d:?}");
+        let d = diags("switch (s) { case \"a\" | \"b\" -> {} default -> {} }");
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(diags("switch (i) { case 1 | 2 -> {} default -> {} }").is_empty(), "an int constant is legal");
     }
 
     /// A character label widens to an `Integer` selector — legal, and must stay silent.

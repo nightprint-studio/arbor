@@ -18,6 +18,15 @@
  * waiting is at most one task per effect — the latest. They are flushed in the order they were
  * scheduled.
  *
+ * ## Not all at once
+ *
+ * Coming back to a window that has been behind another one, a few dozen tasks can be waiting — the
+ * squiggles, the hints, the usage counts, the folds of every pane — and each one asks the backend
+ * something. Run in the same tick they are a burst: the first paint after focus stalls behind a
+ * queue of answers nobody needs in the same millisecond. So the flush is **staggered**: the first
+ * task runs at once, the rest follow `staggerMs` apart, in the order they were scheduled. If the
+ * window goes to the background again mid-way, what has not run yet waits for the next focus.
+ *
  * ## Shape
  *
  * Same contract as `setTimeout` / `clearTimeout`, so adopting it is a rename. The id is a plain
@@ -45,22 +54,46 @@ interface Entry {
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 
-export function createFocusedTimers(env: FocusEnv): FocusedTimers {
+export function createFocusedTimers(env: FocusEnv, staggerMs = 0): FocusedTimers {
   const entries = new Map<number, Entry>();
   let nextId = -1;
   let unsubscribe: (() => void) | null = null;
 
+  const run = (task: () => void) => {
+    try {
+      task();
+    } catch (e) {
+      // One failing task must not stop the others from running.
+      console.error('[focused-timeout] task failed', e);
+    }
+  };
+  /** The next task that came due while inactive, oldest first. */
+  const nextDue = () => [...entries].find(([, entry]) => entry.timer === undefined);
+
+  let draining: ReturnType<typeof setTimeout> | undefined;
+  /** Run one waiting task and, when more are waiting, the next one `staggerMs` later. */
+  const drain = () => {
+    draining = undefined;
+    if (!env.isActive()) return; // back in the background: what is left waits for the next focus
+    const next = nextDue();
+    if (next) {
+      entries.delete(next[0]);
+      run(next[1].task);
+    }
+    if (nextDue()) draining = setTimeout(drain, staggerMs);
+    else if (entries.size === 0) stopListening();
+  };
+
   const flush = () => {
     if (!env.isActive()) return;
+    if (staggerMs > 0) {
+      if (draining === undefined) drain();
+      return;
+    }
     for (const [id, entry] of [...entries]) {
       if (entry.timer !== undefined) continue; // still counting down — not due yet
       entries.delete(id);
-      try {
-        entry.task();
-      } catch (e) {
-        // One failing task must not stop the others from running.
-        console.error('[focused-timeout] task failed', e);
-      }
+      run(entry.task);
     }
     if (entries.size === 0) stopListening();
   };
@@ -121,7 +154,10 @@ const domEnv: FocusEnv = {
   },
 };
 
-const shared = createFocusedTimers(domEnv);
+/** Gap between the tasks that were waiting for focus — enough for a paint and the backend between two of them. */
+const STAGGER_MS = 30;
+
+const shared = createFocusedTimers(domEnv, STAGGER_MS);
 
 /** `setTimeout`, held back while the window is in the background. See the module doc. */
 export const setFocusedTimeout = shared.setFocusedTimeout;

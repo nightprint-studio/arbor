@@ -37,6 +37,39 @@ ordini bozza => ordiniService.search_ordini(OrderFilter.builder().stato(exact_va
 ordine chiuso => ordiniService.find_ordine(OrderFilter.builder().stato(exact_value(OrderState.CHIUSO)).build())
 conta ordini bozza => ordiniService.count_ordini(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build())
 
+## a list asked for
+# `lista`, `elenca`, `tutti i …` want a collection: never the `Optional` of `find_ordine`, whatever number the noun is in
+lista ordini bozza => ordiniService.search_ordini(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build())
+lista ordine bozza => search_ordini( && !find_ordine
+elenca ordini chiusi => search_ordini( && .stato(exact_value(OrderState.CHIUSO))
+tutti gli ordini in bozza => ordiniService.search_ordini(OrderFilter.builder().stato(exact_value(OrderState.BOZZA)).build())
+tutti gli ordini => search_ordini( && !search_ordini_paged && !find_ordine
+# a singular subject is one result, and never a filter of its own
+ordine bozza => find_ordine( && !search_ordini_paged
+
+## values the constants carry
+# `BOZZA("BZ7")`: the code names the state as surely as its name
+ordini bz7 => .stato(exact_value(OrderState.BOZZA))
+conta ordini stato sc7 => count_ordini( && .stato(exact_value(OrderState.SCADUTO))
+
+## fields said roughly
+# `cod` is the usual shorthand of `codice`, `stao` a typo of `stato`
+ordine cod A100 => find_ordine( && .codice(exact_value("A100"))
+ordini stao inviato => .stato(exact_value(OrderState.INVIATO))
+
+## questions for the manual
+# answered from the docs index (`scripts/build-help-index.mjs` writes the page ids it opens by)
+come rinomino un metodo? => action:docs:refactoring
+help formattazione => action:docs:formatter
+
+## refactorings and generators said in words
+converti tutti i field dell'interfaccia in metodi getter => action:interface-getters
+trasforma i campi in getters con default => action:interface-getters
+genera entity da tabella ORDINI sul db => action:entity-from-table
+estrai interfaccia => action:extract-interface
+genera costruttore => action:generate-members
+genera il repository => action:jpa:jpa.repository
+
 ## two filters
 ordini in bozza e applicativo portale => .stato(exact_value(OrderState.BOZZA)) && .applicativo(exact_value(Channel.PORTALE)) && search_ordini(
 conta ordini scaduti dal backoffice => count_ordini( && .stato(exact_value(OrderState.SCADUTO)) && .applicativo(exact_value(Channel.BACKOFFICE))

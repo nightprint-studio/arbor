@@ -15,6 +15,9 @@ import { highlightToHtml } from './mini-highlight';
 
 /** Max pinned rows (outermost type › … › innermost block). Keeps the header from eating the view. */
 const MAX_ROWS = 4;
+/** How far above the top line to look for a header. Runs on every scroll frame, and a file whose indentation
+ *  never gets shallower than the top line (markup, a flat script) used to be read back to line 1 each time. */
+const MAX_LOOKBACK = 400;
 
 /** Leading-whitespace width of `text` in columns (a tab jumps to the next `tabSize` stop). */
 function indentCols(text: string, tabSize: number): number {
@@ -35,7 +38,7 @@ function enclosingHeaders(view: EditorView, topLine: number, tabSize: number): n
   const doc = view.state.doc;
   const headers: number[] = [];
   let minIndent = indentCols(doc.line(topLine).text, tabSize);
-  for (let n = topLine - 1; n >= 1 && headers.length < MAX_ROWS; n--) {
+  for (let n = topLine - 1; n >= Math.max(1, topLine - MAX_LOOKBACK) && headers.length < MAX_ROWS; n--) {
     const text = doc.line(n).text;
     const trimmed = text.trim();
     if (!trimmed) continue; // blank

@@ -196,6 +196,9 @@ pub enum Outcome {
     /// A question about the project answered in words; `learn` is a word the user teaches (`word`, the name it means),
     /// stored when the answer is confirmed.
     Answer { title: String, lines: Vec<String>, learn: Option<(String, String)>, why: Vec<Reason> },
+    /// A question about the IDE answered from its documentation: the sections that answer, best first; ↵ opens the one
+    /// picked in the docs panel.
+    Docs { hits: Vec<crate::docs::DocHit>, why: Vec<Reason> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

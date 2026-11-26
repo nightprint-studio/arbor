@@ -54,7 +54,10 @@ use serde::{Deserialize, Serialize};
 /// no import, is now reported — and every name a check resolves goes through the one statement of
 /// Java's scoping order (`bennu_java::prelude::scope_candidates`), so a wildcard-imported type is no
 /// longer answered by a same-named class elsewhere. Cached lists from before hold neither.
-pub const CACHE_VERSION: u32 = 4;
+///
+/// 5: a library class's bridge methods are no longer members, so a covariant override answers a call
+/// with its own return type — lists cached from before may hold a mismatch that was never one.
+pub const CACHE_VERSION: u32 = 5;
 
 /// A deterministic content hash of a source buffer — the file's `own_hash`. Shares the
 /// reference cache's FNV-1a so the whole product hashes source the same way.

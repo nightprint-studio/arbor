@@ -11,7 +11,7 @@
    */
   import {
     Settings, FileType, PenLine, FormInput, Database, FolderCog, Hash, Tags, Wand2,
-    ShieldCheck, Save, Monitor, Sparkles, Command,
+    ShieldCheck, Save, Monitor, Sparkles, Command, AlignLeft, FoldVertical,
   } from 'lucide-svelte';
   import Modal from '$lib/components/shared/Modal.svelte';
   import AppearanceSettings from '$lib/components/shared/internal/AppearanceSettings.svelte';
@@ -29,6 +29,8 @@
   import Button from '$lib/components/shared/ui/Button.svelte';
   import ProjectAliases from './settings/ProjectAliases.svelte';
   import ProjectProducts from './settings/ProjectProducts.svelte';
+  import FormatterSettings from './settings/FormatterSettings.svelte';
+  import EditorSettings from './settings/EditorSettings.svelte';
   import { RULE_FAMILIES } from './settings/rule-catalogue';
   import type { InitialisationModel } from '$lib/ipc/picus/project';
   import {
@@ -82,6 +84,8 @@
       label: 'Work',
       items: [
         { id: 'generation', label: 'Generation', icon: FormInput },
+        { id: 'formatter', label: 'Formatter', icon: AlignLeft },
+        { id: 'editor', label: 'Editor', icon: FoldVertical },
         { id: 'queries', label: 'Queries', icon: Database },
       ],
     },
@@ -629,6 +633,12 @@
           compact
           text="Generation is deterministic: structured input → model → per-dialect emission. No language model takes part at any point in the flow."
         />
+
+      {:else if active === 'formatter'}
+        <FormatterSettings />
+
+      {:else if active === 'editor'}
+        <EditorSettings />
 
       {:else}
         <div class="section-header">

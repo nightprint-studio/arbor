@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use bennu_ext::prelude::{
-    ExtAction, ExtEntry, ExtGutterMark, ExtHighlight, ExtHover, ExtStat, ExtTarget, FileCtx,
-    FrameworkExtension, ProjectScan, ScannedFile,
+    ExtAction, ExtEdit, ExtEntry, ExtGutterMark, ExtHighlight, ExtHover, ExtIntention, ExtProblem, ExtStat,
+    ExtTarget, FileCtx, FrameworkExtension, ProjectScan, ScannedFile,
 };
 use bennu_proto::prelude::{CapabilitySet, CompletionItem, Diagnostic};
 
@@ -76,11 +76,14 @@ impl FrameworkExtension for JpaExtension {
     }
 
     fn reindex(&self, scan: &ProjectScan<'_>) {
-        let units = select_and_scan(scan.java);
-        let model = JpaModel {
-            entities: crate::index::entities(&units),
-            repositories: crate::index::repositories(&units),
-        };
+        let mut units = select_and_scan(scan.java);
+        let (named_queries, named_uses) = named_queries(scan);
+        let repositories = crate::index::repositories(&units);
+        let entities = crate::index::entities(&units);
+        let projections = projections_of(scan.java, &mut units, &repositories, &entities);
+        let dtos = dtos_of(scan.java, &mut units, &repositories);
+        let converters = crate::converter::converters(&units);
+        let model = JpaModel { entities, repositories, named_queries, named_uses, projections, dtos, converters };
         self.store(model);
         self.ready.store(true, Ordering::Release);
     }
@@ -100,7 +103,7 @@ impl FrameworkExtension for JpaExtension {
         if ctx.extension() != "java" {
             return Vec::new();
         }
-        intel::highlights(&ctx.path_str(), ctx.source)
+        intel::highlights(&self.model(), &ctx.path_str(), ctx.source)
     }
 
     fn hover(&self, ctx: &FileCtx<'_>, offset: usize) -> Option<ExtHover> {
@@ -129,6 +132,50 @@ impl FrameworkExtension for JpaExtension {
             return Vec::new();
         }
         intel::gutter(&self.model(), &ctx.path_str(), ctx.source)
+    }
+
+    /// Alt+Enter: the fix for a projection/query mismatch under the caret, and "add a DTO with
+    /// `from(…)`" on a projection interface.
+    fn intentions(&self, ctx: &FileCtx<'_>, offset: usize, problems: &[ExtProblem]) -> Vec<ExtIntention> {
+        if ctx.extension() != "java" {
+            return Vec::new();
+        }
+        let model = self.model();
+        let path = ctx.path_str();
+        let mut out = Vec::new();
+        for audit in crate::projection_check::audits(&model, &path, ctx.source) {
+            for row in audit.findings() {
+                let Some(fix) = &row.fix else { continue };
+                // Only the fix for a problem the editor is showing under the caret — the buffer may have
+                // moved on since the squiggle was drawn, and a stale fix is not offered.
+                if !problems.iter().any(|p| p.code == row.code && p.start == row.start && p.end == row.end) {
+                    continue;
+                }
+                out.push(ExtIntention {
+                    id: format!("jpa.fix.{}", row.code.trim_start_matches("jpa.")),
+                    label: fix.label.clone(),
+                    edits: fix.edits.iter().map(|e| ExtEdit::replace(e.start, e.end, e.text.clone())).collect(),
+                });
+            }
+        }
+        out.extend(crate::projection_dto::intentions(&model, &path, ctx.source, offset));
+        out.extend(crate::projection_link::intentions(&model, &path, ctx.source, offset));
+        // The fixes for the mapping and repository errors, and for a query that cannot be parsed.
+        // The same rule as above: only for a problem the editor is showing.
+        let shown = |code: &str, start: usize, end: usize| {
+            problems.iter().any(|p| p.code == code && p.start == start && p.end == end)
+        };
+        let all = crate::mapping_check::fixes(&model, &path, ctx.source)
+            .into_iter()
+            .chain(crate::sql_check::fixes(&model, ctx.source));
+        for (nth, f) in all.filter(|f| shown(&f.code, f.start, f.end)).enumerate() {
+            out.push(ExtIntention {
+                id: format!("jpa.fix.{}.{nth}", f.code.trim_start_matches("jpa.")),
+                label: f.fix.label,
+                edits: f.fix.edits.iter().map(|e| ExtEdit::replace(e.start, e.end, e.text.clone())).collect(),
+            });
+        }
+        out
     }
 
     /// Read off the live buffer rather than the model — see [`crate::roles`]. A toolbar that
@@ -269,6 +316,131 @@ impl FrameworkExtension for JpaExtension {
     }
 }
 
+/// Every named query the project defines — in Java, in an `orm.xml`, in a
+/// `jpa-named-queries.properties` — and every place one is used.
+///
+/// Read from the raw files rather than from the scanned units: a definition may sit in a class the
+/// persistence pre-filter did not pick, and an `orm.xml` is not Java at all.
+fn named_queries(scan: &ProjectScan<'_>) -> (Vec<crate::model::NamedQuery>, Vec<crate::model::NamedUse>) {
+    use crate::named_query as nq;
+    let mut defs = Vec::new();
+    let mut uses = Vec::new();
+    for f in scan.java {
+        let path = f.path.to_string_lossy().replace('\\', "/");
+        if f.text.contains("NamedQuery") || f.text.contains("NamedNativeQuery") {
+            defs.extend(nq::java_definitions(&path, &f.text));
+        }
+        if f.text.contains("Query") {
+            uses.extend(nq::references(&f.text).into_iter().map(|r| crate::model::NamedUse {
+                name: r.name,
+                file: path.clone(),
+                offset: r.start,
+                via: r.via.to_string(),
+            }));
+        }
+    }
+    for f in scan.xml {
+        if f.text.contains("<named-query") || f.text.contains("<named-native-query") || f.text.contains("<query") || f.text.contains("<sql-query") {
+            defs.extend(nq::xml_definitions(&f.path.to_string_lossy().replace('\\', "/"), &f.text));
+        }
+    }
+    for f in scan.resources {
+        let path = f.path.to_string_lossy().replace('\\', "/");
+        if nq::is_named_queries_properties(&path) {
+            defs.extend(nq::properties_definitions(&path, &f.text));
+        }
+    }
+    (defs, uses)
+}
+
+/// The projections and DTOs the repositories return.
+///
+/// A projection interface mentions no persistence at all, so the relevance pre-filter never picks it:
+/// the files named after a returned type are pulled in by their name, the way the supertype round
+/// below reaches a `@MappedSuperclass`.
+fn projections_of(
+    java: &[ScannedFile],
+    units: &mut Vec<JavaUnit>,
+    repositories: &[crate::model::Repository],
+    entities: &[crate::model::Entity],
+) -> Vec<crate::model::Projection> {
+    let wanted: std::collections::HashSet<String> = repositories
+        .iter()
+        .flat_map(|r| r.methods.iter())
+        .map(|m| crate::index::element_type(&m.return_type))
+        .filter(|n| !n.is_empty() && n.chars().next().is_some_and(char::is_uppercase))
+        .filter(|n| !entities.iter().any(|e| &e.simple == n))
+        .collect();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let known: std::collections::HashSet<String> =
+        units.iter().flat_map(|u| u.facts.types.iter().map(|t| t.name.clone())).collect();
+    let fetch: Vec<&String> = wanted.iter().filter(|w| !known.contains(*w)).collect();
+    let mut extra = scan_files(java, |f| {
+        f.path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| fetch.iter().any(|w| w.as_str() == s))
+    });
+    // One more round for what those interfaces extend: a projection built from smaller ones.
+    let parents: std::collections::HashSet<String> = extra
+        .iter()
+        .flat_map(|u| u.facts.types.iter())
+        .flat_map(|t| std::iter::once(t.extends.clone()).chain(t.implements.iter().cloned()))
+        .map(|b| simple_name(&crate::model::strip_generics(&b)).to_string())
+        .filter(|b| !b.is_empty() && !wanted.contains(b) && !known.contains(b))
+        .collect();
+    if !parents.is_empty() {
+        extra.extend(scan_files(java, |f| {
+            f.path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| parents.contains(s))
+        }));
+    }
+    let mut every = wanted.clone();
+    every.extend(parents);
+    units.extend(extra);
+    crate::index::projections(units, &every)
+}
+
+/// The classes the project's queries build with `select new …`, and the constructors each has.
+///
+/// Such a class mentions no persistence, so the pre-filter never picks it: the files named after the
+/// classes the queries instantiate are pulled in by their name, as a projection's are. A file is read
+/// only when some query names its class, which is what keeps this from being a scan of the project.
+fn dtos_of(
+    java: &[ScannedFile],
+    units: &mut Vec<JavaUnit>,
+    repositories: &[crate::model::Repository],
+) -> Vec<crate::model::DtoClass> {
+    let mut names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut take = |text: &str| {
+        for n in crate::hql_ctor::constructor_names(text) {
+            names.insert(n.rsplit(['.', '$']).next().unwrap_or(&n).to_string());
+        }
+    };
+    for q in repositories.iter().flat_map(|r| r.methods.iter()).filter_map(|m| m.query.as_ref()) {
+        for one in std::iter::once(q).chain(q.count.as_deref()).filter(|q| !q.native) {
+            take(&one.text);
+        }
+    }
+    for u in units.iter() {
+        for q in crate::hql_sites::sites(&u.text).into_iter().filter(|q| !q.native) {
+            take(&q.text);
+        }
+    }
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let known: std::collections::HashSet<String> =
+        units.iter().flat_map(|u| u.facts.types.iter().map(|t| t.name.clone())).collect();
+    let extra = scan_files(java, |f| {
+        f.path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| names.contains(s) && !known.contains(s))
+    });
+    let dtos = crate::dto_ctors::dtos(units, &names);
+    let from_extra = crate::dto_ctors::dtos(&extra, &names);
+    dtos.into_iter().chain(from_extra.into_iter().filter(|d| !units.iter().any(|u| u.facts.file == d.file))).collect()
+}
+
 /// Parse the files that mention persistence, plus one round of supertypes.
 ///
 /// The extra round is not optional here: a `@MappedSuperclass` base holds the `id` that half the
@@ -392,6 +564,35 @@ mod tests {
         );
         let ctx = FileCtx { path: Path::new("/p/R.java"), source: &repo };
         let _ = ext.diagnostics(&ctx);
+    }
+
+    /// The whole path: a projection that mentions no persistence is pulled in by the type a repository
+    /// returns, the mismatch is a diagnostic, and the fix is offered under the squiggle.
+    #[test]
+    fn a_projection_mismatch_is_reported_and_fixable_end_to_end() {
+        let repo = file(
+            "/p/LegaRepository.java",
+            "public interface LegaRepository extends JpaRepository<Lega, Long> {\n  @Query(value = \"select x.id as id, x.codiuvalente from lega x\", nativeQuery = true)\n  java.util.List<LegaView> rows();\n}",
+        );
+        let ext = indexed(vec![
+            file("/p/Lega.java", "@Entity @Table(name=\"lega\") public class Lega { @Id Long id; String codiUvalente; }"),
+            repo.clone(),
+            // No persistence marker anywhere in it — only the returned type's name leads here.
+            plain("/p/LegaView.java", "public interface LegaView { Long getId(); String getCodiUvalente(); }"),
+        ]);
+        assert!(ext.model().projection("LegaView").is_some(), "found by the name a repository returns");
+
+        let ctx = FileCtx { path: Path::new("/p/LegaRepository.java"), source: &repo.text };
+        let found = ext.diagnostics(&ctx);
+        let d = found.iter().find(|d| d.code == "jpa.projection-case").expect("the case mismatch");
+        assert_eq!(&repo.text[d.start..d.end], "codiuvalente");
+
+        let problem = ExtProblem { code: d.code.clone(), start: d.start, end: d.end };
+        let offers = ext.intentions(&ctx, d.start, &[problem]);
+        assert_eq!(offers.len(), 1);
+        assert!(offers[0].label.contains("codiUvalente"));
+        // And with no problem under the caret, no stale fix.
+        assert!(ext.intentions(&ctx, d.start, &[]).is_empty());
     }
 
     #[test]

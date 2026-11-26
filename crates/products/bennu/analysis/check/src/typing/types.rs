@@ -196,6 +196,17 @@ pub fn unresolved_types_in(
                 }
                 name
             }
+            // The qualifier of a method reference, as the grammar reads it today: an `identifier`, where it
+            // used to be a `type_identifier` — a class and a variable look alike to it. Judged as a type
+            // by the same rule as above: written like a class, and nothing in the file uses the name as
+            // a value.
+            "identifier" if is_method_ref_qualifier(n) => {
+                let Ok(text) = n.utf8_text(bytes) else { continue };
+                if !looks_like_class_name(text) || is_used_as_value(nodes, text, bytes) {
+                    continue;
+                }
+                n
+            }
             _ => continue,
         };
         let n = name_node;
@@ -253,8 +264,17 @@ fn looks_like_class_name(name: &str) -> bool {
 /// Whether the file uses `name` as a VALUE anywhere — a variable, field or parameter declared with
 /// it, or read as `name.member()`. Tree-sitter reads every such use as an `identifier` (a type is a
 /// `type_identifier`), so one is enough to say the name may not be a class at all.
+///
+/// A method reference's own qualifier does not count: it is the very thing being asked about, and
+/// counting it made every `Name::method` a use of `Name` as a value.
 fn is_used_as_value(nodes: &[Node], name: &str, bytes: &[u8]) -> bool {
-    nodes.iter().any(|n| n.kind() == "identifier" && n.utf8_text(bytes) == Ok(name))
+    nodes.iter().any(|n| n.kind() == "identifier" && n.utf8_text(bytes) == Ok(name) && !is_method_ref_qualifier(*n))
+}
+
+/// Whether `n` is the left-hand side of a `x::method` / `X::new`.
+fn is_method_ref_qualifier(n: Node) -> bool {
+    bennu_java::prelude::parent_of(n)
+        .is_some_and(|p| p.kind() == "method_reference" && p.child(0).is_some_and(|first| first.id() == n.id()))
 }
 
 /// A qualified type name `qtext.simple`, its two halves' nodes and texts.
@@ -503,6 +523,39 @@ mod tests {
         let d = diags("class C { Wodget w; }");
         assert_eq!(d.len(), 1, "{d:?}");
         assert!(d[0].contains("Wodget"), "{d:?}");
+    }
+
+    /// A missing class written **inside a type argument** is as missing as one written alone: `List<Wodget>`
+    /// is "cannot find symbol" on `Wodget`, however the list itself resolves — in a field, a parameter, a
+    /// return type, a nested argument, and a `new`.
+    #[test]
+    fn an_unknown_class_in_a_type_argument_is_flagged_wherever_it_is_written() {
+        let src = "import java.util.List;\nimport java.util.Map;\nimport java.util.ArrayList;\n\
+                   class C {\n  List<Wodget> field;\n  Map<String, List<Gadgetx>> nested;\n  List<Widget> fine;\n  \
+                   List<Zed> make(List<Yak> in) { return new ArrayList<Xan>(); }\n}";
+        let mut r = resolver();
+        for (s, b) in [("List", "java/util/List"), ("Map", "java/util/Map"), ("ArrayList", "java/util/ArrayList")] {
+            r.simple.insert(s.to_string(), b.to_string());
+        }
+        let found: Vec<String> = unresolved_types(src, &r).into_iter().map(|d| d.message).collect();
+        for missing in ["Wodget", "Gadgetx", "Zed", "Yak", "Xan"] {
+            assert!(found.iter().any(|m| m.contains(missing)), "`{missing}` inside a type argument is not reported: {found:?}");
+        }
+        assert!(!found.iter().any(|m| m.contains("Widget")), "{found:?}");
+    }
+
+    /// The same, in a package of its own with a sibling that exists: a class that is **not** next to the file
+    /// is as missing inside `List<…>` as outside it, and one that is needs no import there either.
+    #[test]
+    fn a_missing_same_package_class_in_a_type_argument_is_flagged_and_an_existing_one_is_not() {
+        let src = "package com.acme;\nimport java.util.List;\nclass Dto {\n  private List<Sibling> ok;\n  private List<Absent> missing;\n  private Absent2 alone;\n}";
+        let mut r = resolver();
+        r.simple.insert("List".to_string(), "java/util/List".to_string());
+        r.known.insert("com/acme/Sibling".to_string());
+        let found: Vec<String> = unresolved_types(src, &r).into_iter().map(|d| d.message).collect();
+        assert!(found.iter().any(|m| m.contains("Absent`") || m.ends_with("`Absent`")), "`Absent` in List<…> is not reported: {found:?}");
+        assert!(found.iter().any(|m| m.contains("Absent2")), "{found:?}");
+        assert!(!found.iter().any(|m| m.contains("Sibling")), "{found:?}");
     }
 
     #[test]

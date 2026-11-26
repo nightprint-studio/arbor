@@ -88,6 +88,15 @@ pub use crate::jsp_vars::{
 // whose element type nothing could resolve.
 pub use crate::jsp_ognl::{iterator_scopes, ognl_attr_path_at, scopes_at, IteratorScope};
 
+// Reads of an attribute the Java side put on the session / request (`#session.user`,
+// `${sessionScope.cart}`) — only the key and where the property chain starts; typing it is the
+// backend's job, it has the project.
+pub use crate::jsp_attrs::{attr_refs, AttrRef, AttrScope};
+
+// The conditions a position is under (`<s:if>` / `<s:else>` / `<c:when>` …), so a page that declares a
+// helper in each branch can be told which branches its action takes.
+pub use crate::jsp_cond::{guards_at, Guard};
+
 // Struts wildcard support (candidate matching / backref expansion — docs §7).
 pub use crate::struts::{join_ns, WildcardPattern};
 

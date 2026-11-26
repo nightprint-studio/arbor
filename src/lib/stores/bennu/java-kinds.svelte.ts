@@ -23,8 +23,32 @@ function createJavaKindStore() {
    *  The index only reloads when it settles, so a brand-new interface would wear a class's
    *  icon until then — and a reload that does not know the file yet must not wipe the answer. */
   const announced = new Map<string, string>();
+  /** Kinds read off a file's own text when it is saved. Unlike `announced` these are NOT retired when
+   *  the index knows the file: the index's class list is cached until the next full reindex, so a
+   *  file created or turned into an `@interface` after that would wear a stale (or default) class
+   *  icon for as long as the project stays open. */
+  const observed = new Map<string, string>();
+
+  /** The kind of the type NAMED like the file, read from its source — null when not found. */
+  function declaredKind(text: string, stem: string): string | null {
+    if (!stem) return null;
+    const escaped = stem.replace(/[$]/g, '\\$');
+    const m = new RegExp(`(?:^|[\\s;{}])(@interface|interface|enum|record|class)\\s+${escaped}(?![\\w$])`).exec(text);
+    if (!m) return null;
+    return m[1] === '@interface' ? 'annotation' : m[1];
+  }
 
   return {
+    /** A `.java` file was saved: take its kind from the text, ahead of (and over) the index. */
+    observe(path: string, text: string): void {
+      const key = path.replace(/\\/g, '/');
+      const stem = key.split('/').pop()?.replace(/\.java$/, '') ?? '';
+      const kind = declaredKind(text, stem);
+      if (!kind || observed.get(key) === kind) return;
+      observed.set(key, kind);
+      kinds.set(key, kind);
+    },
+
     /** Record the kind of a file that was just created, before the index has seen it. */
     announce(path: string, kind: string): void {
       const key = path.replace(/\\/g, '/');
@@ -69,6 +93,7 @@ function createJavaKindStore() {
           if (kinds.has(key)) announced.delete(key);
           else kinds.set(key, kind);
         }
+        for (const [key, kind] of observed) kinds.set(key, kind);
         loadedRoot = root;
       })();
       try {
@@ -81,6 +106,7 @@ function createJavaKindStore() {
     reset() {
       kinds.clear();
       announced.clear();
+      observed.clear();
       loadedRoot = null;
       inFlight = null;
     },

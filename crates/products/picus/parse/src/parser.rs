@@ -54,6 +54,11 @@ impl SqlParser {
         }
     }
 
+    /// The raw syntax tree, for the readers in this crate that walk it themselves.
+    pub(crate) fn tree_of(&mut self, source: &str) -> Option<tree_sitter::Tree> {
+        self.inner.as_mut()?.parse(source.as_bytes(), None)
+    }
+
     /// Parse `source` as `engine`.
     ///
     /// The scope is a parameter and never a field on the parser: the same

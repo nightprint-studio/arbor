@@ -109,6 +109,16 @@ fn enclosing_param_names(block: Node, bytes: &[u8]) -> HashSet<String> {
                 collect_lambda_params(n, bytes, &mut v);
                 names.extend(v.into_iter().map(|(name, _)| name));
             }
+            // A local an enclosing block declared BEFORE this one is in scope all through it — a nested
+            // block, or the body of a lambda written further down — so re-declaring it is an error too.
+            "block" | "constructor_body" => {
+                let mut c = n.walk();
+                for stmt in n.named_children(&mut c) {
+                    if stmt.kind() == "local_variable_declaration" && stmt.end_byte() <= block.start_byte() {
+                        collect_declarator_names(stmt, bytes, &mut names);
+                    }
+                }
+            }
             _ => {}
         }
         cur = bennu_java::prelude::parent_of(n);

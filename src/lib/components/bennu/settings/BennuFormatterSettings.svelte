@@ -137,13 +137,13 @@
     top: 0;
     z-index: 1;
     order: -1;
-    height: 230px;
+    height: clamp(260px, 42vh, 380px);
     margin-bottom: 12px;
     padding-bottom: 4px;
     background: var(--bg-base);
   }
 
-  @container (min-width: 860px) {
+  @container (min-width: 720px) {
     .fmt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
     .fmt-preview { order: 0; height: min(560px, 75vh); margin-bottom: 0; }
   }

@@ -7,6 +7,8 @@
   import Button from '$lib/components/shared/ui/Button.svelte';
   import FormRow from '$lib/components/shared/ui/FormRow.svelte';
   import Toggle from '$lib/components/shared/ui/Toggle.svelte';
+  import SettingsSplit from '$lib/components/shared/ui/SettingsSplit.svelte';
+  import { highlightCode } from '$lib/utils/highlight';
   import { projectStore } from '$lib/stores/bennu/project.svelte';
   import { bennuSettingsStore } from '$lib/stores/bennu/settings.svelte';
 
@@ -81,6 +83,7 @@
   <h2>Code Style</h2>
   <p>How generated Java is written — by <strong>Generate</strong> and by every code template.</p>
 </div>
+<SettingsSplit>
 <div class="card">
   <div class="card-section-title"><Wand2 size={12} /> Declarations</div>
   <FormRow label="Final generated params and locals" description="Declare generated constructor, setter and with-method parameters as final.">
@@ -119,7 +122,10 @@
     <Button variant="outline" size="sm" onclick={() => onGoTo?.('formatter')}>Open the Formatter settings…</Button>
   </div>
 </div>
+{#snippet preview()}
 <div class="card">
   <div class="card-section-title"><Wand2 size={12} /> Preview</div>
-  <pre class="set-snippet" aria-label="Java style preview">{styleSnippet}</pre>
+  <pre class="set-snippet" aria-label="Java style preview"><code>{@html highlightCode(styleSnippet, 'java')}</code></pre>
 </div>
+{/snippet}
+</SettingsSplit>

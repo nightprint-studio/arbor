@@ -50,12 +50,31 @@ export function createFoldingExtension(
   if (!lang.foldNode) return [];
   const foldNode = lang.foldNode;
 
+  // The view this extension belongs to — the fold services are handed a state and need a view to read the
+  // tree. Held in the closure rather than looked up from the state: the gutter builds its arrows inside its
+  // own update, and whether a registry keyed by the *new* state had been filled by then depended on the order
+  // two plugins updated in. It did not, so every update that changed the state asked the services before the
+  // view was known, got no answer, and the arrows (the imports' above all, which no brace belongs to) were
+  // simply not drawn — while a click, made later, found them.
+  const holder = viewHolder();
   const service = foldService.of((state: EditorState, lineStart: number, lineEnd: number) => {
-    const view = viewForState(state);
+    const view = holder.get();
     if (!view) return null;
     const tree = getTree(view);
     if (!tree) return null;
 
+    // Asked again for every line the gutter draws on every scroll, and the answer for a line only
+    // changes when the tree does.
+    const lines = memoOf(tree, state).lines;
+    const known = lines.get(lineStart);
+    if (known !== undefined) return known;
+    const answer = foldOf(state, tree, lineStart, lineEnd);
+    lines.set(lineStart, answer);
+    return answer;
+  });
+
+  /** The fold that starts on this line, if any. */
+  function foldOf(state: EditorState, tree: Tree, lineStart: number, lineEnd: number): { from: number; to: number } | null {
     // Smallest node that *starts* within this line and spans past its end — the
     // fold owner for this line (e.g. the block whose `{` is on this line).
     const node = smallestFoldableOnLine(tree, foldNode, lineStart, lineEnd);
@@ -68,14 +87,12 @@ export function createFoldingExtension(
     const to = Math.max(from, Math.min(range.to, state.doc.length));
     if (to <= lineEnd) return null;
     return { from, to };
-  });
+  }
 
   return [
     codeFolding(),
-    // Must be listed before foldGutter: its ViewPlugin.update() populates stateToView
-    // so the fold service (called from within the gutter's own update) finds the view.
-    viewRegistry,
-    importsService(getTree),
+    holder.extension,
+    importsService(getTree, holder),
     service,
     foldGutter({
       // Compact chevrons that inherit the themed fold-gutter colours (theme.ts).
@@ -115,11 +132,23 @@ function treeCatchUp(getTree: GetTree): Extension {
       private queued = false;
       private destroyed = false;
 
-      constructor(private readonly view: EditorView) {}
+      constructor(private readonly view: EditorView) {
+        // The gutter draws once when the editor is built, possibly before the view is known to the fold
+        // services; nothing updates after that until the user types, so ask once, as soon as it can be
+        // answered.
+        queueMicrotask(() => {
+          if (!this.destroyed) this.view.dispatch({ effects: treeCaughtUp.of(null) });
+        });
+      }
 
       update(u: ViewUpdate) {
         // Its own effect is the end of the loop, not a reason to look again.
         if (u.transactions.some((tr) => tr.effects.some((e) => e.is(treeCaughtUp)))) return;
+        // A fold or an unfold redraws the gutter on this very update, and the fold service answers
+        // through a view lookup that may not be ready yet: the arrow of the block that was just opened
+        // (the imports, whose range is not a brace) came back missing while a click on the line still
+        // worked. Forget what was seen so the gutter is asked once more, after the update has settled.
+        if (u.transactions.some((tr) => tr.effects.some((e) => e.is(foldEffect) || e.is(unfoldEffect)))) this.seen = undefined;
         if (this.queued) return;
         this.queued = true;
         queueMicrotask(() => {
@@ -247,6 +276,8 @@ function smallestFoldableOnLine(
 
 /** Node kinds that are one import / use statement, across the grammars that fold. */
 const IMPORT_KINDS = new Set(['import_declaration', 'import_statement', 'use_declaration']);
+/** How many top-level nodes may precede the first import: a package line, a licence header, a docstring. */
+const LEADING_LIMIT = 200;
 /** Kinds that may sit between two imports without ending the block. */
 const IN_BETWEEN_KINDS = new Set(['line_comment', 'block_comment', 'comment']);
 
@@ -263,16 +294,26 @@ export function importBlockRange(state: EditorState, tree: Tree): { from: number
   const root = tree.rootNode;
   let first: Node | null = null;
   let last: Node | null = null;
-  for (let i = 0; i < root.childCount; i++) {
-    const child = root.child(i);
-    if (!child) continue;
-    if (IMPORT_KINDS.has(child.type)) {
-      first ??= child;
-      last = child;
-    } else if (first && !IN_BETWEEN_KINDS.has(child.type)) {
-      break;
-    }
+  // A cursor, not `root.child(i)` (which finds child *i* by walking from the first), and a limit on how
+  // far to look for the first import: imports lead a file, and a language with no imports at all — a
+  // JSP's root is one child per tag and text run, tens of thousands of them — would otherwise be read
+  // to its end to find out there are none.
+  const cursor = root.walk();
+  let before = 0;
+  if (cursor.gotoFirstChild()) {
+    do {
+      const child = cursor.currentNode;
+      if (IMPORT_KINDS.has(child.type)) {
+        first ??= child;
+        last = child;
+      } else if (first && !IN_BETWEEN_KINDS.has(child.type)) {
+        break;
+      } else if (!first && ++before > LEADING_LIMIT) {
+        break;
+      }
+    } while (cursor.gotoNextSibling());
   }
+  cursor.delete();
   if (!first || !last) return null;
   const keyword = /^\w+/.exec(state.doc.sliceString(first.startIndex, Math.min(first.startIndex + 12, state.doc.length)));
   const from = first.startIndex + (keyword ? keyword[0].length : 0);
@@ -282,14 +323,41 @@ export function importBlockRange(state: EditorState, tree: Tree): { from: number
 }
 
 /** Make the import block foldable: the fold belongs to the line of the first import. */
-function importsService(getTree: GetTree): Extension {
+function importsService(getTree: GetTree, holder: ViewHolder): Extension {
   return foldService.of((state, lineStart, lineEnd) => {
-    const view = viewForState(state);
+    const view = holder.get();
     const tree = view ? getTree(view) : null;
     if (!tree) return null;
-    const range = importBlockRange(state, tree);
+    // One answer per tree, not one per line asked: the block is the same for every line of the file,
+    // and finding it walks the top of the tree.
+    const memo = memoOf(tree, state);
+    if (memo.imports === undefined) memo.imports = importBlockRange(state, tree);
+    const range = memo.imports;
     return range && range.from >= lineStart && range.from <= lineEnd ? range : null;
   });
+}
+
+/**
+ * What the fold gutter has already been told about one tree: the fold of each line, and the import
+ * block. The tree is the key because every answer is a function of it — a reparse is a new tree and
+ * starts empty — and the document's length is checked as well, since the tree can lag the text for a
+ * moment and the offsets it was asked about are the text's.
+ */
+interface FoldMemo {
+  length: number;
+  lines: Map<number, { from: number; to: number } | null>;
+  imports?: { from: number; to: number } | null;
+}
+
+const FOLD_MEMO = new WeakMap<Tree, FoldMemo>();
+
+function memoOf(tree: Tree, state: EditorState): FoldMemo {
+  let memo = FOLD_MEMO.get(tree);
+  if (!memo || memo.length !== state.doc.length) {
+    memo = { length: state.doc.length, lines: new Map() };
+    FOLD_MEMO.set(tree, memo);
+  }
+  return memo;
 }
 
 /**
@@ -353,28 +421,34 @@ export function foldRangeOnLoad(range: (state: EditorState) => { from: number; t
   );
 }
 
-// ── View registry ──────────────────────────────────────────────────────────
+// ── The view the fold services read the tree through ───────────────────────
 //
-// CodeMirror's foldService callback receives only the EditorState, but reading
-// the tree needs the EditorView (the highlight plugin is view-scoped). We keep a
-// tiny WeakMap from state → view, refreshed by a ViewPlugin so the mapping is
-// populated BEFORE the fold gutter's own plugin runs and calls the fold service.
-// An updateListener runs after all ViewPlugin updates, which is too late — the
-// fold service would see the new state without a view entry and return null,
-// causing the import-block chevron to vanish right after the user unfolds it.
+// CodeMirror's foldService callback receives only the EditorState, but reading the tree needs the EditorView
+// (the highlight plugin is view-scoped). The view does not change for the life of an editor, so it is held
+// once, per extension, by a plugin that is built with the view — and not looked up from the state, which was
+// tried: a registry keyed by the state the gutter is about to draw from has to be filled by a plugin that
+// updates before the gutter's, and nothing guarantees that order.
 
-const stateToView = new WeakMap<EditorState, EditorView>();
-function viewForState(state: EditorState): EditorView | null {
-  return stateToView.get(state) ?? null;
+interface ViewHolder {
+  /** The view, once the editor exists; null before that and after it is destroyed. */
+  get(): EditorView | null;
+  /** Install next to the fold gutter. */
+  extension: Extension;
 }
-const viewRegistry: Extension = ViewPlugin.fromClass(
-  class {
-    constructor(view: EditorView) {
-      stateToView.set(view.state, view);
-    }
-    update(u: ViewUpdate) {
-      stateToView.set(u.state, u.view);
-      if (u.startState !== u.state) stateToView.set(u.startState, u.view);
-    }
-  },
-);
+
+function viewHolder(): ViewHolder {
+  let current: EditorView | null = null;
+  return {
+    get: () => current,
+    extension: ViewPlugin.fromClass(
+      class {
+        constructor(view: EditorView) {
+          current = view;
+        }
+        destroy() {
+          current = null;
+        }
+      },
+    ),
+  };
+}

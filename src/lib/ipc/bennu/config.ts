@@ -179,6 +179,8 @@ export interface BennuConfig {
   fold_block_comments: boolean;
   /** Collapse a file's import block when it opens (needs `folding_enabled`). */
   fold_imports: boolean;
+  /** Also fold multi-line subqueries and CTE bodies in `.sql` files (needs `folding_enabled`). */
+  fold_sql_nested_queries: boolean;
   /** Open the completion popup on its own while an identifier is being typed. */
   completion_auto_popup: boolean;
   /** How long typing must pause before that popup opens, in milliseconds. */
@@ -529,6 +531,11 @@ export interface ProjectSession {
   expanded?: string[];
   /** Tree rows closed against their default, same keys as {@link expanded}. Absent when none. */
   collapsed?: string[];
+  /** Navigation history's Back stops (Ctrl+Alt+←), oldest first, each `line:col:file` — see
+   *  `components/bennu/nav-ring.ts`. Absent when none. */
+  nav_back?: string[];
+  /** The Forward stops, same form as {@link nav_back}. */
+  nav_forward?: string[];
 }
 
 /** Mirrors the BE `BennuWorkspace` — one named workspace: an ordered set of Java projects with

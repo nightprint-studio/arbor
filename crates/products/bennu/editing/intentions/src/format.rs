@@ -23,10 +23,14 @@ mod layout;
 mod lex;
 mod render;
 mod spacing;
+mod statements;
 mod structure;
 mod wrap;
 pub mod reindent;
 pub mod style;
 
 pub use engine::{format_edits, format_range, format_source};
-pub use style::{AnnotationPlacement, BraceStyle, FormatStyle, LineEnding, StaticImports, WrapPolicy};
+pub use style::{
+    AnnotationPlacement, BodyBraces, BodyPlacement, BraceStyle, FormatStyle, LineEnding, MethodBody, StaticImports,
+    WrapPolicy,
+};

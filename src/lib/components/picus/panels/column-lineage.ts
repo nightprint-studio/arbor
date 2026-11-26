@@ -19,7 +19,7 @@
  */
 
 import type { Lineage } from '$lib/ipc/picus/lineage';
-import { baseRelation } from '$lib/ipc/picus/lineage';
+import { baseRelation, kindLabel } from '$lib/ipc/picus/lineage';
 import { colorFor, type OriginGroup, type Origins } from './column-origins';
 
 /**
@@ -62,7 +62,9 @@ export function originsFromLineage(
       // to the reason would end the tooltip on a bare dash.
       const why =
         trace.verdict === 'derived'
-          ? 'computed, no single source'
+          ? trace.computation
+            ? `computed (${kindLabel(trace.computation.kind)}): ${trace.computation.expression}`
+            : 'computed, no single source'
           : trace.verdict === 'split'
             ? `one of ${trace.reads.map((r) => r.relation).join(' / ')}, depending on the row`
             : trace.stopped;

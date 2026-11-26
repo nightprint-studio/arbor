@@ -11,6 +11,8 @@ const KNOWN_ENUM_VALUES = new Set([
   'own_line',                                      // AnnotationPlacement (+ preserve, same_line)
   'first', 'last', 'mixed',                        // StaticImports
   'auto', 'lf', 'crlf',                            // LineEnding
+  'add', 'remove',                                 // BodyBraces (+ preserve)
+  'inline', 'expanded',                            // MethodBody (+ preserve)
 ]);
 
 describe('the option catalogue', () => {

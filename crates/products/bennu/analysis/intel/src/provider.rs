@@ -732,12 +732,17 @@ impl NativeJavaProvider {
     /// them already — adding `java.util.List` beside an existing `java.awt.List` import would not
     /// compile — and the picker's ranking has a clear winner, so the popup and Alt+Enter agree about
     /// which `Date` is meant. A tie stays a question.
+    ///
+    /// `insist` takes the nearest even without a clear winner — for an annotation, where leaving the
+    /// name unimported is a red line on every accept and the ranking is the best guess there is.
+    /// It used to take the alphabetically first instead, which made `@Value` import Lombok's in a
+    /// Spring project and `@Transactional` import `jakarta.transaction`'s.
     fn import_for_completion(
-        &self,
-        text: &str,
+        here: &Proximity,
         simple: &str,
         candidates: &[String],
         symbols: &bennu_java::prelude::FileSymbols,
+        insist: bool,
     ) -> Option<String> {
         if candidates.len() < 2 {
             return single_import_candidate(candidates);
@@ -753,8 +758,8 @@ impl NativeJavaProvider {
         if reachable {
             return None;
         }
-        let choices = self.rank_import_fqns(text, candidates);
-        let winner = choices.fqns.first().filter(|_| choices.clear_winner)?;
+        let choices = rank_fqns(here, candidates);
+        let winner = choices.fqns.first().filter(|_| insist || choices.clear_winner)?;
         single_import_candidate(std::slice::from_ref(winner))
     }
 
@@ -783,22 +788,13 @@ impl NativeJavaProvider {
     /// `fqns` ordered nearest first as seen from the buffer `text`, and whether the first is a clear
     /// choice. Shared by the class picker and the static-member picker — both rank classes.
     fn rank_import_fqns(&self, text: &str, fqns: &[String]) -> ImportChoices {
-        let here = Proximity::of(text, Some(&*self.imports));
-        let mut ranked: Vec<((bool, Rank), &String)> = fqns
-            .iter()
-            .map(|fqn| ((demoted_import(fqn), here.rank_one(fqn)), fqn))
-            .collect();
-        // Stable, so the index's own alphabetical order still breaks a real tie.
-        ranked.sort_by(|a, b| a.0.cmp(&b.0));
-        let clear_winner = match ranked.as_slice() {
-            [] => false,
-            [(only, _)] => !only.0,
-            [(first, _), (second, _), ..] => !first.0 && first < second,
-        };
-        ImportChoices {
-            fqns: ranked.into_iter().map(|(_, fqn)| fqn.clone()).collect(),
-            clear_winner,
-        }
+        rank_fqns(&self.picker_proximity(text), fqns)
+    }
+
+    /// The proximity the import picker ranks by — always with the census, because which `Date` a
+    /// project means is a fact about the project, not a completion preference.
+    fn picker_proximity<'a>(&'a self, text: &str) -> Proximity<'a> {
+        Proximity::of(text, Some(&*self.imports))
     }
 
     /// The **dependency jar** `binary` was decoded from, when a dependency declares it.
@@ -896,6 +892,9 @@ impl NativeJavaProvider {
         case: MatchCase,
     ) -> Vec<CompletionItem> {
         const MAX: usize = 50;
+        // How many names are looked at before ranking. Cheap — no bytecode is read for a type name —
+        // and wide enough that a library's longer names reach the ranking that knows the project.
+        const SWEEP: usize = 200;
         let (ident_start, prefix) = ident_prefix(text, offset);
         // A type reference starts with an uppercase letter; requiring it keeps the list focused and
         // avoids firing on a variable / method prefix (which member completion, not this, serves).
@@ -924,11 +923,18 @@ impl NativeJavaProvider {
         // The index searches case-insensitively — it is also what "Import class" and Go-to-class
         // read, where finding a name you half-remember is the whole point. The user's setting
         // applies to COMPLETION's answer, which is here.
+        //
+        // The sweep is wider than what is shown, and it skips what can never win: a name the case
+        // setting rejects, and a name only the JDK's internals declare. Filtering after a cap of
+        // fifty is what let `com.sun.…` and `jdk.internal.…` short names take the slots a real
+        // library's classes needed before the ranking below ever saw them.
         let mut ranked: Vec<String> = self
             .class_names
-            .matches_for_prefix(&prefix, MAX)
+            .matches_for_prefix_where(&prefix, SWEEP, &mut |name| {
+                bennu_complete::prelude::match_tier(name, &prefix, case).is_some()
+                    && !self.class_names.candidates(name).iter().all(|f| demoted_import(f))
+            })
             .into_iter()
-            .filter(|name| bennu_complete::prelude::match_tier(name, &prefix, case).is_some())
             .map(str::to_string)
             .collect();
         // The index caps its sweep shortest name first, before anything knows what the project uses —
@@ -939,6 +945,21 @@ impl NativeJavaProvider {
                 ranked.push(simple);
             }
         }
+        // A first cut on the cheap terms, so the expected-type ranking below — which walks
+        // hierarchies, and may decode a jar's class to do it — sees a hundred names and not the
+        // whole sweep. The names the position wants are added after it, so it cannot cut them.
+        // How near a name is, with what you have picked from this list this session subtracted —
+        // the same weighing the annotation list does: evidence among the evidence, never able to
+        // outrank the file having already named the type it means.
+        let nearness = |simple: &str| {
+            let (certainty, score) = here.rank(self.class_names.candidates(simple));
+            let picked = bennu_query::prelude::pick_weight(bennu_query::prelude::TYPE_CONTEXT, simple);
+            (certainty, score - picked)
+        };
+        ranked.sort_by_cached_key(|simple| {
+            (bennu_complete::prelude::match_tier(simple, &prefix, case), nearness(simple.as_str()))
+        });
+        ranked.truncate(MAX * 2);
         // What the position wants — `return Ra|` in a method returning `RawIdentity`. See
         // `expected_types`. Its names join the sweep for the same reason the imported ones do: a cap
         // applied shortest-name-first knows nothing about the `return`.
@@ -982,7 +1003,7 @@ impl NativeJavaProvider {
                 closeness(simple.as_str()),
                 // the plain value types lead where a class is passed, ahead of what the file happens to import
                 wants_a_class.then(|| PLAIN_VALUE_TYPES.iter().position(|t| *t == simple.as_str()).unwrap_or(usize::MAX)),
-                here.rank(self.class_names.candidates(simple)),
+                nearness(simple.as_str()),
             )
         });
         ranked.truncate(MAX);
@@ -996,11 +1017,13 @@ impl NativeJavaProvider {
             })
         });
         let creates = follows_new(text, ident_start) && !creation_is_written(text, offset);
+        let picker = self.picker_proximity(text);
         ranked
             .into_iter()
             .enumerate()
             .map(|(index, simple)| {
                 let candidates = self.class_names.candidates(&simple);
+                let nearest_first = rank_fqns(&picker, candidates).fqns;
                 // A NESTED type written by its simple name does not compile on its own. See
                 // `nested_form`: it answers the qualified spelling and the import that makes it
                 // work, and `None` for everything that is already fine.
@@ -1029,7 +1052,7 @@ impl NativeJavaProvider {
                 CompletionItem {
                     label: simple.to_string(),
                     kind: "class".to_string(),
-                    detail: type_detail(candidates),
+                    detail: type_detail(&nearest_first),
                     insert_text,
                     snippet_stops,
                     // Auto-import when there is ONE candidate that isn't `java.lang` (which needs no
@@ -1042,7 +1065,7 @@ impl NativeJavaProvider {
                     // nested type of that class, and it is the form people write by hand.
                     auto_import: match &nested {
                         Some((_, outer)) => Some(outer.clone()),
-                        None => self.import_for_completion(text, &simple, candidates, &symbols),
+                        None => Self::import_for_completion(&picker, &simple, candidates, &symbols, false),
                     },
                     // An ambiguous simple name owns nothing in particular: `List` is two classes,
                     // and documenting one of them would document the wrong one half the time.
@@ -1101,6 +1124,9 @@ impl NativeJavaProvider {
         case: MatchCase,
     ) -> Vec<CompletionItem> {
         const MAX: usize = 40;
+        // Annotations found before ranking. Each costs a decode the first time its name is asked
+        // about (memoized after), so it is a multiple of what is shown and not the whole classpath.
+        const SWEEP: usize = 100;
         let Some(resolver) = self.resolver.as_deref() else { return Vec::new() };
         // A bare `@` with nothing else written is every annotation in the world, in no order anyone would want: so
         // the sweep of the whole classpath is skipped, and what is offered is what this file and the project import
@@ -1113,8 +1139,14 @@ impl NativeJavaProvider {
         // `@S` ended long before `SuppressWarnings`, and the popup fell through to the buffer's own
         // words. See [`ClassNameIndex::matches_for_prefix_where`].
         let mut kept: HashMap<String, Arc<Vec<String>>> = HashMap::new();
-        let matched = if bare { Vec::new() } else { self.class_names.matches_for_prefix_where(&site.prefix, MAX, &mut |simple| {
+        // Wider than what is shown, so the ranking below — which knows what the project uses — has
+        // something to choose from; and a name only the JDK's internals declare is skipped before
+        // its bytecode is read, which is both the slots it took and the decode it cost.
+        let matched = if bare { Vec::new() } else { self.class_names.matches_for_prefix_where(&site.prefix, SWEEP, &mut |simple| {
             if bennu_complete::prelude::match_tier(simple, &site.prefix, case).is_none() {
+                return false;
+            }
+            if self.class_names.candidates(simple).iter().all(|f| demoted_import(f)) {
                 return false;
             }
             let annotations = self.annotations_named(simple, resolver);
@@ -1144,10 +1176,15 @@ impl NativeJavaProvider {
         // How well the name matches comes first: the sweep produced names in match order, and
         // sorting on `@Target` fit and proximity alone threw that away — a fuzzy hit could head the
         // list above the exact prefix the project writes in hundreds of files.
-        let mut scored: Vec<(Option<u8>, u8, Rank, String, Option<String>)> = Vec::new();
+        // Which of several same-named annotations a row means — `@Value` is Lombok's and Spring's,
+        // `@Transactional` Spring's and `jakarta.transaction`'s — is the import picker's question,
+        // answered by the picker's ranking, so the row, its detail and the import it adds agree.
+        let picker = self.picker_proximity(text);
+        let symbols = bennu_java::prelude::extract_symbols(text);
+        let mut scored: Vec<(Option<u8>, u8, Rank, String, Option<String>, Option<String>)> = Vec::new();
         for simple in &names {
             let annotations = &kept[simple];
-            let Some(first) = annotations.first() else { continue };
+            let Some(nearest) = rank_fqns(&picker, annotations).fqns.into_iter().next() else { continue };
             // Legal here, by its own `@Target`. Ranked ahead rather than kept alone — see above.
             let fits = annotations.iter().any(|fqn| {
                 let binary = fqn.replace('.', "/");
@@ -1175,19 +1212,20 @@ impl NativeJavaProvider {
                 u8::from(!fits),
                 (certainty, score),
                 simple.to_string(),
-                single_import_candidate(annotations).or_else(|| Some(first.clone())),
+                Some(nearest),
+                Self::import_for_completion(&picker, simple, annotations, &symbols, true),
             ));
         }
         scored.sort();
         scored.truncate(MAX);
         scored
             .into_iter()
-            .map(|(_, _, _, simple, import)| CompletionItem {
+            .map(|(_, _, _, simple, nearest, import)| CompletionItem {
                 label: simple,
                 kind: "annotation".to_string(),
-                detail: import.clone(),
-                owner: import.as_ref().map(|fqn| fqn.replace('.', "/")),
-                auto_import: import.filter(|fqn| !fqn.starts_with("java.lang.")),
+                owner: nearest.as_ref().map(|fqn| fqn.replace('.', "/")),
+                detail: nearest,
+                auto_import: import,
                 ..Default::default()
             })
             .collect()
@@ -1762,7 +1800,9 @@ fn static_import_type(imports: &[bennu_java::prelude::Import], name: &str) -> Op
                     let Some(obj) = p.child_by_field_name("object") else {
                         // A bare call: `helper(x)` is a method of the enclosing class, of a class
                         // that encloses it, or one they inherit.
-                        return self.enclosing_member_target(source, offset, text, false);
+                        return self
+                            .enclosing_member_target(source, offset, text, false)
+                            .or_else(|| self.static_import_target(source, text, false));
                     };
                     let binary = receiver_binary(obj)?;
                     let binary = self.declaring_owner(&binary, text, false).unwrap_or(binary);
@@ -1816,7 +1856,26 @@ fn static_import_type(imports: &[bennu_java::prelude::Import], name: &str) -> Op
         // (`size`, `elementData`). A local or parameter of that name is not one, so the hierarchy
         // has to actually declare it — otherwise the caller falls through.
         if node.kind() == "identifier" {
-            return self.enclosing_member_target(source, offset, text, true);
+            return self
+                .enclosing_member_target(source, offset, text, true)
+                .or_else(|| self.static_import_target(source, text, true));
+        }
+        None
+    }
+
+    /// A member named without a receiver that a **static import** binds — `import static a.b.C.*;` then
+    /// `FOO` or `helper(x)`, or the same with the member named. Asked AFTER the enclosing classes, as Java
+    /// does: a member of the class (or one it inherits) shadows a static import. The owner of each import
+    /// is asked whether it has the member, inherited included, and the answer is the type that declares it.
+    fn static_import_target(&self, source: &str, name: &str, is_field: bool) -> Option<LibraryTarget> {
+        let symbols = bennu_java::prelude::extract_symbols(source);
+        for target in bennu_java::prelude::static_import_targets(&symbols.imports) {
+            if target.member.as_deref().is_some_and(|m| m != name) {
+                continue;
+            }
+            if let Some(owner) = self.declaring_owner(&target.owner_binary, name, is_field) {
+                return Some(LibraryTarget { binary: owner, member: Some(LibraryMember { name: name.to_string(), is_field }) });
+            }
         }
         None
     }
@@ -2508,17 +2567,15 @@ mod nested_form_tests {
     }
 }
 
-/// The `detail` line for a type completion: its FQN (preferring `java`/`javax`), plus a `(+N more)`
-/// hint when the simple name is declared in several packages.
-fn type_detail(fqns: &[String]) -> Option<String> {
-    let best = fqns
-        .iter()
-        .find(|f| f.starts_with("java.") || f.starts_with("javax."))
-        .or_else(|| fqns.first())?;
-    if fqns.len() == 1 {
+/// The `detail` line for a type completion: the nearest FQN, plus a `(+N more)` hint when the simple
+/// name is declared in several packages. `ranked` is nearest first — see [`rank_fqns`]; the line
+/// used to prefer any `java.*` name alphabetically, which put `java.awt.List` on every `List`.
+fn type_detail(ranked: &[String]) -> Option<String> {
+    let best = ranked.first()?;
+    if ranked.len() == 1 {
         Some(best.clone())
     } else {
-        Some(format!("{best} (+{} more)", fqns.len() - 1))
+        Some(format!("{best} (+{} more)", ranked.len() - 1))
     }
 }
 
@@ -2625,6 +2682,17 @@ impl<'a> Proximity<'a> {
         if package == self.package {
             return (2, 0);
         }
+        // `java.lang` is the wildcard every file imports without writing it (JLS §7.3) — and since
+        // nobody writes it, the census never sees `String` or `Override` and ranked them like a
+        // stranger's class. Just behind the file's own package, which shadows it.
+        if package == "java.lang" {
+            return (2, 1);
+        }
+        // Below everything the file has not named: the JDK's internals are thousands of short
+        // names nobody imports on purpose, and they filled the popup ahead of real libraries.
+        if demoted_import(fqn) {
+            return (4, 0);
+        }
         // Nearer the more of the package chain is shared, so a sibling beats a cousin. Bounded at
         // eight segments, which is deeper than any package anybody navigates.
         let shared = shared_segments(&self.package, package).min(8) as i32;
@@ -2654,6 +2722,22 @@ pub struct ImportChoices {
     /// Whether the first is ahead of the second by a rule rather than by the alphabet — the one the
     /// picker may mark as the suggestion.
     pub clear_winner: bool,
+}
+
+/// `fqns` ordered nearest first from `here`, and whether the first is a clear choice. The one
+/// ordering behind the import picker, the auto-import on accept and the popup's detail line, so
+/// the three never disagree about which `List` is meant.
+fn rank_fqns(here: &Proximity, fqns: &[String]) -> ImportChoices {
+    let mut ranked: Vec<((bool, Rank), &String)> =
+        fqns.iter().map(|fqn| ((demoted_import(fqn), here.rank_one(fqn)), fqn)).collect();
+    // Stable, so the index's own alphabetical order still breaks a real tie.
+    ranked.sort_by(|a, b| a.0.cmp(&b.0));
+    let clear_winner = match ranked.as_slice() {
+        [] => false,
+        [(only, _)] => !only.0,
+        [(first, _), (second, _), ..] => !first.0 && first < second,
+    };
+    ImportChoices { fqns: ranked.into_iter().map(|(_, fqn)| fqn.clone()).collect(), clear_winner }
 }
 
 /// Classes that share a very common simple name and are next to never what an import of it means.
@@ -2776,6 +2860,11 @@ impl NativeJavaProvider {
         if is_member_access(text, word_start) {
             return Ok(Vec::new());
         }
+        // After a type's name, in its header: `extends` / `implements` / `permits` and nothing else —
+        // no local, member or class name can follow `class Order `. See `type_header`.
+        if let Some(words) = crate::type_header::header_completions(text, offset, case) {
+            return Ok(words);
+        }
         // An `@` narrows the legal names harder than anything else in Java — from every type on the
         // classpath to the annotation types on it — so it gets its own answer rather than being
         // left to the general type-name path, which offered every class in the project above an
@@ -2804,6 +2893,15 @@ impl NativeJavaProvider {
         );
         if !generated.is_empty() {
             let mut merged = generated;
+            merged.extend(out);
+            out = merged;
+        }
+        // Under `@Override`: what the class may override, written out whole — before everything else, since a
+        // method is what follows that annotation. See `override_completion`.
+        let overrides =
+            crate::override_completion::override_completions(text, offset, resolver as &dyn TypeResolver, case);
+        if !overrides.is_empty() {
+            let mut merged = overrides;
             merged.extend(out);
             out = merged;
         }
@@ -2892,6 +2990,7 @@ impl NativeJavaProvider {
             }
             None => PLAIN_VALUE_TYPES.iter().filter(|t| fits(t)).map(|t| t.to_string()).collect(),
         };
+        let picker = self.picker_proximity(text);
         names
             .into_iter()
             .map(|simple| {
@@ -2899,7 +2998,7 @@ impl NativeJavaProvider {
                 CompletionItem {
                     label: format!("{simple}.class"),
                     kind: "class".to_string(),
-                    detail: type_detail(candidates),
+                    detail: type_detail(&rank_fqns(&picker, candidates).fqns),
                     auto_import: single_import_candidate(candidates),
                     owner: (candidates.len() == 1).then(|| candidates[0].replace('.', "/")),
                     ..Default::default()
@@ -3825,15 +3924,23 @@ mod tests {
     }
 
     #[test]
-    fn type_detail_prefers_java_and_counts_extras() {
+    fn type_detail_names_the_nearest_and_counts_extras() {
         assert_eq!(
             super::type_detail(&["java.util.List".to_string()]),
             Some("java.util.List".to_string())
         );
-        // Multiple packages: prefer java.*, note the rest.
-        let d = super::type_detail(&["com.acme.List".to_string(), "java.util.List".to_string()]);
+        // Several packages: the caller ranked them, the line names the first and counts the rest.
+        let d = super::type_detail(&["java.util.List".to_string(), "java.awt.List".to_string()]);
         assert_eq!(d, Some("java.util.List (+1 more)".to_string()));
         assert_eq!(super::type_detail(&[]), None);
+    }
+
+    #[test]
+    fn the_detail_line_follows_the_picker_s_order() {
+        // Alphabetically `java.awt.List` is first, and AWT's `List` is never what anybody means.
+        let here = super::Proximity::of("package it.acme;\nclass A {}\n", None);
+        let ranked = super::rank_fqns(&here, &["java.awt.List".to_string(), "java.util.List".to_string()]);
+        assert_eq!(super::type_detail(&ranked.fqns), Some("java.util.List (+1 more)".to_string()));
     }
 }
 
@@ -4135,4 +4242,124 @@ mod proximity_tests {
         assert!(nearer_with(&c, FILE, "it.acme.model.Thing", "org.far.Thing"));
     }
 
+    // ── which library a same-named class comes from ───────────────────────────────────────────
+
+    /// A census of a Spring project: `files` files each importing every one of `imports`.
+    fn project(imports: &[&str], files: usize) -> crate::import_census::ImportCensus {
+        let mut c = crate::import_census::ImportCensus::default();
+        let body: String = imports.iter().map(|i| format!("import {i};\n")).collect();
+        let file = bennu_java::prelude::extract_symbols(&format!("package p;\n{body}class A {{}}\n"));
+        for _ in 0..files {
+            c.add_file(&file);
+        }
+        c
+    }
+
+    const SPRING: &[&str] = &[
+        "org.springframework.stereotype.Service",
+        "org.springframework.beans.factory.annotation.Autowired",
+        "org.springframework.web.bind.annotation.GetMapping",
+    ];
+
+    /// The import a completion of `simple` adds in `file`, among `candidates`.
+    fn imported_on_accept(
+        c: &crate::import_census::ImportCensus,
+        file: &str,
+        simple: &str,
+        candidates: &[&str],
+        insist: bool,
+    ) -> Option<String> {
+        let here = Proximity::of(file, Some(c));
+        let symbols = bennu_java::prelude::extract_symbols(file);
+        let candidates: Vec<String> = candidates.iter().map(|s| s.to_string()).collect();
+        super::NativeJavaProvider::import_for_completion(&here, simple, &candidates, &symbols, insist)
+    }
+
+    const BARE: &str = "package it.acme.web;\nclass Ctl {}\n";
+
+    #[test]
+    fn a_spring_project_s_value_is_spring_s_and_not_lombok_s() {
+        // Alphabetically `lombok.Value` comes first, and the annotation completion imported it.
+        let c = project(SPRING, 30);
+        let got = imported_on_accept(
+            &c,
+            BARE,
+            "Value",
+            &["lombok.Value", "org.springframework.beans.factory.annotation.Value"],
+            true,
+        );
+        assert_eq!(got.as_deref(), Some("org.springframework.beans.factory.annotation.Value"));
+    }
+
+    #[test]
+    fn a_spring_project_s_transactional_is_spring_s() {
+        let c = project(SPRING, 30);
+        let got = imported_on_accept(
+            &c,
+            BARE,
+            "Transactional",
+            &[
+                "jakarta.transaction.Transactional",
+                "org.springframework.transaction.annotation.Transactional",
+            ],
+            true,
+        );
+        assert_eq!(got.as_deref(), Some("org.springframework.transaction.annotation.Transactional"));
+    }
+
+    #[test]
+    fn a_name_the_file_already_reaches_adds_no_second_import() {
+        // Importing `jakarta.persistence.Entity` beside `javax.persistence.Entity` does not compile.
+        let file = "package it.acme;\nimport javax.persistence.Entity;\nclass A {}\n";
+        let got = imported_on_accept(
+            &project(&[], 0),
+            file,
+            "Entity",
+            &["jakarta.persistence.Entity", "javax.persistence.Entity"],
+            true,
+        );
+        assert_eq!(got, None);
+    }
+
+    #[test]
+    fn without_insisting_a_tie_stays_a_question() {
+        let got = imported_on_accept(
+            &project(&[], 0),
+            BARE,
+            "Thing",
+            &["org.one.Thing", "org.two.Thing"],
+            false,
+        );
+        assert_eq!(got, None);
+    }
+
+    #[test]
+    fn a_library_the_project_uses_beats_one_it_only_drags_in() {
+        // Neither class is imported anywhere; the project's imports say which library it lives in.
+        let c = project(SPRING, 30);
+        assert!(nearer_with(
+            &c,
+            BARE,
+            "org.springframework.util.StringUtils",
+            "org.apache.logging.log4j.util.StringUtils",
+        ));
+    }
+
+    #[test]
+    fn java_lang_is_imported_without_being_written() {
+        // Nobody writes `import java.lang.String`, so the census never counted it, and a library's
+        // `String…` name stood level with it.
+        assert!(nearer(BARE, "java.lang.Override", "org.far.Override"));
+        // …but a class of the file's own package shadows it, in Java and here.
+        assert!(nearer(BARE, "it.acme.web.Override", "java.lang.Override"));
+    }
+
+    #[test]
+    fn the_jdk_s_internals_sink_below_everything_not_named() {
+        assert!(nearer(BARE, "org.far.Unsafe", "sun.misc.Unsafe"));
+        assert!(nearer(BARE, "org.far.Node", "com.sun.org.apache.xml.internal.Node"));
+        // …but a file that imports one has said it means it.
+        let file = "package it.acme;\nimport sun.misc.Unsafe;\nclass A {}\n";
+        assert!(nearer(file, "sun.misc.Unsafe", "org.far.Unsafe"));
+    }
 }

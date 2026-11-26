@@ -40,9 +40,6 @@ pub(crate) fn rules() -> Vec<ValueRule> {
     effective_rules(&stored.rules, &stored.disabled)
 }
 
-#[derive(Deserialize)]
-pub struct ValueRulesArgs {}
-
 #[derive(Serialize)]
 pub struct ValueRulesView {
     pub rules: Vec<ValueRule>,
@@ -54,7 +51,7 @@ pub struct ValueRulesView {
 
 /// The user's test values, the built-ins switched off, and the built-ins themselves.
 #[arbor_rpc::handler]
-fn bennu_dtolab_value_rules(_ctx: &BennuState, _args: ValueRulesArgs) -> Result<ValueRulesView, String> {
+fn bennu_dtolab_value_rules(_ctx: &BennuState) -> Result<ValueRulesView, String> {
     let stored = read();
     Ok(ValueRulesView {
         rules: stored.rules,

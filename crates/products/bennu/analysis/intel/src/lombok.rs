@@ -293,6 +293,7 @@ fn synthesize_constructors(
     let imports = names.imports;
     let owner = td.fqn.replace('.', "/");
     let is_value = has_lombok(&td.annotations, imports, &["Value"]);
+    let makes_final = makes_fields_final(td, imports);
     let has_builder = has_lombok(&td.annotations, imports, &["Builder", "SuperBuilder"]);
     let instance: Vec<&bennu_java::prelude::FieldDecl> =
         td.fields.iter().filter(|f| !f.is_static).collect();
@@ -309,7 +310,7 @@ fn synthesize_constructors(
     ) {
         let required = instance
             .iter()
-            .filter(|f| (f.is_final && !f.has_initializer) || f.has_annotation("NonNull"))
+            .filter(|f| (effectively_final(f, makes_final) && !f.has_initializer) || f.has_annotation("NonNull"))
             .copied()
             .collect::<Vec<_>>();
         wanted.push((required, &["RequiredArgsConstructor", "Data"]));
@@ -317,7 +318,7 @@ fn synthesize_constructors(
     if has_lombok(&td.annotations, imports, &["AllArgsConstructor"]) || is_value {
         let all = instance
             .iter()
-            .filter(|f| takes_a_constructor_parameter(f, has_builder))
+            .filter(|f| takes_a_constructor_parameter(f, has_builder, makes_final))
             .copied()
             .collect::<Vec<_>>();
         wanted.push((all, &["AllArgsConstructor", "Value"]));
@@ -334,7 +335,7 @@ fn synthesize_constructors(
     {
         let all = instance
             .iter()
-            .filter(|f| takes_a_constructor_parameter(f, has_builder))
+            .filter(|f| takes_a_constructor_parameter(f, has_builder, makes_final))
             .copied()
             .collect::<Vec<_>>();
         wanted.push((all, &[]));
@@ -382,6 +383,11 @@ fn synthesize_constructors(
     }
 }
 
+/// Whether a field is `final` — written, or made so by the class (and not undone by `@NonFinal`).
+fn effectively_final(f: &FieldDecl, makes_final: bool) -> bool {
+    f.is_final || (makes_final && !f.has_annotation("NonFinal"))
+}
+
 /// Whether an all-args constructor takes this field.
 ///
 /// A `final` field with an initializer normally does not: it is already assigned, and Lombok cannot
@@ -389,11 +395,11 @@ fn synthesize_constructors(
 /// into a `$default$x()` method, leaving a blank final that the constructor does assign. Without
 /// this, a `@Value @Builder` class with one defaulted field had a constructor one parameter short,
 /// and every call of the real one read as the wrong arity.
-fn takes_a_constructor_parameter(f: &FieldDecl, has_builder: bool) -> bool {
+fn takes_a_constructor_parameter(f: &FieldDecl, has_builder: bool, makes_final: bool) -> bool {
     if has_builder && is_builder_default(f) {
         return true;
     }
-    !(f.is_final && f.has_initializer)
+    !(effectively_final(f, makes_final) && f.has_initializer)
 }
 
 /// The binary name of the builder class Lombok generates for `td`.
@@ -1128,6 +1134,42 @@ mod tests {
         assert_eq!(ctor.params.len(), 1, "{:?}", ctor.raw_signature);
     }
 
+    /// `@Value` makes every field `final`, so one that holds a value where it is declared is assigned
+    /// there and the generated constructor does not take it — whether or not the source says `final`.
+    #[test]
+    fn under_value_a_field_with_a_value_is_not_a_constructor_parameter() {
+        let mut kept = field("note", "String");
+        kept.has_initializer = true;
+        let td = type_with(&["Value"], vec![field("id", "long"), kept, field("name", "String")]);
+        let m = synthesize(&td, &names(&lombok()), &HashSet::new());
+        let ctor = m.methods.iter().find(|x| x.name == "<init>").expect("<init>");
+        assert_eq!(ctor.params.len(), 2, "{:?}", ctor.raw_signature);
+        // `@NonFinal` undoes it for that field: it is a parameter again.
+        let mut free = field("note", "String");
+        free.has_initializer = true;
+        free.annotations = vec![ann("NonFinal")];
+        let td = type_with(&["Value"], vec![field("id", "long"), free]);
+        let m = synthesize(&td, &names(&lombok()), &HashSet::new());
+        assert_eq!(m.methods.iter().find(|x| x.name == "<init>").expect("<init>").params.len(), 2);
+    }
+
+    /// `@FieldDefaults(makeFinal = true)` does the same for a class that is not `@Value`.
+    #[test]
+    fn field_defaults_make_final_does_too() {
+        let mut kept = field("note", "String");
+        kept.has_initializer = true;
+        let mut td = type_with(&["AllArgsConstructor"], vec![field("id", "long"), kept]);
+        td.annotations.push(ann_args("FieldDefaults", &[("makeFinal", "true")]));
+        let m = synthesize(&td, &names(&lombok()), &HashSet::new());
+        assert_eq!(m.methods.iter().find(|x| x.name == "<init>").expect("<init>").params.len(), 1);
+        // Without `makeFinal` the same field is an ordinary one.
+        let mut plain = field("note", "String");
+        plain.has_initializer = true;
+        let td = type_with(&["AllArgsConstructor"], vec![field("id", "long"), plain]);
+        let m = synthesize(&td, &names(&lombok()), &HashSet::new());
+        assert_eq!(m.methods.iter().find(|x| x.name == "<init>").expect("<init>").params.len(), 2);
+    }
+
     #[test]
     fn all_args_and_no_args_constructors_are_both_synthesized() {
         let td = type_with(
@@ -1668,14 +1710,17 @@ fn singular_name(annotations: &[Annotation], name: &str, imports: &[Import]) -> 
 /// whole list", which is what [`ClassFlags::has_hidden_members`] says to every check that would
 /// otherwise conclude a member does not exist.
 pub fn hides_members(td: &TypeDecl, imports: &[Import]) -> bool {
-    if !file_imports_lombok(imports) {
-        return false;
-    }
-    td.fields.iter().any(|f| has_lombok(&f.annotations, imports, &["Delegate"]))
-        || td
-            .methods
-            .iter()
-            .any(|m| m.params.is_empty() && has_lombok(&m.annotations, imports, &["Delegate"]))
+    // Written out in full (`@lombok.experimental.Delegate`) it needs no import at all — and a file
+    // that spells it so may import nothing else from Lombok.
+    let is_delegate = |anns: &[Annotation]| {
+        anns.iter().any(|a| {
+            a.name == "Delegate"
+                && (a.qualified.starts_with("lombok.")
+                    || (file_imports_lombok(imports) && lombok_imported(&a.name, imports)))
+        })
+    };
+    td.fields.iter().any(|f| is_delegate(&f.annotations))
+        || td.methods.iter().any(|m| m.params.is_empty() && is_delegate(&m.annotations))
 }
 
 /// Whether `@Value` (or `@FieldDefaults(makeFinal = true)`) makes this type's fields `final`.

@@ -5,6 +5,7 @@ pub mod casts;
 pub mod parameterized;
 pub mod condition_type;
 pub mod instanceof_unconditional;
+pub mod operand_statements;
 pub mod operand_type;
 pub mod type_access;
 pub mod narrowing;

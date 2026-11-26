@@ -2,6 +2,8 @@
  * Bennu refactor store — drives the caret-based refactor surfaces:
  *   • **Add parameter**: the dialog opens off the caret context (`addParameterCtx`), previews via
  *     `bennu_add_parameter_plan` and applies the same edit list a rename would.
+ *   • **Extract interface**: the dialog opens off the caret context (`extractInterfaceCtx`); the
+ *     editor applies the plan it returns, because only the editor owns the buffer.
  *   • **Rename** (Shift+F6): the editor captures the caret context (file, current
  *     buffer, byte offset, the identifier under the caret) and opens the rename modal
  *     off it. The modal previews via `bennu_rename_plan` and applies on confirm.
@@ -47,6 +49,15 @@ export interface AddParameterContext {
   method: string;
 }
 
+/** The caret context *Extract interface* is requested against — the type is found from it. */
+export interface ExtractInterfaceContext {
+  file: string;
+  /** Current (possibly-unsaved) buffer text. */
+  source: string;
+  /** Caret UTF-8 byte offset, anywhere inside the class or record. */
+  offset: number;
+}
+
 /** What the move-target picker is open for. */
 export interface MoveRequest {
   /** The refactoring's id — carries the direction, and goes back with the choice. */
@@ -73,6 +84,9 @@ function createBennuRefactorStore() {
   // ── Add parameter ───────────────────────────────────────────────────────────
   let addParameterCtx = $state<AddParameterContext | null>(null);
 
+  // ── Extract interface ───────────────────────────────────────────────────────
+  let extractInterfaceCtx = $state<ExtractInterfaceContext | null>(null);
+
   // ── Find usages ─────────────────────────────────────────────────────────────
   let usagesOpen = $state(false);
   let usagesAnchor = $state<UsagesAnchor | null>(null);
@@ -95,6 +109,11 @@ function createBennuRefactorStore() {
     /** Open the add-parameter dialog for a caret context. */
     openAddParameter(ctx: AddParameterContext) { addParameterCtx = ctx; },
     closeAddParameter() { addParameterCtx = null; },
+
+    get extractInterfaceCtx() { return extractInterfaceCtx; },
+    /** Open the extract-interface dialog for a caret context. */
+    openExtractInterface(ctx: ExtractInterfaceContext) { extractInterfaceCtx = ctx; },
+    closeExtractInterface() { extractInterfaceCtx = null; },
 
     get usagesOpen() { return usagesOpen; },
     get usagesAnchor() { return usagesAnchor; },

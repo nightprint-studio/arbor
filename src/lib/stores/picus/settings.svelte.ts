@@ -158,6 +158,10 @@ function createSettingsStore() {
   /** Rows fetched per page. */
   let rowLimit = $state(500);
 
+  // ── Editor (persisted) ─────────────────────────────────────────────────────
+  /** Also fold multi-line subqueries and CTE bodies; object definitions and blocks always fold. */
+  let foldNestedQueries = $state(false);
+
   /** The wire payload — the persisted half of this store, and only that half. */
   function snapshot(): PicusConfig {
     return {
@@ -172,6 +176,7 @@ function createSettingsStore() {
         lowercase_postgres: lowercasePostgres,
       },
       queries: { row_limit: rowLimit },
+      editor: { fold_nested_queries: foldNestedQueries },
     };
   }
 
@@ -230,6 +235,7 @@ function createSettingsStore() {
     get insertionRuleUpdate() { return insertionRuleUpdate; },
     get lowercasePostgres() { return lowercasePostgres; },
     get rowLimit() { return rowLimit; },
+    get foldNestedQueries() { return foldNestedQueries; },
 
     // Project settings are never written to the profile, and never written as you
     // type: they describe the repository, they land in a file that gets committed,
@@ -354,6 +360,7 @@ function createSettingsStore() {
     setInsertionRuleUpdate(v: InsertionRule) { insertionRuleUpdate = v; persist(); },
     setLowercasePostgres(v: boolean) { lowercasePostgres = v; persist(); },
     setRowLimit(v: number) { rowLimit = Math.max(1, Math.min(100_000, v)); persist(); },
+    setFoldNestedQueries(v: boolean) { foldNestedQueries = v; persist(); },
 
     /**
      * Hydrate the product settings from `…/picus/config.toml`. Call at window boot
@@ -379,6 +386,7 @@ function createSettingsStore() {
       insertionRuleUpdate = asInsertionRule(cfg.generation.insertion_rule_update, 'end-of-file');
       lowercasePostgres = cfg.generation.lowercase_postgres;
       rowLimit = Math.max(1, Math.min(100_000, cfg.queries.row_limit));
+      foldNestedQueries = cfg.editor?.fold_nested_queries ?? false;
     },
   };
 }

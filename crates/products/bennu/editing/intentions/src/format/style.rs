@@ -30,6 +30,43 @@ pub enum BraceStyle {
     NextLine,
 }
 
+/// What to do about the braces of an `if` / `else` / `for` / `while` whose body is one statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BodyBraces {
+    /// Leave each one as written (but see [`FormatStyle::force_braces`], the older switch for `Add`).
+    #[default]
+    Preserve,
+    /// `if (x) { return; }` — always.
+    Add,
+    /// `if (x) return;` — when the body is one plain statement and nothing in it would be lost.
+    Remove,
+}
+
+/// Where the one-statement body of a control statement that has no braces goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BodyPlacement {
+    #[default]
+    Preserve,
+    /// `if (x) return;` — joined onto the line of the condition, when it fits.
+    SameLine,
+    /// The statement on the line below, indented.
+    NextLine,
+}
+
+/// A method whose whole body is one statement: `int size() { return n; }`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MethodBody {
+    #[default]
+    Preserve,
+    /// The braces and the statement on the signature's line, when it fits.
+    Inline,
+    /// The statement always on a line of its own.
+    Expanded,
+}
+
 /// What to do with the line breaks inside one kind of list or expression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -108,6 +145,11 @@ pub struct FormatStyle {
     /// Blank lines forced before a method, constructor, initialiser or nested type that follows
     /// another member (`0` leaves them as written).
     pub blank_lines_before_member: usize,
+    /// Blank lines forced between a type's opening brace and its first member (`0` leaves them).
+    pub blank_lines_after_class_header: usize,
+    /// Blank lines forced between the last `static` field of a run and the instance field after it
+    /// (`0` leaves them).
+    pub blank_lines_after_static_fields: usize,
 
     // ── Braces ─────────────────────────────────────────────────────────────────────────────
     /// `class` / `interface` / `enum` / `record` bodies.
@@ -121,6 +163,14 @@ pub struct FormatStyle {
     pub brace_continuation: BraceStyle,
     /// Add braces around the single-statement body of an `if` / `else` / `for` / `while`.
     pub force_braces: bool,
+    /// Braces around a one-statement `if` / `else` / `for` / `while` body: keep, add, or remove.
+    /// `Add` is what `force_braces` always meant, and that switch still works: a style that sets it
+    /// and leaves this alone behaves as it did.
+    pub braces_single_statement: BodyBraces,
+    /// Where the body of a control statement without braces sits: with the condition or below it.
+    pub placement_single_statement: BodyPlacement,
+    /// A method whose body is one statement: on the signature's line, or always below it.
+    pub method_single_statement: MethodBody,
 
     // ── Spacing — applied only when `normalize_spacing` is on ───────────────────────────────
     /// Master switch for the spacing rules below. Off: the author's spacing is untouched.
@@ -241,12 +291,17 @@ impl Default for FormatStyle {
             max_blank_lines: 1,
             blank_lines_after_header: 0,
             blank_lines_before_member: 0,
+            blank_lines_after_class_header: 0,
+            blank_lines_after_static_fields: 0,
 
             brace_type: BraceStyle::Preserve,
             brace_method: BraceStyle::Preserve,
             brace_block: BraceStyle::Preserve,
             brace_continuation: BraceStyle::Preserve,
             force_braces: false,
+            braces_single_statement: BodyBraces::Preserve,
+            placement_single_statement: BodyPlacement::Preserve,
+            method_single_statement: MethodBody::Preserve,
 
             normalize_spacing: false,
             space_before_control_paren: true,
@@ -356,6 +411,15 @@ impl FormatStyle {
     pub fn diff_from_default(&self) -> Map<String, Value> {
         let base = FormatStyle::default().to_map();
         self.to_map().into_iter().filter(|(k, v)| base.get(k) != Some(v)).collect()
+    }
+
+    /// What the braces of a one-statement body should be, the older `force_braces` switch folded in:
+    /// it means `Add` unless the newer setting says something.
+    pub fn single_statement_braces(&self) -> BodyBraces {
+        match self.braces_single_statement {
+            BodyBraces::Preserve if self.force_braces => BodyBraces::Add,
+            other => other,
+        }
     }
 
     /// One indent level as text.

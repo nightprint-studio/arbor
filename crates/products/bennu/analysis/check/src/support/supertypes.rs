@@ -60,6 +60,68 @@ pub(crate) fn all<'t>(decl: Node<'t>, bytes: &[u8]) -> Vec<Written<'t>> {
         .collect()
 }
 
+/// Where a check about **overriding** looks, for any node that can hold overriding methods: its direct supertypes
+/// (binary names, those that resolve) and the body its methods live in.
+///
+/// One answer for every shape — a class, enum, record or interface declaration, and an anonymous class
+/// (`new T() { … }`, whose one supertype is `T`). The checks that compare a method with what it overrides were
+/// each written for classes and quietly skipped the others; asking here is what keeps a record, an enum and an
+/// anonymous class from being judged by a different rule than a class. `None` for any other node, and for a
+/// qualified creation (`outer.new Inner() { … }`), whose type is a member of `outer`'s.
+pub(crate) fn override_site<'t>(
+    n: Node<'t>,
+    bytes: &[u8],
+    symbols: &FileSymbols,
+    resolver: &dyn TypeResolver,
+) -> Option<(Vec<String>, Node<'t>)> {
+    match n.kind() {
+        "class_declaration" | "enum_declaration" | "record_declaration" | "interface_declaration" => {
+            let body = n.child_by_field_name("body")?;
+            Some((binaries(n, bytes, symbols, resolver), body))
+        }
+        "object_creation_expression" => {
+            if crate::support::nodes::is_qualified_creation(n) {
+                return None;
+            }
+            let mut c = n.walk();
+            let body = n.named_children(&mut c).find(|ch| ch.kind() == "class_body")?;
+            let written = n.child_by_field_name("type")?.utf8_text(bytes).ok()?;
+            // Read where it is written: a type nested in the same file is not found by a lookup of the file at large.
+            let binary = crate::support::resolve::type_binary_at(written, n, bytes, symbols, resolver)?;
+            Some((vec![binary], body))
+        }
+        _ => None,
+    }
+}
+
+/// The methods a type body declares — an enum's (one wrapper deeper than a class's) included.
+pub(crate) fn declared_methods(body: Node) -> Vec<Node> {
+    let mut methods = Vec::new();
+    let mut c = body.walk();
+    for member in body.named_children(&mut c) {
+        match member.kind() {
+            "method_declaration" => methods.push(member),
+            "enum_body_declarations" => {
+                let mut ec = member.walk();
+                methods.extend(member.named_children(&mut ec).filter(|m| m.kind() == "method_declaration"));
+            }
+            _ => {}
+        }
+    }
+    methods
+}
+
+/// The component names of a record declaration — each one is also the accessor the record declares.
+pub(crate) fn record_components(decl: Node, bytes: &[u8]) -> Vec<String> {
+    let Some(params) = decl.child_by_field_name("parameters") else { return Vec::new() };
+    let mut c = params.walk();
+    params
+        .named_children(&mut c)
+        .filter_map(|component| component.child_by_field_name("name").and_then(|nm| nm.utf8_text(bytes).ok()))
+        .map(str::to_string)
+        .collect()
+}
+
 /// The scope a type declaration's header is read in: the type ENCLOSING `decl`, or the compilation
 /// unit when `decl` is top-level. Never `decl` itself — that is the rule this module exists for.
 pub(crate) fn header_scope(decl: Node, bytes: &[u8], symbols: &FileSymbols) -> TypeScope {

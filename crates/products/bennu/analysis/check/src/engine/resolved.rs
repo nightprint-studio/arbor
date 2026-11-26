@@ -148,4 +148,5 @@ pub(crate) fn per_body<'a>(run: &mut Run, subject: &Subject<'a, '_>, nodes: &[No
     run.check("visibility", || crate::hierarchy::visibility::visibility_errors_in(root, nodes, source, symbols, resolver, infer));
     run.check("flat_map_return", || crate::calls::flat_map::flat_map_return_errors_in(root, nodes, source, symbols, resolver, infer));
     run.check("impossible_equals", || crate::calls::equals_mismatch::impossible_equals_in(root, nodes, source, symbols, resolver, infer));
+    run.check("stream_joining", || crate::calls::stream_joining::stream_joining_errors_in(root, nodes, source, symbols, resolver, infer));
 }

@@ -276,6 +276,9 @@ function createBennuUiStore() {
   // the one above: that one rewrites the class you are in, this one builds against the whole
   // entity model and often writes a different file.
   let jpaGenerateOpen = $state(false);
+  /** Whether the projection modal opens on "Check existing" (the Command Palette's *Check projections*)
+   *  instead of where its own default would put it. */
+  let jpaGenerateChecks = $state(false);
   /** The file the JPA form should start from — the entity or repository you had open when you
    *  pressed the button. Without it the form opens on whichever entity happens to be first,
    *  which is never the one you were looking at. */
@@ -546,11 +549,15 @@ function createBennuUiStore() {
     /** `action` is a contributed action id — the kind is chosen before the dialog opens, so the
      *  dialog has one job and a title that names it. */
     openJpaGenerate(action: string, fromFile?: string | null) {
-      jpaGenerateAction = action;
+      // The comparison of a repository's queries with the projections they return is the projection
+      // modal's "Check existing" mode — the same window, opened on the other tab.
+      jpaGenerateChecks = action === 'jpa.projection.audit';
+      jpaGenerateAction = jpaGenerateChecks ? 'jpa.projection' : action;
       jpaGenerateFile = fromFile ?? null;
       jpaGenerateOpen = true;
     },
-    closeJpaGenerate()   { jpaGenerateOpen = false; jpaGenerateFile = null; },
+    closeJpaGenerate()   { jpaGenerateOpen = false; jpaGenerateFile = null; jpaGenerateChecks = false; },
+    get jpaGenerateChecks() { return jpaGenerateChecks; },
     /** Open the "New validator" modal (from the validation-file editor toolbar). */
     openValidationCreator()  { validationCreatorOpen = true; },
     closeValidationCreator() { validationCreatorOpen = false; },

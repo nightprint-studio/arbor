@@ -43,4 +43,8 @@ public class SwitchLabelOk {
     void labelsAtTheEdgesOfTheByteRange(byte small) {
         switch (small) { case -128: break; case 127: break; }
     }
+
+    void anIntConstantExpressionIsOneLabel(int value) {
+        switch (value) { case 1 | 2: break; default: break; }
+    }
 }

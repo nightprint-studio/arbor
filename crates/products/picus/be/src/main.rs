@@ -86,11 +86,16 @@ mod edits;
 // The syntax tree of one script, for the AST panel — `arbor-syntax` pointed at
 // Picus's grammar and Picus's already-decoded text.
 mod ast;
+// The SQL formatter: its settings in their layers, the live preview, and the byte-range
+// edits that format a statement, a selection or a document.
+mod sql_format;
 // Structural search and replace across the repository: find → preview → apply,
 // with the same digest guarantee a generation has.
 mod restructure;
 // Where one statement ends and the next begins, so Run can execute exactly one.
 mod statements;
+// Where an editor may collapse a SQL buffer — object definitions, blocks, optionally subqueries.
+mod folds;
 // Which relation a result's rows came from, and whether it is a view — the answer
 // the export, the cell editing and the large-object read all need, taken from the
 // parser rather than approximated from the text.

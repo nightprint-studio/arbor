@@ -198,7 +198,7 @@ export interface DtoLabValueRules {
 
 /** The user's test values and the built-ins. Wire: `bennu_dtolab_value_rules`. */
 export function dtoLabValueRules(): Promise<DtoLabValueRules> {
-  return bennu('bennu_dtolab_value_rules', { args: {} });
+  return bennu('bennu_dtolab_value_rules', {});
 }
 
 /** Replace the user's test values, in order. Wire: `bennu_dtolab_save_value_rules`. */

@@ -438,7 +438,29 @@ fn nested_bytecode_name(binary: &str) -> Option<String> {
     }
 }
 
+thread_local! {
+    /// The types whose `@Delegate`s are being expanded on this thread, so a class that delegates to
+    /// itself (or two that delegate to each other) ends instead of asking for each other forever.
+    static EXPANDING: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
+}
+
 impl<M: CpMemberIndex> IndexResolver<M> {
+    /// `members` with the methods its Lombok `@Delegate`s forward added — see
+    /// [`bennu_java::prelude::expand_delegates`]. Done here, once per type per memo, because it asks
+    /// the resolver about OTHER types, which cannot be answered while the index is being built.
+    fn with_delegates(&self, binary_name: &str, members: JClassMembers) -> JClassMembers {
+        if !members.flags.has_hidden_members {
+            return members;
+        }
+        let entered = EXPANDING.with(|s| s.borrow_mut().insert(binary_name.to_string()));
+        if !entered {
+            return members;
+        }
+        let expanded = bennu_java::prelude::expand_delegates(self, &members);
+        EXPANDING.with(|s| s.borrow_mut().remove(binary_name));
+        expanded.unwrap_or(members)
+    }
+
     /// The name the **bytecode** holds for a type the name resolvers spelled with slashes.
     ///
     /// The two halves of the product spell a nested type differently, and both are right where they
@@ -490,7 +512,7 @@ impl<M: CpMemberIndex> TypeResolver for IndexResolver<M> {
             }
         }
         // Miss — resolve once, then memoize (the walk re-asks for the same types constantly).
-        let computed = self.compute_members(binary_name).map(Arc::new);
+        let computed = self.compute_members(binary_name).map(|m| self.with_delegates(binary_name, m)).map(Arc::new);
         self.members_cache
             .write()
             .unwrap_or_else(|p| p.into_inner())

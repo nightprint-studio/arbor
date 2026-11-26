@@ -30,8 +30,13 @@
   import {
     Settings, Coffee, TextCursorInput, ListTree, Bug, FoldVertical, Braces, RotateCcw, Wand2,
     ServerCog, Monitor, Sparkles, Command, Terminal, Beaker, FileCode2, Save, Boxes, Workflow,
-    FileStack, CaseSensitive, SpellCheck, Mic, Brain, Ghost, MessageSquare, ShieldCheck, Wrench, Wallet, Ruler,
+    FileStack, CaseSensitive, SpellCheck, Mic, Brain, Ghost, MessageSquare, ShieldCheck, Wrench, Wallet, Ruler, Eye,
   } from 'lucide-svelte';
+  // The marks of the languages and frameworks the tree names: their logos, drawn offline from objects.
+  import javaIcon from '@iconify-icons/vscode-icons/file-type-java';
+  import rustIcon from '@iconify-icons/vscode-icons/file-type-rust';
+  import springIcon from '@iconify-icons/simple-icons/spring';
+  import apacheIcon from '@iconify-icons/simple-icons/apache';
   import VoiceSettings from '$lib/components/shared/internal/VoiceSettings.svelte';
   import Modal from '$lib/components/shared/Modal.svelte';
   import ModalHeader from '$lib/components/shared/ModalHeader.svelte';
@@ -49,6 +54,8 @@
   import BennuEditorSettings from './settings/BennuEditorSettings.svelte';
   import BennuFilesSettings from './settings/BennuFilesSettings.svelte';
   import BennuCompletionSettings from './settings/BennuCompletionSettings.svelte';
+  import BennuJavaCompletionSettings from './settings/BennuJavaCompletionSettings.svelte';
+  import BennuJavaEditorAidsSettings from './settings/BennuJavaEditorAidsSettings.svelte';
   import BennuCompletionSmartSettings from './settings/BennuCompletionSmartSettings.svelte';
   import BennuCompletionGhostSettings from './settings/BennuCompletionGhostSettings.svelte';
   import BennuCompletionLearningSettings from './settings/BennuCompletionLearningSettings.svelte';
@@ -147,12 +154,9 @@
     ] },
     { label: 'Editor', items: [
       { id: 'editor', label: 'Editor', icon: TextCursorInput, children: [
-        // A parent that is a page of its own (the popup) and splits into what orders it, the grey line, and what is learned
-        { id: 'completion', label: 'Completion', icon: ListTree, children: [
-          { id: 'completion-smart', label: 'Smart suggestions', icon: Sparkles },
-          { id: 'completion-ghost', label: 'Ghost text', icon: Ghost },
-          { id: 'completion-learning', label: 'Learning', icon: Brain },
-        ] },
+        // When the popup opens and how it matches — every language. What completion does with Java
+        // (imports, ranking, the grey line, learning) is under Java › Completion.
+        { id: 'completion', label: 'Completion', icon: ListTree },
         { id: 'folding',    label: 'Folding',    icon: FoldVertical },
         { id: 'files',      label: 'Files',      icon: Save },
         // Both have a per-project counterpart, and both are here because the answer is yours
@@ -178,11 +182,20 @@
       ] },
       { id: 'voice', label: 'Voice', icon: Mic },
     ] },
-    { label: 'Languages & Frameworks', items: [
-      // The languages and the frameworks are told apart by colour rather than by reading four labels
-      // — the one group where a row stands for a thing rather than for a setting.
+    { label: 'Languages', items: [
+      // A language and a framework are told apart by their logo rather than by reading four labels
+      // — the one group where a row stands for a thing rather than for a setting. A framework sits
+      // under the language it belongs to, and only where the project uses it.
       ...(isCargo ? [] : [{
-        id: 'java', label: 'Java', icon: Braces, iconColor: 'var(--warning)', children: [
+        id: 'java', label: 'Java', icon: Braces, iconify: javaIcon, children: [
+          // Everything below is Java's: the switches that used to sit among the editor's own did
+          // nothing for any other language.
+          { id: 'java-aids', label: 'Editor aids', icon: Eye },
+          { id: 'java-completion', label: 'Completion', icon: ListTree, children: [
+            { id: 'completion-smart', label: 'Smart suggestions', icon: Sparkles },
+            { id: 'completion-ghost', label: 'Ghost text', icon: Ghost },
+            { id: 'completion-learning', label: 'Learning', icon: Brain },
+          ] },
           { id: 'style',       label: 'Code Style',    icon: Wand2 },
           // The formatter has its own page: ~80 options with a live preview do not fit a card.
           { id: 'formatter',   label: 'Formatter',     icon: Ruler },
@@ -190,10 +203,13 @@
           { id: 'debugger',    label: 'Debugger',      icon: Bug },
           // Global like the templates: what a field called `email` is given does not change per project.
           { id: 'test-values', label: 'Test Values',   icon: Beaker },
+          // Frameworks of this language, labelled once above the first one present.
+          ...(hasSpring ? [{ id: 'spring', label: 'Spring', icon: Boxes, iconify: springIcon, iconColor: 'var(--success)', heading: 'Frameworks' }] : []),
+          ...(hasStruts ? [{ id: 'struts', label: 'Struts & JSP', icon: Workflow, iconify: apacheIcon, iconColor: 'var(--info)', heading: hasSpring ? undefined : 'Frameworks' }] : []),
         ],
       }]),
       ...(hasRust ? [{
-        id: 'rust', label: 'Rust', icon: FileStack, iconColor: 'var(--error)', children: [
+        id: 'rust', label: 'Rust', icon: FileStack, iconify: rustIcon, children: [
           // Narrower than Java's page by necessity: `rustfmt` owns the formatting, so what is left
           // is what a *generator* decides and a formatter never touches.
           { id: 'rust-style', label: 'Code Style', icon: Wand2 },
@@ -207,10 +223,6 @@
       // hiding it on a Java project would hide the answer to "why does my `.rs` file have no go-to"
       // from exactly the polyglot repo that has one.
       { id: 'languages', label: 'Language Servers', icon: ServerCog },
-      // A framework gets a page where the project has that framework — a page of Struts settings on
-      // a Boot service is a door onto something that will never apply.
-      ...(hasSpring ? [{ id: 'spring', label: 'Spring', icon: Boxes, iconColor: 'var(--success)' }] : []),
-      ...(hasStruts ? [{ id: 'struts', label: 'Struts & JSP', icon: Workflow, iconColor: 'var(--info)' }] : []),
     ] },
   ]);
 
@@ -232,7 +244,7 @@
   });
 </script>
 
-<Modal {onClose} width="1020px" height="680px" padBody={false} ariaLabel="Bennu Settings">
+<Modal {onClose} width="min(1260px, 96vw)" height="min(760px, 94vh)" padBody={false} ariaLabel="Bennu Settings">
   {#snippet header()}
     <ModalHeader {onClose}>
       <Settings size={14} />
@@ -259,6 +271,10 @@
         <BennuFilesSettings />
       {:else if active === 'completion'}
         <BennuCompletionSettings />
+      {:else if active === 'java-aids'}
+        <BennuJavaEditorAidsSettings />
+      {:else if active === 'java-completion'}
+        <BennuJavaCompletionSettings />
       {:else if active === 'completion-smart'}
         <BennuCompletionSmartSettings />
       {:else if active === 'completion-ghost'}

@@ -1653,9 +1653,46 @@ impl IndexService {
     /// seconds of Maven per launch, on the path whose entire design is not to pay Maven when it
     /// does not have to.
     pub fn refresh_after_compile(&'static self, root: &str, sink: Arc<dyn EventSink>) {
+        // What a compile can change under an index that is already right is its OUTPUT: sources an
+        // annotation processor writes (`target/generated-sources`), and — only when it also moved a
+        // dependency jar — what is resolved against the classpath. Re-reading every file of the
+        // project to find that out was the whole cost of an ordinary build.
+        if self.sync_after_compile(root, &sink) {
+            return;
+        }
         // A compile of a project with no index (a Cargo root, a member never activated) has nothing
         // to refresh, and that is not worth reporting.
         let _ = self.rebuild(root, sink, Rebuild::Refresh);
+    }
+
+    /// The incremental half of [`refresh_after_compile`](Self::refresh_after_compile): compare the
+    /// project's sources with what the index holds, by content, and patch only what differs. `true`
+    /// when that was enough.
+    ///
+    /// Not enough — and so left to the full refresh — when the project is still building (the build
+    /// reads the disk itself, and may have read a file before the change), and when a dependency jar
+    /// moved: the library tier is resolved against the classpath, which a source patch does not
+    /// touch.
+    fn sync_after_compile(&self, root: &str, sink: &Arc<dyn EventSink>) -> bool {
+        let Some(slot) = self.slots.lock().unwrap_or_else(|p| p.into_inner()).get(&PathBuf::from(root)).cloned() else {
+            return false;
+        };
+        if !slot.ready.load(Ordering::Relaxed) {
+            return false;
+        }
+        let jars = slot.dep_jars.read().unwrap_or_else(|p| p.into_inner()).clone();
+        if crate::classpath_watch::jars_moved(root, &slot.jdk_version, &jars) {
+            return false;
+        }
+        let outcome = self.sync_slot_from_disk(&slot, vec![PathBuf::from(root)]);
+        if !outcome.deferred.is_empty() {
+            return false;
+        }
+        // Editors keep what they asked of the index until told it moved; a patched file is a move.
+        if outcome.patched > 0 {
+            emit_progress(sink, root, "ready", "end");
+        }
+        true
     }
 
     /// The one reopen both entry points above go through; `how` is the only thing they differ in.
@@ -1909,6 +1946,17 @@ impl IndexService {
             Arc::clone(&g)
         };
         provider.shared_resolver()
+    }
+
+    /// The ghost accessor at the caret of an interface that mirrors a class — the getter of the
+    /// next field the class declares (see `bennu_intel::interface_getters`). `None` for every other
+    /// caret, and while the index is still building.
+    pub fn interface_getter_hint(&self, file: &str, source: &str, offset: usize) -> Option<bennu_intel::prelude::AccessorHint> {
+        if !understands(file) {
+            return None;
+        }
+        let engine = self.slot_for_file(file)?.semantics()?;
+        bennu_intel::prelude::next_getter_hint(source, offset, |site| engine.interface_getter_candidates(site))
     }
 
     /// The signature of the call the caret is inside — the parameter-hint strip.
@@ -2602,6 +2650,12 @@ impl IndexService {
         })
     }
 
+    /// Whether the project owning `file` has its config graph built — the signal that "I found no
+    /// such thing" can be believed rather than meaning "the index is still loading".
+    pub fn has_config(&self, file: &str) -> bool {
+        self.config_for_file(file).is_some()
+    }
+
     /// Resolve a Spring **bean id** (a struts `<action class="beanId">` / spring `<… ref>`)
     /// to its implementation class FQCN, over the owning project's config resolver — for
     /// go-to on a config XML. `None` when no project owns the file, its config isn't built,
@@ -2788,7 +2842,9 @@ impl IndexService {
         // taking the lock twice could land on two different builds.
         let slot = self.slot_for_file(file)?;
         let engine = slot.semantics()?;
-        if let Some(plan) = engine.plan(file, source, offset, new_name) {
+        if let Some(mut plan) = engine.plan(file, source, offset, new_name) {
+            // A field is also written in the project's queries (`o.customerName`): Java never says so.
+            crate::rename_queries::extend_with_query_fields(&slot.root.to_string_lossy(), &engine, &mut plan, file, source);
             return Some(plan);
         }
         // The engine plans over PROJECT declarations, so a caret on a member the project does not
@@ -4410,6 +4466,24 @@ impl IndexService {
             return; // nothing to re-index for this file kind
         }
         self.patch_java_files(&slot, &[(PathBuf::from(file), source)]);
+    }
+
+    /// [`Self::patch_file`] for several files at once — a deleted folder, a restored delete — in ONE
+    /// pass over the index. `None` text means the file is gone. Files of kinds other than Java are
+    /// left to their own paths (config rebuild, nothing), exactly as `patch_file` does.
+    pub fn patch_files(&self, files: &[(String, Option<String>)]) {
+        let java: Vec<(&str, Option<&str>)> =
+            files.iter().filter(|(f, _)| is_java(f)).map(|(f, t)| (f.as_str(), t.as_deref())).collect();
+        if let Some(slot) = java.first().and_then(|(f, _)| self.slot_for_file(f)) {
+            let batch: Vec<(PathBuf, Option<&str>)> = java.iter().map(|(f, t)| (PathBuf::from(f), *t)).collect();
+            self.patch_java_files(&slot, &batch);
+        }
+        // A config file in the batch rebuilds the config graph once, however many there are.
+        if let Some((f, _)) = files.iter().find(|(f, _)| is_xml_config(f)) {
+            if let Some(slot) = self.slot_for_file(f) {
+                self.schedule_config_rebuild(&slot);
+            }
+        }
     }
 
     /// Apply a batch of `.java` patches to the live index in ONE pass — the shared body of both a

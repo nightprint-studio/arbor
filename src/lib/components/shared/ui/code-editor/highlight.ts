@@ -218,12 +218,35 @@ class TreeSitterHighlighter {
         }
         continue;
       }
-      for (let i = node.childCount - 1; i >= 0; i--) {
-        const child = node.child(i);
-        if (child) stack.push({ node: child, parentType: node.type, field: node.fieldNameForChild(i) });
-      }
+      pushChildren(stack, node);
     }
     return builder.finish();
+  }
+}
+
+/**
+ * Push `node`'s children onto the walk's stack in reverse, so they pop in source order.
+ *
+ * With a cursor rather than `node.child(i)`: that call finds child *i* by walking from the first, so
+ * enumerating a node by index is quadratic in its child count. Almost everywhere that does not show,
+ * but a JSP's grammar is flat by design — its root has one child per tag, text run and expression —
+ * and on a few thousand lines the index loop was most of the time a keystroke took. A cursor visits
+ * each child once, and hands over the field name in the same step.
+ */
+function pushChildren(
+  stack: { node: Node; parentType: string | null; field: string | null }[],
+  node: Node,
+): void {
+  const cursor = node.walk();
+  const kids: { node: Node; field: string | null }[] = [];
+  if (cursor.gotoFirstChild()) {
+    do {
+      kids.push({ node: cursor.currentNode, field: cursor.currentFieldName });
+    } while (cursor.gotoNextSibling());
+  }
+  cursor.delete();
+  for (let i = kids.length - 1; i >= 0; i--) {
+    stack.push({ node: kids[i].node, parentType: node.type, field: kids[i].field });
   }
 }
 

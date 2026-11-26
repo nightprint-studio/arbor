@@ -14,6 +14,7 @@ import { flcFeedbackQueue, flcLearnQueue } from './flc-feedback';
 import { bennuSettingsStore } from '$lib/stores/bennu/settings.svelte';
 import { projectStore } from '$lib/stores/bennu/project.svelte';
 import { timed } from './perf';
+import { fitToLine } from './flc-fit';
 import { isCommandMeta, learnFromSettled } from './commands/command-learn';
 
 /** What the editor hands back about a suggestion: where it came from and how sure it was — never its text. */
@@ -37,7 +38,14 @@ export const javaFlcSource = async (view: EditorView, pos: number): Promise<Inli
     const closers = /^[ \t]*\)[ \t]*(\{[ \t]*\}?)?/.exec(src.slice(pos))?.[0].length ?? 0;
     return { text: reply.text, replace: { from, to: pos + closers }, hideReplaced: true, meta };
   }
-  return { text: reply.text, meta };
+  // The model does not see what follows the caret on this line (the closers the editor added): offer only what is missing
+  const lineEnd = src.indexOf('\n', pos);
+  const fitted = fitToLine(reply.text, src.slice(pos, lineEnd < 0 ? src.length : lineEnd).replace(/\r$/, ''));
+  if (!fitted) return null;
+  if ('replaceLength' in fitted) {
+    return { text: fitted.text, replace: { from: pos, to: pos + fitted.replaceLength }, hideReplaced: true, meta };
+  }
+  return { text: fitted.text, meta };
 };
 
 /** Counts what became of each suggestion (shown, taken, dismissed) when *Count how often suggestions are taken* is on. */

@@ -41,7 +41,7 @@ pub use crate::tuning::{current as completion_tuning, set as set_completion_tuni
 pub use crate::scope_completion::scope_completion;
 
 // The completion memory: what was accepted where, so the same reach is offered first next time.
-pub use crate::picked::{record as record_pick, weight as pick_weight, ANNOTATION_CONTEXT};
+pub use crate::picked::{record as record_pick, weight as pick_weight, ANNOTATION_CONTEXT, TYPE_CONTEXT};
 // Where the identifier under a caret starts and what has been typed of it — the one reading of
 // "the prefix", shared so the popup filters on the same token the query answered for.
 pub use crate::completion::split_prefix as split_completion_prefix;

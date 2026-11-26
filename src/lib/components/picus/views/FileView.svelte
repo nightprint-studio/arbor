@@ -21,9 +21,10 @@
   import StateBlock from '$lib/components/shared/ui/StateBlock.svelte';
   import Spinner from '$lib/components/shared/ui/Spinner.svelte';
   import CodeEditor from '$lib/components/shared/ui/code-editor/CodeEditor.svelte';
+  import { picusViewStateStore } from '$lib/stores/picus/view-state.svelte';
   import DocumentBridge from '../DocumentBridge.svelte';
   import { astStore } from '$lib/stores/picus/ast.svelte';
-  import { sqlLanguage } from '../picus-sql-language';
+  import { foldableSqlLanguage } from '../picus-sql-language';
   import { sqlDiagnostics } from '../sql-intel';
   import { longLineMarks } from '../sql-intel/long-line';
   import { validationStore } from '$lib/stores/picus/validation.svelte';
@@ -34,6 +35,7 @@
   import { picusTabsStore } from '$lib/stores/picus/tabs.svelte';
   import { picusEditorStore, type PicusEditorHandle } from '$lib/stores/picus/editor.svelte';
   import { openObjectNamed } from '../goto-object';
+  import { editorHandleOf } from '../editor-handle';
   import { openEditorContextMenu, type EditorTarget } from '../editor-context-menu';
   import { saveOpenScript } from '../save-script';
   import { isDialect, type PicusTab } from '$lib/types/picus';
@@ -113,7 +115,7 @@
   /** …and whether that borrowed connection is actually open. A closed one has a
    *  catalogue cached but no session, so it can complete names and cannot validate. */
   const catalogueOpen = $derived(!!catalogue && isSessionOpen(connectionsStore.active));
-  const language = $derived(sqlLanguage(dialect, catalogue));
+  const language = $derived(foldableSqlLanguage(dialect, catalogue));
 
   // The buffer as edited. The diagnostics follow what is on screen rather than
   // what was loaded — markers anchored to the text on disk would drift on the
@@ -184,17 +186,7 @@
     const id = tab.id;
     const held = editor;
     if (!held) return;
-    picusEditorStore.bind(id, {
-      focus: () => held.focus(),
-      openSearch: () => held.openSearch(),
-      getValue: () => held.getValue(),
-      selectionRange: () => held.selectionRange(),
-      selectRange: (from, to) => held.selectRange(from, to),
-      selectByteRange: (a, b) => held.selectByteRange(a, b),
-      replaceByteRange: (a, b, text) => held.replaceByteRange(a, b, text),
-      replaceByteRanges: (edits) => held.replaceByteRanges(edits),
-      wordAtCaret: () => held.wordAtCaret(),
-    });
+    picusEditorStore.bind(id, editorHandleOf(held));
     return () => picusEditorStore.bind(id, null);
   });
 
@@ -268,10 +260,14 @@
       <!-- Keyed on the descriptor: the editor builds its extensions at mount, so a
            change of borrowed catalogue (connecting, or switching database) has to
            rebuild them rather than keep the previous one's tables. -->
+      {#key tab.id}
       {#key language}
         <CodeEditor
           bind:this={editor}
           value={buffer}
+          stateKey={tab.id}
+          initialState={picusViewStateStore.get(tab.id)}
+          onViewState={(s, key) => picusViewStateStore.set(key, s)}
           {language}
           {diagnostics}
           {marks}
@@ -279,6 +275,7 @@
           oncaret={() => { if (editor) void astStore.revealAt(editor.caretByteOffset()); }}
           onGoto={(word) => openObjectNamed(word, connectionsStore.activeId)}
         />
+      {/key}
       {/key}
       <!-- Keeps the right-hand tools describing THIS buffer, and turns a click in
            one of them into a selection here. -->

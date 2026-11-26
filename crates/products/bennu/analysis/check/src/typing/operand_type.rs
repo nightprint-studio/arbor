@@ -25,6 +25,7 @@ pub fn operand_type_errors_in(
 ) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for &n in nodes {
+        crate::typing::operand_statements::operand_statement_errors(n, &root, source, symbols, resolver, cache, &mut out);
         match n.kind() {
             "binary_expression" => {
                 for field in ["left", "right"] {
@@ -33,10 +34,14 @@ pub fn operand_type_errors_in(
                     }
                 }
                 incomparable(n, &root, source, symbols, resolver, cache, &mut out);
+                string_operand(n, &root, source, symbols, resolver, cache, &mut out);
             }
             "array_access" => {
                 if let Some(array) = n.child_by_field_name("array") {
                     not_an_array(array, &root, source, symbols, resolver, cache, &mut out);
+                }
+                if let Some(index) = n.child_by_field_name("index") {
+                    bad_index(index, &root, source, symbols, resolver, cache, &mut out);
                 }
             }
             _ => {}
@@ -92,6 +97,42 @@ fn incomparable(
     ));
 }
 
+/// An operator a `String` is not an operand of: `a - b`, `a * b`, `a / b`, `a % b` with a `String` on either side, and
+/// `==` / `!=` between a `String` and a primitive (`name == 1` — no boxing makes a `String` and an `Integer` equal).
+/// Both sides must be inferred, the String one exactly `java.lang.String` and not an array — anything less is silence.
+fn string_operand(
+    n: Node,
+    root: &Node,
+    source: &str,
+    symbols: &FileSymbols,
+    resolver: &dyn TypeResolver,
+    cache: &InferCache,
+    out: &mut Vec<Diagnostic>,
+) {
+    let Some(op) = n.child_by_field_name("operator").and_then(|o| o.utf8_text(source.as_bytes()).ok()) else { return };
+    let arithmetic = matches!(op, "-" | "*" | "/" | "%");
+    let equality = matches!(op, "==" | "!=");
+    if !arithmetic && !equality {
+        return;
+    }
+    let (Some(left), Some(right)) = (n.child_by_field_name("left"), n.child_by_field_name("right")) else { return };
+    let (Some(a), Some(b)) = (
+        infer_node_type_cached(root, source, symbols, &left, resolver, cache),
+        infer_node_type_cached(root, source, symbols, &right, resolver, cache),
+    ) else {
+        return;
+    };
+    let string = |t: &bennu_java::prelude::TypeRef| t.dims == 0 && t.binary_name == "java/lang/String";
+    let primitive = |t: &bennu_java::prelude::TypeRef| t.dims == 0 && is_primitive(&t.binary_name) && t.binary_name != "void";
+    let bad = if arithmetic { string(&a) || string(&b) } else { (string(&a) && primitive(&b)) || (string(&b) && primitive(&a)) };
+    if bad {
+        out.push(CheckId::BadOperand.at(
+            n,
+            format!("Bad operand types for binary operator `{op}`: `{}` and `{}`", simple_name(&a.binary_name), simple_name(&b.binary_name)),
+        ));
+    }
+}
+
 fn void_operand(
     operand: Node,
     root: &Node,
@@ -107,6 +148,27 @@ fn void_operand(
     let Some(ty) = infer_node_type_cached(root, source, symbols, &operand, resolver, cache) else { return };
     if ty.binary_name == "void" && ty.dims == 0 {
         out.push(CheckId::IllegalDeclaration.at(operand, "A `void` method call cannot be used as a value"));
+    }
+}
+
+/// An index that is no `int` after promotion: a `String`, a `boolean`, a `long`, a `float` or a `double`
+/// (`a["x"]`, `a[size / 2.0]`). Judged on the inferred type alone, and only for those exact answers.
+fn bad_index(
+    index: Node,
+    root: &Node,
+    source: &str,
+    symbols: &FileSymbols,
+    resolver: &dyn TypeResolver,
+    cache: &InferCache,
+    out: &mut Vec<Diagnostic>,
+) {
+    let Some(ty) = infer_node_type_cached(root, source, symbols, &index, resolver, cache) else { return };
+    let bad = ty.dims == 0 && matches!(ty.binary_name.as_str(), "java/lang/String" | "boolean" | "long" | "float" | "double");
+    if bad {
+        out.push(CheckId::IncompatibleType.at(
+            index,
+            format!("Incompatible types: `{}` cannot be used as an array index", simple_name(&ty.binary_name)),
+        ));
     }
 }
 

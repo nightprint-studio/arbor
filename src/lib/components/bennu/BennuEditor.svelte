@@ -78,9 +78,12 @@
   } from '$lib/ipc/bennu/hints';
   import type { DiagnosticSeverity, SourceEdit, TreeNode } from '$lib/types/bennu';
   import Dropdown from '$lib/components/shared/ui/Dropdown.svelte';
+  import JspSessionTypes from './JspSessionTypes.svelte';
+  import JspVarDecls from './JspVarDecls.svelte';
   import IconButton from '$lib/components/shared/ui/IconButton.svelte';
   import type { DropdownItem } from '$lib/components/shared/ui/Dropdown.svelte';
-  import { ChevronDown, Regex as RegexIcon } from 'lucide-svelte';
+  import { ChevronDown, FileWarning, Regex as RegexIcon } from 'lucide-svelte';
+  import { externalChangeStore } from '$lib/stores/bennu/external-change.svelte';
   import { CASE_LABELS, CASE_STYLES as CASE_MENU_STYLES, type CaseStyle } from '$lib/utils/case-convert';
   import { bennuRegexStore } from '$lib/stores/bennu/regex.svelte';
   import { shouldRememberCaret } from '$lib/stores/bennu/session-snapshot';
@@ -127,6 +130,7 @@
   import { heatMarks, type HeatMark } from './profiler/profiler-format';
   import { bennuDiagnosticsStore } from '$lib/stores/bennu/diagnostics.svelte';
   import { bennuPicusStore } from '$lib/stores/bennu/picus.svelte';
+  import { entityLint } from './picus/entity-check';
   import { diagnostics as ipcDiagnostics, projectTree as ipcProjectTree } from '$lib/ipc/bennu';
   import {
     definition as ipcDefinition, references as ipcReferences,
@@ -201,6 +205,8 @@
     EditorDiagnostic, EditorViewSnapshot, SemanticToken,
   } from '$lib/components/shared/ui/code-editor';
   import type { EditorView, KeyBinding } from '@codemirror/view';
+  import { sqlCommentEdits } from './inner-lang/comment';
+  import { createSqlFoldFeed } from '$lib/components/picus/sql-folds';
   import { bennuIntentionsStore } from '$lib/stores/bennu/intentions.svelte';
   import { bennuRefactorStore } from '$lib/stores/bennu/refactor.svelte';
   import { bennuNamingStore } from '$lib/stores/bennu/naming.svelte';
@@ -306,6 +312,8 @@
     setDocumentHighlights: (
       spans: readonly { start: number; end: number; kind: string }[],
     ) => void;
+    /** Fold or unfold: the block at the caret, or every block. */
+    runFold: (action: 'fold' | 'unfold' | 'foldAll' | 'unfoldAll') => void;
     /** Replace the fold ranges a provider supplied. */
     setFoldRanges: (
       ranges: readonly { start: number; end: number; placeholder?: string }[],
@@ -968,6 +976,11 @@
   /** The file that mount belongs to, so the first render of a tab is not read as a change. */
   let mdMountedPath: string | null = null;
   const mdDocKey = $derived(`${activePath ?? ''}#${mdRemounts}`);
+  /** Where each markdown tab was left (caret + scroll), like `viewStates` is for the code editor: the
+   *  rendered editor is rebuilt on a tab switch, and without this every return lands on line 1. */
+  const mdViewStates = new Map<string, { anchor: number; head: number; scrollTop: number }>();
+  /** `mdDocKey` is `<path>#<n>` — the path is what a tab is. */
+  const mdPathOfKey = (key: string) => key.slice(0, key.lastIndexOf('#'));
   /** The live-preview editor, for the one thing only it can do: land on a heading in a file
    *  that a link has just opened. Typed by what is asked of it rather than by the component,
    *  so this stays a contract and not a handle to poke at. */
@@ -1306,6 +1319,11 @@
   // the project and dictionaries are installed. Each misspelled word carries quick-fix
   // actions: replace-with-suggestion + add-to-dictionary (project / global).
   let spellDiags = $state<EditorDiagnostic[]>([]);
+  // The text `spellDiags` were computed against. Their offsets mean nothing in any other text: another
+  // layer updating while a spell check is still being debounced re-pushes the whole merged list, and
+  // the stale spell offsets used to land on whatever the edit had moved under them — the wrong line,
+  // until the new answer arrived. A layer older than the buffer is left out instead.
+  let spellFor = $state('');
   // Mojibake squiggles are an on-demand check (palette command), not auto-run — populated by
   // `checkMojibake()`, cleared when the active file changes so they never leak across files.
   let mojibakeDiags = $state<EditorDiagnostic[]>([]);
@@ -1354,8 +1372,22 @@
   // Declared here, ahead of `allDiags` that reads it; the effect that fills it is further down, beside the
   // native-SQL comment that explains it.
   let nativeSqlDiags = $state<EditorDiagnostic[]>([]);
+  // The entity this file declares, against the database the project is paired with: a field with no
+  // column behind it is a finding about that field, so it is drawn on it — not only listed in the Database
+  // window. Empty without a connection, and for a file that declares no entity.
+  const entityDriftDiags = $derived.by((): EditorDiagnostic[] => {
+    const path = activePath;
+    if (!path || !/\.java$/i.test(path) || !bennuPicusStore.connected) return [];
+    return entityLint(bennuPicusStore.checks, projectStore.sourceOf(path), (f) => isSamePath(f, path)).map((l) => ({
+      from: l.from,
+      to: l.to,
+      severity: cmSeverity('warning' as DiagnosticSeverity),
+      message: l.message,
+      code: l.code,
+    }));
+  });
   const allDiags = $derived(
-    [...diags, ...buildDiags, ...spellDiags, ...mojibakeDiags, ...propertyDiags, ...strutsDiags, ...advisoryDiags, ...nativeSqlDiags, ...httpDiags]
+    [...diags, ...buildDiags, ...(activePath && spellFor === projectStore.sourceOf(activePath) ? spellDiags : []), ...mojibakeDiags, ...propertyDiags, ...strutsDiags, ...advisoryDiags, ...nativeSqlDiags, ...entityDriftDiags, ...httpDiags]
       .map((d) => (d.code && UNDEFINED_NAME_CODES.has(d.code) ? { ...d, emphasis: 'text' as const } : d)),
   );
 
@@ -1432,6 +1464,18 @@
   // nothing, where a colour does.
   $effect(() => {
     const path = activePath;
+    // A `.sql` file folds from `picus-parse`'s reading of the text, not from a language server — see
+    // `picus/sql-folds.ts`. `editorLanguage` is a dependency because a dialect change remounts the editor.
+    if (path && path.toLowerCase().endsWith('.sql') && editorComp) {
+      void editorLanguage;
+      const held = editorComp;
+      const feed = createSqlFoldFeed(
+        (ranges) => held.setFoldRanges(ranges),
+        (sent) => held.getValue() === sent,
+      );
+      feed.request(projectStore.sourceOf(path), bennuSettingsStore.foldSqlNestedQueries);
+      return () => feed.dispose();
+    }
     if (!path || !isLspFileOf(path)) {
       editorComp?.setFoldRanges([]);
       return;
@@ -2058,7 +2102,25 @@
     { key: 'Mod-Enter', run: () => runHttpAtCaret() },
     { key: 'Mod-p', run: () => { toggleParameterInfo(); return true; } },
     { key: 'Escape', run: () => dismissParameterInfo() },
+    // Ctrl+/ inside a query written as a text block comments with the query's own `--`; anything that
+    // reaches Java around it falls through to the ordinary `//`.
+    { key: 'Mod-/', run: (view: EditorView) => commentQueryLines(view) },
   ];
+
+  function commentQueryLines(view: EditorView): boolean {
+    if (!activePath || !isJavaFileOf(activePath)) return false;
+    const range = view.state.selection.main;
+    const edits = sqlCommentEdits(view.state.doc.toString(), 'java', range.from, range.to);
+    if (!edits) return false;
+    if (edits === 'hql') {
+      // Handled, and nothing written: a `//` would be part of the query, and a `--` is read by Hibernate as two
+      // minus signs — it is how a query ends up failing at start-up with "missing ')'".
+      toastStore.show('HQL has no comments — Hibernate reads `--` as minus signs. Remove the lines, or write the query as native SQL.', 'warning');
+      return true;
+    }
+    view.dispatch({ changes: edits.map((e) => ({ from: e.from, to: e.to, insert: e.insert })), userEvent: 'input.comment' });
+    return true;
+  }
 
   // Cleared eagerly on a caret that is not in a call, rather than waiting for the answer: leaving
   // the last signature up while you type the next statement is worse than a flicker, because it
@@ -3407,7 +3469,9 @@
             from: h.start,
             to: h.end,
             severity: 'warning' as const,
-            message: `“${h.name}” is not a property of action ${h.action}`,
+            message: h.kind === 'variable'
+              ? `“${h.name}” is not a property of ${h.action} (the class this page variable stands for)`
+              : `“${h.name}” is not a property of action ${h.action}`,
           }));
         })
         .catch(() => { if (!cancelled) propertyDiags = []; });
@@ -3497,7 +3561,11 @@
     let cancelled = false;
     const t = setFocusedTimeout(() => {
       void ipcSpellcheck(path, src)
-        .then((hits) => { if (!cancelled) spellDiags = hits.map((h) => spellDiagOf(h, root!)); })
+        .then((hits) => {
+          if (cancelled) return;
+          spellFor = src;
+          spellDiags = hits.map((h) => spellDiagOf(h, root!));
+        })
         .catch(() => { if (!cancelled) spellDiags = []; });
     }, 450);
     return () => { cancelled = true; clearFocusedTimeout(t); };
@@ -3527,6 +3595,8 @@
   }
   /** Open the editor's in-buffer search panel (Ctrl+F when the pane is focused). */
   export function openSearch(query?: string) { editorComp?.openSearch(query); }
+  /** Fold or unfold: the block at the caret, or every block — the palette's fold entries. */
+  export function runFold(action: 'fold' | 'unfold' | 'foldAll' | 'unfoldAll') { editorComp?.runFold(action); }
   /**
    * Ask for completions at the caret — the explicit request behind `Ctrl+Shift+Space`.
    *
@@ -3693,6 +3763,7 @@
     if (o.action === 'create-class') { await createMissingClass(path, o); return; }
     if (o.action === 'create-method-in') { await createMethodInReceiver(path, o); return; }
     if (o.action === 'add-parameter') { openAddParameter(); return; }
+    if (o.action === 'extract-interface') { openExtractInterface(); return; }
     if (o.action === 'add-parameter-from-call') { await addParameterFromCall(path, o); return; }
     if (o.action === 'override-methods') { onOverride?.(); return; }
     if (o.action === 'generate-constructor') { onGenerate?.('constructor'); return; }
@@ -3874,6 +3945,31 @@
       offset: editorComp.caretByteOffset(),
       method: editorComp.wordAtCaret() ?? '',
     });
+  }
+
+  /** Open the *Extract interface* dialog for the class or record the caret is inside. The BE finds
+   *  the type from the caret; a caret outside any is answered in the dialog itself. */
+  export function openExtractInterface() {
+    if (!activePath || !editorComp) return;
+    bennuRefactorStore.openExtractInterface({
+      file: activePath,
+      source: editorComp.getValue(),
+      offset: editorComp.caretByteOffset(),
+    });
+  }
+
+  /**
+   * Apply the plan the *Extract interface* dialog computed.
+   *
+   * Exported because the dialog is mounted beside the editor like every other Bennu overlay, and
+   * the one thing it cannot own is the buffer the `implements` clause lands in. Only against the
+   * file it was planned for: a plan applied after switching tabs would edit the wrong text.
+   */
+  export async function applyExtractInterface(plan: RefactorPlan) {
+    const req = bennuRefactorStore.extractInterfaceCtx;
+    bennuRefactorStore.closeExtractInterface();
+    if (!req) return;
+    await applyRefactorPlan(req.file, plan);
   }
 
   async function moveFileToPackage(path: string) {
@@ -4071,6 +4167,15 @@
       toastStore.show(String(e), 'error');
       return;
     }
+    await applyRefactorPlan(path, plan);
+  }
+
+  /**
+   * Write a planned refactoring: its new file, its edits to other files, then its edits to this
+   * buffer. Shared by every refactoring that arrives as a {@link RefactorPlan} — the Alt+Enter rows
+   * and the dialogs that ask a question first (*Extract interface*).
+   */
+  async function applyRefactorPlan(path: string, plan: RefactorPlan) {
     if (activePath !== path) return;
     // The backend planned those edits against the file **on disk**, because it does not hold the
     // editor's buffers. An unsaved buffer for that file is different text, so every offset after
@@ -4341,6 +4446,26 @@
    * `selectionAfterEdits`), and `selectByteRange` maps it to UTF-16 against the buffer the edits just
    * produced. A selection that resolves to nothing still applies the edits.
    */
+  /**
+   * Runs the Alt+Enter intention `id` at the caret, as if picked from the popup — what a short command that names one
+   * (`converti i field dell'interfaccia in getter`) asks for. `false` (with a toast) when it does not apply here.
+   */
+  export async function runIntention(id: string, notHere: string): Promise<boolean> {
+    const path = activePath;
+    if (!path || !editorComp) return false;
+    const offers = await ipcIntentionsAt(path, editorComp.getValue(), editorComp.caretByteOffset(), []).catch(() => []);
+    const o = offers.find((x) => x.id === id);
+    if (!o || activePath !== path) {
+      toastStore.show(notHere, 'info');
+      return false;
+    }
+    if (o.select) applyOfferSelecting(o);
+    else if (o.edits?.length) editorComp.replaceByteRanges(o.edits.map((e) => ({ startByte: e.start, endByte: e.end, text: e.text })));
+    else editorComp.replaceByteRange(o.start, o.end, o.replacement);
+    editorComp.focus();
+    return true;
+  }
+
   function applyOfferSelecting(offer: IntentionOffer) {
     if (!editorComp || !offer.select) return;
     const edits = offerEdits(offer);
@@ -5005,6 +5130,16 @@
     return true;
   }
 
+  /** Whether the byte `offset` sits inside the value of a `class="…"` attribute of an XML tag. */
+  function onXmlClassAttribute(offset: number): boolean {
+    if (!editorComp || !activePath?.toLowerCase().endsWith('.xml')) return false;
+    const src = editorComp.getValue();
+    const pos = makeByteToU16(src)(offset);
+    const tagStart = src.lastIndexOf('<', pos);
+    if (tagStart < 0 || src.lastIndexOf('>', pos - 1) > tagStart) return false;
+    return /\sclass\s*=\s*(["'])[^"']*$/.test(src.slice(tagStart, pos));
+  }
+
   /** Try go-to on a **config XML** (struts/spring/tiles `.xml`) reference under the caret —
    *  a `class="…"` value that is either an FQCN (handled by {@link tryGoToClassDeclaration})
    *  or a Spring **bean id**. Resolves the bean id to its impl FQCN via `bennu_bean_class`,
@@ -5142,6 +5277,11 @@
     //     BEFORE the framework extensions: the XML extension answers any attribute value with the
     //     DTD declaration of the attribute, which won over the mapper's own `<resultMap>`.
     if (offset != null && (await tryGoToMybatis(offset, silent))) return;
+    // 1-xml-class. `class="…"` in a config XML (a struts `<action>`, a Spring `<bean>`): the class it names —
+    //     an FQCN, or a bean id resolved to its implementation. BEFORE the framework extensions for the same
+    //     reason as MyBatis above: the XML extension answers any attribute value with the DTD's declaration of
+    //     the attribute, and that is not where a Ctrl+click on a class name is going.
+    if (offset != null && action && onXmlClassAttribute(offset) && (await tryGoToXmlClass(action))) return;
     // 1a. Framework extensions, BEFORE the server-backed stop below — because one of them now
     //     has something to say about a Rust file, and about a shader. A `"shaders/x.wgsl"`
     //     inside an `impl Material` is a string literal: rust-analyzer answers nothing about the
@@ -5425,6 +5565,7 @@
         );
       }
       add({ id: 'rf-add-parameter', label: 'Add parameter…', icon: Wand2, iconColor: 'var(--warning)' }, openAddParameter);
+      add({ id: 'rf-extract-interface', label: 'Extract interface…', icon: Wand2, iconColor: 'var(--warning)' }, openExtractInterface);
     }
     if (rows.length) rows.push({ id: 'sep-rf-case', label: '', separator: true });
     rows.push({
@@ -5886,6 +6027,11 @@
             </Dropdown>
             <span class="ed-tsep"></span>
           {/if}
+          <!-- Only while a session key is typed by more than one Java write: which class this page means. -->
+          {#if activePath}
+            <JspSessionTypes path={activePath} />
+            <JspVarDecls path={activePath} />
+          {/if}
           <!-- On a JSP: an "Insert tag" menu that drops JSTL/Struts snippets at the caret. -->
           <Dropdown items={snippetMenu} position="fixed" direction="down" width="200px">
             {#snippet trigger({ open, toggle })}
@@ -5975,6 +6121,20 @@
     <BennuBuiltinTemplateBanner path={activePath} />
   {/if}
 
+  <!-- A file that changed on disk under unsaved edits: autosave is paused, so what is on screen
+       exists only in memory (and the compiler sees the old file). Dismissing the modal with
+       "Not now"/Esc must never make that invisible — this stays until it is resolved. -->
+  {#if activePath && projectStore.isConflicted(activePath)}
+    <div class="ed-sources-banner ed-conflict-banner">
+      <span class="ed-sources-msg">
+        <FileWarning size={13} /> Changed on disk — autosave is paused, your edits are only in memory.
+      </span>
+      <button class="ed-tbtn primary" onclick={() => externalChangeStore.reopen(activePath)}>
+        Resolve…
+      </button>
+    </div>
+  {/if}
+
   <!-- Decompiled dependency with no attached sources: offer a one-click "Download sources" fetch. -->
   {#if decompiledCtx?.canDownload}
     <div class="ed-sources-banner">
@@ -6022,6 +6182,8 @@
         docKey={mdDocKey}
         text={projectStore.sourceOf(activePath)}
         docPath={activePath}
+        initialView={mdViewStates.get(activePath)}
+        onViewState={(s, key) => mdViewStates.set(mdPathOfKey(key), s)}
         readOnly={isDecompiledView || isBuiltinTemplate}
         autofocus={false}
         onChange={onMarkdownInput}
@@ -6400,6 +6562,8 @@
     display: flex; align-items: center; gap: 6px;
     font-size: var(--font-size-xs); color: var(--text-secondary);
   }
+  .ed-conflict-banner { background: color-mix(in srgb, var(--warning) 12%, var(--bg-base)); }
+  .ed-conflict-banner .ed-sources-msg { color: var(--warning); }
   .ed-sources-banner .ed-tbtn:disabled { opacity: 0.6; cursor: default; }
   .ed-sources-banner .ed-tbtn.primary:disabled:hover { filter: none; }
 
@@ -6573,6 +6737,16 @@
     text-decoration: underline;
     text-decoration-style: dotted;
     text-decoration-color: color-mix(in srgb, var(--syntax-type, #4d78cc) 55%, transparent);
+    text-underline-offset: 2px;
+  }
+
+  /* The name of a named query that leads somewhere (its definition, or what uses it): the same faint
+     dotted underline a class named as a string gets, since both say "this text can be followed". */
+  :global(.cm-content .cm-fw-jpa-named-query),
+  :global(.cm-content .cm-fw-jpa-named-query span) {
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-decoration-color: color-mix(in srgb, var(--syntax-string, #6a8759) 70%, transparent);
     text-underline-offset: 2px;
   }
 

@@ -1453,7 +1453,9 @@ function createBennuRunStore() {
   async function rerunApp(tabId?: string): Promise<void> {
     const from = tabId ? tabs.find((t) => t.id === tabId) : activeTab;
     if (!from) return;
-    if (running) await stop();
+    // Only THIS run is stopped, and only when it is still live: other tabs (other programs, other
+    // projects) keep running — a rerun restarts one run, it is not a "stop everything".
+    if (from.live) await stopTab(from.id);
     if (from.spec.kind === 'cargo') {
       await launchCargo(from.spec);
       return;
@@ -1521,8 +1523,23 @@ function createBennuRunStore() {
    *  program is gone while it is still winding down. See {@link targetTab} for which run. */
   async function stop(): Promise<void> {
     const tab = targetTab();
+    if (tab) await stopTab(tab.id);
+  }
+
+  /** Stop one specific run (not "the one in front") and wait, briefly, for its exit event so a
+   *  rerun does not race the port the old process still holds. */
+  async function stopTab(id: string): Promise<void> {
+    const tab = tabs.find((t) => t.id === id);
     if (!tab?.runId) return;
     patchTab(tab.id, { stopping: true });
+    await cancelRunOf(tab);
+    for (let waited = 0; waited < 3000 && tabs.find((t) => t.id === id)?.live; waited += 100) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  async function cancelRunOf(tab: RunTab): Promise<void> {
+    if (!tab.runId) return;
     if (tab.spec.kind === 'external') {
       await externalRunners.get(tab.spec.runner)?.stop();
       return;
@@ -1827,6 +1844,12 @@ function createBennuRunStore() {
     },
     /** Close every FINISHED run (the console's 🗑). The live one stays — clearing the console
      *  is a tidy-up, not a way to kill a program. */
+    /** Empty the transcript of one run (the tab in front by default) and keep the run itself —
+     *  live or finished, the tab stays: this is "clear console", not "close". */
+    clearTabOutput(tabId?: string) {
+      const id = tabId ?? activeTabId;
+      if (id) patchTab(id, { lines: [] });
+    },
     clearRun() {
       const live = tabs.filter((t) => t.live);
       tabs = live;

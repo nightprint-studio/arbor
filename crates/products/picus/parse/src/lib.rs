@@ -69,6 +69,7 @@
 pub mod dialect;
 pub mod dml;
 pub mod error;
+pub mod fold;
 pub mod literal;
 pub mod object;
 pub mod parser;

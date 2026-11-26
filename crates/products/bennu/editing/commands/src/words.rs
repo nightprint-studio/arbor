@@ -139,6 +139,52 @@ const WORDS: &[(&str, &[&str])] = &[
     ("eccezione", &["exception"]), ("avvertenza", &["warning"]),
 ];
 
+/// Words a field is named with that mean the same, Italian, English and the usual shorthands of column names: `tipo` names a
+/// `tipologia`, `cod` a `codice`, `desc` a `descrizione`.
+const FIELD_SYNONYMS: &[&[&str]] = &[
+    &["tipo", "tipologia", "tipi", "type", "kind", "typology", "tp"],
+    &["stato", "stati", "status", "state", "situazione", "st"],
+    &["codice", "codici", "code", "cod", "cd"],
+    &["descrizione", "description", "desc", "descr", "ds"],
+    &["numero", "number", "num", "nr", "nro"],
+    &["data", "date", "dt", "giorno"],
+    &["identificativo", "id", "ident", "identifier"],
+    &["utente", "user", "usr", "utenza"],
+    &["nome", "name", "denominazione", "nominativo"],
+    &["importo", "amount", "imp", "ammontare"],
+    &["categoria", "category", "cat"],
+    &["anno", "year", "aa"],
+    &["ente", "organization", "organizzazione", "org"],
+    &["indirizzo", "address", "ind", "addr"],
+    &["telefono", "phone", "tel"],
+    &["email", "mail", "posta"],
+    &["note", "nota", "notes", "remark", "annotazione"],
+    &["flag", "indicatore", "flg", "fl"],
+    &["oggetto", "subject", "ogg"],
+    &["mittente", "sender", "from"],
+    &["destinatario", "recipient", "dest"],
+];
+
+/// Whether two words name the same field by [`FIELD_SYNONYMS`].
+pub fn field_synonyms(a: &str, b: &str) -> bool {
+    FIELD_SYNONYMS.iter().any(|g| g.contains(&a) && g.contains(&b))
+}
+
+/// Whether a command word names a part of a field's name only approximately: a synonym (`tipo` ~ `tipologia`), the start of
+/// it (`desc` → `descrizione`, `tipolog` → `tipologia`), or it misspelt by one letter (`tipolgia`). Weaker than [`names`]:
+/// the caller takes it only when one field is named so.
+pub fn names_roughly(word: &str, part: &str) -> bool {
+    if word.chars().count() < 2 || part.chars().count() < 2 {
+        return false;
+    }
+    meanings(word).iter().any(|m| {
+        field_synonyms(m, part)
+            || (m.chars().count() >= 4 && part.len() > m.len() && part.starts_with(m.as_str()))
+            || (part.chars().count() >= 4 && m.len() > part.len() && m.starts_with(part))
+            || (part.chars().count() >= 5 && m.chars().count() >= 5 && crate::fuzzy::distance(m, part) <= 1)
+    })
+}
+
 /// The user's own words (`.arbor/bennu/glossary.txt`, the profile's): `prot = protocollo`, `sosp = sospesa, suspended`.
 fn glossary() -> &'static std::sync::RwLock<std::collections::HashMap<String, Vec<String>>> {
     static G: std::sync::OnceLock<std::sync::RwLock<std::collections::HashMap<String, Vec<String>>>> = std::sync::OnceLock::new();
@@ -209,6 +255,12 @@ fn inflections(w: &str) -> Vec<String> {
         out.push(format!("{stem}io"));
     }
     out
+}
+
+/// The Italian words the dictionary translates to `en` (`draft` → `bozza`, `bozze`): what a hint offers for an English
+/// constant.
+pub fn italian_for(en: &str) -> Vec<&'static str> {
+    WORDS.iter().filter(|(_, tr)| tr.contains(&en)).map(|(it, _)| *it).collect()
 }
 
 /// The word itself and what it translates to: what an identifier may spell it as.
@@ -372,6 +424,26 @@ const ABBREVIATIONS: &[(&str, &str)] = &[
 /// A word as written, or what its shorthand stands for.
 pub fn expand(w: &str) -> &str {
     ABBREVIATIONS.iter().find(|(a, _)| *a == w).map_or(w, |(_, full)| full)
+}
+
+/// Words that open a command asking for everything of a kind: `tutte le comunicazioni`, `all orders`.
+pub const ALL_WORDS: &[&str] = &["tutti", "tutte", "tutto", "tutta", "all", "every"];
+
+/// Verbs that ask for a list rather than a search: with one of them a collection is wanted, whatever number the noun is in.
+pub const LIST_VERBS: &[&str] = &["lista", "elenca", "elencami", "list", "lists", "tutti", "tutte", "all"];
+
+/// A command with no verb that starts by asking for everything (`tutte le comunicazioni in bozza`) is a list: the `tutte`
+/// becomes `lista`. With a verb said (`elimina tutti i messaggi`) the words stay as they are.
+pub fn all_means_list(mut tokens: Vec<String>) -> Vec<String> {
+    if tokens.first().is_some_and(|w| ALL_WORDS.contains(&w.as_str())) && !tokens.iter().any(|w| is_verb(w)) && tokens.len() > 1 {
+        tokens[0] = "lista".to_string();
+    }
+    tokens
+}
+
+/// Whether the command asks for a list (`lista`, `elenca`, `tutti i …`): a collection over one value.
+pub fn asks_for_many(tokens: &[String]) -> bool {
+    tokens.iter().any(|w| LIST_VERBS.contains(&w.as_str()))
 }
 
 pub fn is_verb(w: &str) -> bool {

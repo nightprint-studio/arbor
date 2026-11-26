@@ -9,7 +9,7 @@
    * The class names are the panel-shell ones (`ps-btn`) because these live in the shell's header
    * slot and must look like the buttons either side of them.
    */
-  import { Square, Unplug, Trash2, RotateCw, SlidersHorizontal } from 'lucide-svelte';
+  import { Square, Unplug, Trash2, Eraser, RotateCw, SlidersHorizontal } from 'lucide-svelte';
   import { tooltip } from '$lib/actions/tooltip';
   import IconButton from '$lib/components/shared/ui/IconButton.svelte';
   import { bennuUiStore } from '$lib/stores/bennu/ui.svelte';
@@ -47,6 +47,14 @@
   onclick={() => void bennuRunStore.rerunApp()}
 >
   <RotateCw size={13} />
+</IconButton>
+<!-- Empties the transcript of the tab in front; the run (and its tab) carry on. -->
+<IconButton
+  tooltip="Clear the console"
+  disabled={!bennuRunStore.activeTab || bennuRunStore.activeTab.lines.length === 0}
+  onclick={() => bennuRunStore.clearTabOutput()}
+>
+  <Eraser size={13} />
 </IconButton>
 <IconButton tooltip="Edit run configurations" onclick={() => bennuUiStore.openRunConfig()}>
   <SlidersHorizontal size={13} />

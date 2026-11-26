@@ -84,6 +84,32 @@
   and doubling a quote there would corrupt the value instead of protecting it.
 </p>
 
+<h2>Folding</h2>
+<p>
+  A <code>CREATE FUNCTION</code>, <code>PROCEDURE</code>, <code>TRIGGER</code>, <code>VIEW</code>,
+  <code>MATERIALIZED VIEW</code>, <code>TABLE</code>, <code>INDEX</code>, <code>PACKAGE</code> (and
+  <code>PACKAGE BODY</code>) or <code>TYPE</code>, a <code>DO $ … $</code> block and a
+  <code>BEGIN … END</code> / <code>DECLARE … BEGIN … END</code> block each get an arrow in the gutter. A
+  collapsed block keeps its header line and says what it hides: the signature of a function stays visible
+  and the body becomes <code>⋯ (42 lines)</code>; a view reads <code>select a, b from t ⋯ (12 lines)</code>;
+  a table lists its first columns; a block names the first table it writes to; a package lists its routines.
+  The closing <code>$</code> and the <code>;</code> stay outside, so a collapsed block still reads as a
+  complete statement.
+</p>
+<p>
+  Where a block starts and ends is read from the parsed text, not guessed from keywords, so an
+  <code>END</code> inside a string, a comment or a dollar-quoted body never closes anything, and text that is
+  still half typed — a function with no closing <code>$</code> yet — is not foldable until it is complete.
+  Multi-line subqueries and <code>WITH x AS ( … )</code> bodies can fold too: turn on
+  <b>Settings › Editor › Fold subqueries and CTEs</b> (off by default).
+</p>
+<ul>
+  <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd> folds the block at the caret, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>]</kbd> unfolds it.</li>
+  <li><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>[</kbd> folds every block, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>]</kbd> unfolds them all.</li>
+  <li>The Command Palette has <b>Fold this block</b>, <b>Unfold this block</b>, <b>Fold all blocks</b> and <b>Unfold all blocks</b>.</li>
+  <li>Each tab remembers what you folded, like its caret and scroll position. The table view's DDL folds too.</li>
+</ul>
+
 <h2>Syntax colours</h2>
 <p>
   One lexer colours every SQL buffer, in the dialect of the <b>folder</b> the file is in
@@ -274,9 +300,62 @@
     <tr><td><kbd>Alt</kbd>+<kbd>Click</kbd></td><td>Put a cursor where you click, keeping the others</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Click</kbd></td><td>Open the structure of the object under the pointer</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Undo · redo</td></tr>
-    <tr><td><kbd>Right-click</kbd></td><td>Cut · copy · paste, and <b>Generate</b></td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd></td><td>Format the selection, or the whole document when nothing is selected</td></tr>
+    <tr><td><kbd>Right-click</kbd></td><td>Cut · copy · paste, <b>Format</b> and <b>Generate</b></td></tr>
   </tbody>
 </table>
+
+<h2>Formatting</h2>
+<p>
+  <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, <b>Format</b> in the right-click menu and the
+  palette's <i>Format the selection, or the whole document</i> lay out <code>SELECT</code>
+  (with <code>WITH</code>, joins, set operations, subqueries, <code>CASE</code> and windows),
+  <code>INSERT</code> (with <code>ON CONFLICT</code> and <code>RETURNING</code>),
+  <code>UPDATE</code>, <code>DELETE</code> and <code>MERGE</code>. <i>Format the statement under
+  the cursor</i> in the palette does just that one. With a selection, every statement the
+  selection touches is formatted — a statement is never formatted in part. The whole format is
+  one undo step.
+</p>
+<p>
+  The formatter changes <b>whitespace between tokens</b> and, when asked, the <b>case of
+  keywords, function names and type names</b>. Nothing else: strings, quoted names,
+  dollar-quoted bodies, comments and the names of tables and columns are copied as written,
+  and no token is ever added, removed or moved. A statement the parser cannot read, a
+  <code>s#table(col)[…]</code> abbreviation, and anything that is not one of the five
+  statements above (<code>CREATE</code>, procedural blocks) are left <b>exactly</b> as they
+  are, and the result says how many. Before a statement is replaced its new text is parsed
+  again and compared with the old one, token for token; one that does not match is kept as it
+  was. Formatting a formatted script changes nothing.
+</p>
+<p>
+  <b>Settings ▸ Formatter</b> has every choice, with a live preview that formats a sample
+  script as you edit:
+</p>
+<ul>
+  <li><b>Case</b> — keywords, function names and data types: upper, lower or as written.
+    Unquoted names are case-insensitive, so this never changes what runs.</li>
+  <li><b>Layout</b> — indent width, spaces or tabs; each clause on its own line or the whole
+    statement on one; the first item beside its keyword (the rest aligned under it) or on the
+    line below; joins indented or not; <code>ON</code> on its own line; <code>AND</code> /
+    <code>OR</code> at the start or the end of the line, or kept on one line.</li>
+  <li><b>Lists</b> — comma at the end or the start of the line; the select list, the other
+    lists and the <code>VALUES</code> rows each one per line, filling the line up to the right
+    margin, or on a single line.</li>
+  <li><b>Blocks</b> — subqueries and <code>CASE</code> always opened, opened only when they do
+    not fit the right margin, or kept on one line; <code>THEN</code> on its own line; window
+    definitions on one line or opened. A <code>WITH</code> query is always opened.</li>
+  <li><b>Spacing</b> — spaces inside parentheses, and before a call's parenthesis.</li>
+  <li><b>Format on save</b> — <kbd>Ctrl</kbd>+<kbd>S</kbd> formats the script first. A
+    statement the formatter cannot read does not stop the save.</li>
+</ul>
+<p>
+  <b>Global</b> is your own style, kept in your profile and saved as you change it.
+  <b>This project</b> is an override kept in <code>.arbor/picus/format.toml</code> of the
+  repository, naming only what the project does differently — a file you commit so the
+  team formats alike. Unlike the global style it is written on an explicit <b>Save</b>, never
+  as you type. Oracle is best-effort: whatever the grammar reads is formatted, whatever it
+  does not is left alone.
+</p>
 
 <h2>Generate</h2>
 <p>

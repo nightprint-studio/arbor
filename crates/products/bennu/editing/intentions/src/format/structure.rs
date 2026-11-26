@@ -283,14 +283,14 @@ pub(crate) fn apply_annotations(toks: &mut [Tok], info: &[Info], units: &[Unit],
 }
 
 #[derive(PartialEq, Eq, Clone, Copy)]
-enum DeclKind {
+pub(crate) enum DeclKind {
     Type,
     Method,
     Field,
     Other,
 }
 
-fn unit_kind(toks: &[Tok], info: &[Info], u: &Unit) -> DeclKind {
+pub(crate) fn unit_kind(toks: &[Tok], info: &[Info], u: &Unit) -> DeclKind {
     let end = &toks[u.end];
     if end.is("{") {
         return match info[u.end].brace {
@@ -323,16 +323,18 @@ fn force_blank_lines(tok: &mut Tok, blank_lines: usize) {
 
 pub(crate) fn apply_blank_lines(toks: &mut [Tok], info: &[Info], units: &[Unit], style: &FormatStyle) {
     if style.blank_lines_after_header > 0 {
-        let mut last_header: Option<&Unit> = None;
+        // The gap follows the package line AND the import block (its last import).
+        let mut package_end: Option<usize> = None;
+        let mut last_import_end: Option<usize> = None;
         for u in units {
             let first = toks.iter().skip(u.start).take(u.end + 1 - u.start).find(|t| !t.is_comment());
             match first {
-                Some(t) if t.is("package") || t.is("import") => last_header = Some(u),
+                Some(t) if t.is("package") => package_end = Some(u.end),
+                Some(t) if t.is("import") => last_import_end = Some(u.end),
                 _ => {}
             }
         }
-        if let Some(u) = last_header {
-            let end = u.end;
+        for end in [package_end, last_import_end].into_iter().flatten() {
             if let Some(next) = toks.get_mut(end + 1) {
                 if next.nl_before > 0 {
                     force_blank_lines(next, style.blank_lines_after_header);
@@ -357,6 +359,60 @@ pub(crate) fn apply_blank_lines(toks: &mut [Tok], info: &[Info], units: &[Unit],
             force_blank_lines(&mut toks[u.start], style.blank_lines_before_member);
         }
     }
+
+    if style.blank_lines_after_class_header > 0 {
+        for u in units {
+            if info[u.start].scope != Some(BraceKind::Type) || toks[u.start].nl_before == 0 || toks[u.start].is("}") {
+                continue;
+            }
+            // The first member: only the type's own opening brace precedes it.
+            let Some(p) = prev_sig(toks, u.start) else { continue };
+            if toks[p].is("{") && info[p].brace == Some(BraceKind::Type) {
+                force_blank_lines(&mut toks[u.start], style.blank_lines_after_class_header);
+            }
+        }
+    }
+
+    if style.blank_lines_after_static_fields > 0 {
+        // The last real token of every static field, so the field after it can ask what came before.
+        let mut static_field_ends = std::collections::HashSet::new();
+        for u in units {
+            if info[u.start].scope == Some(BraceKind::Type)
+                && unit_kind(toks, info, u) == DeclKind::Field
+                && is_static(toks, u)
+            {
+                if let Some(last) = (u.start..=u.end).rev().find(|&j| !toks[j].is_comment()) {
+                    static_field_ends.insert(last);
+                }
+            }
+        }
+        for u in units {
+            if info[u.start].scope != Some(BraceKind::Type)
+                || unit_kind(toks, info, u) != DeclKind::Field
+                || is_static(toks, u)
+                || toks[u.start].nl_before == 0
+            {
+                continue;
+            }
+            if prev_sig(toks, u.start).is_some_and(|p| static_field_ends.contains(&p)) {
+                force_blank_lines(&mut toks[u.start], style.blank_lines_after_static_fields);
+            }
+        }
+    }
+}
+
+/// Whether a member declaration carries the `static` modifier — read from the tokens before its first
+/// `=`, `(` or `;`, so an initialiser that mentions `static` is not mistaken for one.
+pub(crate) fn is_static(toks: &[Tok], u: &Unit) -> bool {
+    for t in &toks[u.start..=u.end] {
+        if t.is("=") || t.is("(") || t.is(";") {
+            return false;
+        }
+        if t.is_word() && t.text == "static" {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -399,5 +455,28 @@ mod tests {
         assert!(force_braces(&mut nested, &info));
         let joined: String = nested.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
         assert_eq!(joined, "if ( a ) if ( b ) { x ( ) ; }");
+    }
+}
+
+#[cfg(test)]
+mod blank_line_tests {
+    use crate::format::{format_source, FormatStyle};
+
+    #[test]
+    fn a_blank_line_follows_the_class_header_and_the_static_fields() {
+        let style = FormatStyle { blank_lines_after_class_header: 1, blank_lines_after_static_fields: 1, ..FormatStyle::default() };
+        let src = "class C {\n    static final int A = 1;\n    static int b;\n    private int c;\n    void m() {}\n}\n";
+        assert_eq!(
+            format_source(src, &style),
+            "class C {\n\n    static final int A = 1;\n    static int b;\n\n    private int c;\n    void m() {}\n}\n"
+        );
+    }
+
+    #[test]
+    fn nothing_is_forced_on_an_empty_type_or_when_the_options_are_off() {
+        let on = FormatStyle { blank_lines_after_class_header: 1, ..FormatStyle::default() };
+        assert_eq!(format_source("class C {\n}\n", &on), "class C {\n}\n");
+        let src = "class C {\n    static int a;\n    int b;\n}\n";
+        assert_eq!(format_source(src, &FormatStyle::default()), src);
     }
 }

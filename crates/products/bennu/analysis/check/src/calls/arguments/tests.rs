@@ -168,7 +168,15 @@ fn resolver() -> MapResolver {
     members.insert("com/acme/StringBox".to_string(), string_box);
     // `Sorts<E>` declares `sort(Comparator<E>)`; `SortList<T> implements Sorts<T>` overrides it in its
     // own variable — the same method, met twice by a walk up from a `SortList<String>`.
-    members.insert("java/util/Comparator".to_string(), interface(vec![]));
+    // A functional interface: `compare(a, b)` is its one abstract method. With none, a lambda has nothing
+    // to be — an interface with no abstract method is no functional interface, which is a verdict.
+    let mut compare = Member::method(
+        "compare",
+        TypeRef::simple("int"),
+        vec![TypeRef::simple("java/lang/Object"), TypeRef::simple("java/lang/Object")],
+    );
+    compare.is_abstract = true;
+    members.insert("java/util/Comparator".to_string(), interface(vec![compare]));
     let mut sorts = interface(vec![Member::method(
         "sort",
         TypeRef::simple("void"),

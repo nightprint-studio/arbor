@@ -24,6 +24,7 @@ const INVENTED: &[&str] = &[
     "wrong-type-argument-count",
     "incompatible-type",
     "non-boolean-condition",
+    "bad-operand",
     "static-context-access",
     "inaccessible-member",
     "unknown-enum-case-label",

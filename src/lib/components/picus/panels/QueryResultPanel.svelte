@@ -368,7 +368,7 @@
         <ResultPlanPane {planState} />
       {:else if tabState.pane === 'lineage'}
         <ColumnLineagePane
-          state={{
+          trace={{
             lineage: freshLineage,
             running: lineageState?.running ?? false,
             error: lineageState?.error ?? '',

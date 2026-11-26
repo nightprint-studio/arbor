@@ -2175,7 +2175,7 @@
       return;
     }
     // File-preview shortcuts — only while a file preview is showing. F5 re-reads
-    // the previewed file; Ctrl+Shift+T toggles live-tail (follow). Guarded so
+    // the previewed file; Alt+L toggles live-tail (follow). Guarded so
     // they never steal the key when the preview pane isn't the active target.
     const previewActive = rightPanel === 'preview' && view === 'browse' && !!leadEntry && !leadEntry.is_dir;
     if (previewActive && !inInput) {

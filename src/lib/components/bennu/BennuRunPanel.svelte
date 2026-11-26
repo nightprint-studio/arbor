@@ -369,13 +369,14 @@
   const status = $derived.by(() => {
     const stopped = bennuDebugStore.stopped;
     if (atBreakpoint && stopped) {
+      // One short word per stop, the full sentence in the tooltip: the pill has a fixed width while
+      // debugging (see `.rp-pill[data-fixed]`), so the text has to fit it.
       if (stopped.reason === 'exception') {
-        return { kind: 'paused' as const, text: `Paused on ${stopped.exception ?? 'an exception'}` };
+        return { kind: 'paused' as const, text: 'Exception', title: `Paused on ${stopped.exception ?? 'an exception'}` };
       }
-      return {
-        kind: 'paused' as const,
-        text: stopped.reason === 'step' ? 'Stepped' : 'Paused at a breakpoint',
-      };
+      return stopped.reason === 'step'
+        ? { kind: 'paused' as const, text: 'Stepped', title: 'Stopped after a step' }
+        : { kind: 'paused' as const, text: 'Breakpoint', title: 'Paused at a breakpoint' };
     }
     if (isLive) {
       if (stopping) return { kind: 'busy' as const, text: 'Stopping…' };
@@ -554,7 +555,12 @@
          copyable, because it is the line you paste into a terminal. It used to be two rows, one of them
          to say "Running" and the other to say what. -->
     <div class="rp-status">
-      <span class="rp-pill" data-kind={status.kind}>
+      <span
+        class="rp-pill"
+        data-kind={status.kind}
+        data-fixed={debugging || undefined}
+        title={'title' in status ? status.title : undefined}
+      >
         {#if status.kind === 'busy'}
           <Spinner size={11} />
         {:else}
@@ -680,6 +686,11 @@
     color: var(--pill);
     background: color-mix(in srgb, var(--pill) 14%, transparent);
   }
+  /* While debugging the pill flips between Debugging / Stepped / Breakpoint / Exception on every
+     step, and the transport buttons sit right of it: a width that follows the word moved them
+     under the cursor. Fixed, so the buttons stay put whatever the state says. */
+  .rp-pill[data-fixed] { box-sizing: border-box; width: 104px; }
+  .rp-pill[data-fixed] .rp-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rp-pill .rp-dot { background: var(--pill); }
   .rp-pill[data-kind="run"], .rp-pill[data-kind="ok"] { --pill: var(--success); }
   .rp-pill[data-kind="debug"], .rp-pill[data-kind="bad"] { --pill: var(--error); }

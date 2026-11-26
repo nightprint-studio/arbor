@@ -44,9 +44,9 @@
     direction?: 'up' | 'down' | 'left' | 'right';
     /**
      * Menu anchor mode (passed straight through to the underlying
-     * `<Dropdown>`). Default `"absolute"` keeps the historical inline
-     * behaviour. Switch to `"fixed"` when the trigger lives inside an
-     * `overflow:hidden` ancestor — the menu then escapes to the viewport.
+     * `<Dropdown>`). Default `"fixed"`: a split button sits at the edge of
+     * modals and panels, which clip with `overflow:hidden`, and an inline menu
+     * there was cut off. `"absolute"` keeps the menu in the trigger's flow.
      */
     position?: 'absolute' | 'fixed';
     /** Forwarded to `<Dropdown width>`. Use it to size the menu. */
@@ -71,7 +71,7 @@
     variant = 'primary',
     size = 'md',
     direction = 'up',
-    position = 'absolute',
+    position = 'fixed',
     width,
     title,
     tooltip,
@@ -108,6 +108,7 @@
 <Dropdown
   {position}
   {direction}
+  align="end"
   {width}
   {items}
   class="split-dd"

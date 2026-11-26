@@ -159,6 +159,7 @@ mod tests {
                     value: "custom".into(),
                     start: 0,
                     end: 0,
+                    fragment: false,
                 }],
                 args: Vec::new(),
                 positional: Vec::new(),

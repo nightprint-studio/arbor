@@ -211,6 +211,37 @@ fn assign_check(
         }
         return;
     }
+    // `int[] a = { 1, "x" }`, `String[] s = new String[] { 1 }`: each entry is assigned to the element type. Only when the
+    // target is written with its own `[]` — `int a[] = {…}` keeps its depth on the name, and is left alone.
+    let initializer = match val.kind() {
+        "array_initializer" => Some(val),
+        "array_creation_expression" => val.child_by_field_name("value"),
+        _ => None,
+    };
+    if let Some(init) = initializer {
+        if let Some(element) = target_text.trim().strip_suffix("[]") {
+            let mut c = init.walk();
+            let entries: Vec<Node> = init.named_children(&mut c).filter(|e| !matches!(e.kind(), "line_comment" | "block_comment")).collect();
+            for entry in entries {
+                assign_check(root, source, symbols, element, entry, resolver, cache, "assigned to", out);
+            }
+        }
+        return;
+    }
+    // A conditional in an assignment context is a poly expression too (JLS §15.25.3): each arm is
+    // assigned to the target on its own. Joining the arms first would judge the LUB — for
+    // `Fetchable<T> q = c ? query.sortBy(s) : query` that is the supertype both arms share, which is
+    // not assignable to the target even though each arm is.
+    if val.kind() == "ternary_expression" {
+        for arm in ["consequence", "alternative"] {
+            // `int x = c ? null : 1` compiles (the conditional is an `Integer`, unboxed): a `null`
+            // arm is never judged on its own.
+            if let Some(arm) = val.child_by_field_name(arm).filter(|a| a.kind() != "null_literal") {
+                assign_check(root, source, symbols, target_text, arm, resolver, cache, verb, out);
+            }
+        }
+        return;
+    }
     // A chain that passes a **function** — a lambda or a method reference — is the one shape whose
     // result type this inference cannot reach: `list.stream().map(X::getId).max(…).orElse(null)` is
     // a `Long` only because `X::getId` says so, and typing a method reference is not something the
@@ -248,6 +279,11 @@ fn assign_check(
     else {
         return;
     };
+    // A call to a `void` method has no value to assign or return (`int n = list.clear();`).
+    if value_ty.binary_name == "void" && value_ty.dims == 0 && val.kind() == "method_invocation" && target_text.trim() != "void" {
+        out.push(err(format!("Incompatible types: `void` cannot be {verb} `{}`", target_text.trim()), val));
+        return;
+    }
     if let Some((s, t)) = definite_assign_mismatch(&value_ty.binary_name, target_text, symbols, resolver) {
         out.push(err(format!("Incompatible types: `{s}` cannot be {verb} `{t}`"), val));
         return;
@@ -277,7 +313,11 @@ fn converted_mismatch(
     let target = written_type(target_text, symbols, resolver)?;
     let primitive = |t: &TypeRef| t.dims == 0 && is_primitive(&t.binary_name);
     if primitive(value) && primitive(&target) {
-        return None;
+        // `boolean` converts to no other primitive and none converts to it; every other pair is
+        // [`crate::typing::narrowing`]'s.
+        let (v, t) = (value.binary_name.as_str(), target.binary_name.as_str());
+        return (v != "void" && t != "void" && (v == "boolean") != (t == "boolean"))
+            .then(|| Mismatch { found: v.to_string(), expected: t.to_string() });
     }
     let narrowed_constant = primitive(value)
         && matches!(value.binary_name.as_str(), "byte" | "short" | "char" | "int")

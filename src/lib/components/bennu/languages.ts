@@ -75,6 +75,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import { javaLanguage } from './java-lang';
 import { javaFlcOutcome, javaFlcSettled, javaFlcSource } from './java-flc';
 import { shortCommands } from './commands/short-command';
+import { SQL_FOLDING } from '$lib/components/picus/sql-folds';
 import { mapperCompletion, nativeQueryCompletion, sqlAbbreviationPreview, sqlFileCompletion } from './picus/sql-completion';
 import { angularTemplateHighlight } from './angular-template-highlight';
 import {
@@ -430,6 +431,8 @@ function sqlLangFor(dialect: SqlDialect): LanguageDescriptor {
   const desc: LanguageDescriptor = {
     ...cmLang(`sql-${dialect}`, sqlHighlight(dialect)),
     intel: { completion: sqlFileCompletion(), inlineCompletion: sqlAbbreviationPreview() },
+    // Folds come from `picus-parse`, pushed by the editor host (see `BennuEditor`).
+    ...SQL_FOLDING,
   };
   sqlDescriptors.set(dialect, desc);
   return desc;

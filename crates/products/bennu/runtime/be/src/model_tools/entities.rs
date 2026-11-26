@@ -194,7 +194,8 @@ mod tests {
             vec![
                 field("total", "BigDecimal"),
                 EntityField { relation: "ManyToOne".into(), target: "Customer".into(), owns_column: true, join_column: "customer_id".into(), ..field("customer", "Customer") },
-                EntityField { relation: "OneToMany".into(), target: "List<Line>".into(), ..field("lines", "List<Line>") },
+                // The index keeps a collection's ELEMENT as the target (`Line`), not the field's `List<Line>`.
+                EntityField { relation: "OneToMany".into(), target: "Line".into(), ..field("lines", "List<Line>") },
                 EntityField { relation: "OneToOne".into(), target: "Audit".into(), transient: true, ..field("audit", "Audit") },
             ],
         );
@@ -218,7 +219,7 @@ mod tests {
             offset: 0,
             line: 1,
         };
-        JpaModel { entities: vec![base, order], repositories: vec![repo] }
+        JpaModel { entities: vec![base, order], repositories: vec![repo], ..JpaModel::default() }
     }
 
     #[test]

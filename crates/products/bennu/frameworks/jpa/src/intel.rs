@@ -16,9 +16,9 @@ fn unit(path: &str, source: &str) -> Option<JavaUnit> {
 }
 
 /// Colour the inside of every `@Query` — the string that Java shows as one flat literal.
-pub fn highlights(path: &str, source: &str) -> Vec<ExtHighlight> {
-    let Some(u) = unit(path, source) else { return Vec::new() };
-    let mut out = Vec::new();
+pub fn highlights(model: &JpaModel, path: &str, source: &str) -> Vec<ExtHighlight> {
+    let mut out = named_query_highlights(model, path, source);
+    let Some(u) = unit(path, source) else { return out };
     for r in crate::index::repositories(std::slice::from_ref(&u)) {
         for m in &r.methods {
             let Some(q) = &m.query else { continue };
@@ -37,6 +37,74 @@ pub fn highlights(path: &str, source: &str) -> Vec<ExtHighlight> {
         }
     }
     out
+}
+
+/// The name of a named query that leads somewhere: a reference whose definition exists, a
+/// definition something uses. A name that goes nowhere is left plain, so the underline means
+/// "this can be followed".
+fn named_query_highlights(model: &JpaModel, path: &str, source: &str) -> Vec<ExtHighlight> {
+    use crate::named_query::{java_definitions, references};
+    let mut out = Vec::new();
+    let mut push = |start: usize, end: usize| {
+        out.push(ExtHighlight { start, end, kind: "jpa.named-query".into() });
+    };
+    for r in references(source) {
+        if !model.named_query(&r.name).is_empty() {
+            push(r.start, r.end);
+        }
+    }
+    for d in java_definitions(path, source) {
+        if !model.uses_of_named_query(&d.name).is_empty() {
+            push(d.offset, d.offset + d.name.len());
+        }
+    }
+    out
+}
+
+/// Go-to on a named query's name: a reference leads to its definition, a definition to its uses.
+fn named_query_targets(model: &JpaModel, path: &str, source: &str, offset: usize) -> Vec<ExtTarget> {
+    use crate::named_query::{java_definitions, references};
+    if let Some(r) = references(source).into_iter().find(|r| (r.start..=r.end).contains(&offset)) {
+        return model
+            .named_query(&r.name)
+            .into_iter()
+            .map(|q| ExtTarget {
+                file: q.file.clone(),
+                offset: q.offset,
+                label: q.name.clone(),
+                detail: q.origin.clone(),
+            })
+            .collect();
+    }
+    let Some(d) = java_definitions(path, source)
+        .into_iter()
+        .find(|d| (d.offset..=d.offset + d.name.len()).contains(&offset))
+    else {
+        return Vec::new();
+    };
+    model
+        .uses_of_named_query(&d.name)
+        .into_iter()
+        .map(|u| ExtTarget {
+            file: u.file.clone(),
+            offset: u.offset,
+            label: u.file.rsplit('/').next().unwrap_or(&u.file).to_string(),
+            detail: u.via.clone(),
+        })
+        .collect()
+}
+
+/// Hover on a reference to a named query: what it runs.
+fn named_query_hover(model: &JpaModel, source: &str, offset: usize) -> Option<ExtHover> {
+    let r = crate::named_query::references(source).into_iter().find(|r| (r.start..=r.end).contains(&offset))?;
+    let found = model.named_query(&r.name);
+    let q = found.first()?;
+    let language = if q.native { "Native SQL" } else { "JPQL" };
+    Some(ExtHover {
+        title: q.name.clone(),
+        signature: q.query.clone(),
+        doc: format!("{language} · {} · {}:{}", q.origin, q.file.rsplit('/').next().unwrap_or(&q.file), q.line),
+    })
 }
 
 /// Every native SQL string in `source` — a repository's `@Query(nativeQuery = true)` and its count
@@ -149,6 +217,9 @@ pub fn gutter(model: &JpaModel, path: &str, source: &str) -> Vec<ExtGutterMark> 
 
 /// Hover: what a repository method actually asks the database.
 pub fn hover(model: &JpaModel, path: &str, source: &str, offset: usize) -> Option<ExtHover> {
+    if let Some(h) = named_query_hover(model, source, offset) {
+        return Some(h);
+    }
     let u = unit(path, source)?;
     // A repository method name.
     for r in crate::index::repositories(std::slice::from_ref(&u)) {
@@ -220,14 +291,29 @@ pub fn hover(model: &JpaModel, path: &str, source: &str, offset: usize) -> Optio
 
 /// Go-to: from a repository to its entity, from a `@Query`'s `from Entity` to the entity.
 pub fn navigate(model: &JpaModel, path: &str, source: &str, offset: usize) -> Vec<ExtTarget> {
+    let named = named_query_targets(model, path, source, offset);
+    if !named.is_empty() {
+        return named;
+    }
     let Some(u) = unit(path, source) else { return Vec::new() };
+    // A word inside a query goes to what it names — a field to its line, an alias or entity to its class —
+    // in the strings outside a repository (`createQuery("…")`, `@NamedQuery`) …
+    for q in crate::hql_sites::sites(source) {
+        if let Some(t) = crate::query_nav::target(model, &q, offset) {
+            return vec![t];
+        }
+    }
     for r in crate::index::repositories(std::slice::from_ref(&u)) {
         for m in &r.methods {
             let Some(q) = &m.query else { continue };
+            // … and in a repository's `@Query` and its count query.
+            if let Some(t) = std::iter::once(q).chain(q.count.as_deref()).find_map(|one| crate::query_nav::target(model, one, offset)) {
+                return vec![t];
+            }
             if offset < q.start || offset > q.end {
                 continue;
             }
-            // Inside a query: the entity it selects from.
+            // Inside a query, on a word that names nothing it knows: the entity it selects from.
             let Some(name) = crate::hql::from_entity(&q.text) else { return Vec::new() };
             return model
                 .entity(&name)
@@ -272,6 +358,10 @@ fn push_unknown_fields(model: &JpaModel, q: &crate::model::QueryDef, out: &mut V
 pub fn diagnostics(model: &JpaModel, path: &str, source: &str) -> Vec<Diagnostic> {
     let Some(u) = unit(path, source) else { return Vec::new() };
     let mut out = Vec::new();
+    // What cannot be parsed in any query this file holds — a stray comma, parentheses that do not close,
+    // `:name` beside `?1`, an entity in the wrong case — JPQL and native alike. Before the field check,
+    // which is JPQL only.
+    out.extend(crate::sql_check::check(model, source));
     // JPQL outside a repository: `createQuery("…")`, `@NamedQuery`, a `// language=jpaql` string.
     for q in crate::hql_sites::sites(source).into_iter().filter(|q| !q.native) {
         push_unknown_fields(model, &q, &mut out);
@@ -347,6 +437,22 @@ pub fn diagnostics(model: &JpaModel, path: &str, source: &str) -> Vec<Diagnostic
             }
         }
     }
+    // Mapping and repository errors the provider only reports at start-up: no `@Id`, a `mappedBy` that
+    // names nothing, a `Page` with no `Pageable`, an update with no `@Modifying`, and the like.
+    out.extend(crate::mapping_check::check(model, &u));
+    // A query against the projection it is returned as: a getter with no column, a re-spelled alias.
+    for audit in crate::projection_check::audits(model, path, source) {
+        for row in audit.findings() {
+            out.push(Diagnostic {
+                start: row.start,
+                end: row.end.max(row.start),
+                severity: row.level.as_str().into(),
+                message: row.message.clone(),
+                code: row.code.into(),
+                ..Diagnostic::default()
+            });
+        }
+    }
     out
 }
 
@@ -377,7 +483,61 @@ mod tests {
         JpaModel {
             entities: crate::index::entities(&units),
             repositories: crate::index::repositories(&units),
+            ..JpaModel::default()
         }
+    }
+
+    /// A model that knows the named queries and uses found in `sources` (path, text).
+    fn named_model(sources: &[(&str, &str)]) -> JpaModel {
+        use crate::model::NamedUse;
+        let mut m = JpaModel::default();
+        for (path, text) in sources {
+            m.named_queries.extend(crate::named_query::java_definitions(path, text));
+            m.named_uses.extend(crate::named_query::references(text).into_iter().map(|r| NamedUse {
+                name: r.name,
+                file: path.to_string(),
+                offset: r.start,
+                via: r.via.to_string(),
+            }));
+        }
+        m
+    }
+
+    const NAMED_ENTITY: &str = "@Entity\n@NamedNativeQuery(name = \"V.get\", query = \"select 1\")\nclass V {}\n";
+    const NAMED_REPO: &str = "interface R {\n  @Query(name = \"V.get\", nativeQuery = true) Object get();\n  @Query(name = \"V.gone\") Object gone();\n}\n";
+
+    #[test]
+    fn a_named_query_reference_goes_to_its_definition_and_back() {
+        let m = named_model(&[("/p/V.java", NAMED_ENTITY), ("/p/R.java", NAMED_REPO)]);
+        let at = NAMED_REPO.find("V.get").unwrap() + 2;
+        let to = navigate(&m, "/p/R.java", NAMED_REPO, at);
+        assert_eq!(to.len(), 1);
+        assert_eq!(to[0].file, "/p/V.java");
+        assert_eq!(&NAMED_ENTITY[to[0].offset..to[0].offset + 5], "V.get");
+
+        let back_at = NAMED_ENTITY.find("V.get").unwrap() + 2;
+        let back = navigate(&m, "/p/V.java", NAMED_ENTITY, back_at);
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].file, "/p/R.java");
+    }
+
+    #[test]
+    fn only_a_name_that_leads_somewhere_is_highlighted() {
+        let m = named_model(&[("/p/V.java", NAMED_ENTITY), ("/p/R.java", NAMED_REPO)]);
+        let hs = highlights(&m, "/p/R.java", NAMED_REPO);
+        let marked: Vec<&str> =
+            hs.iter().filter(|h| h.kind == "jpa.named-query").map(|h| &NAMED_REPO[h.start..h.end]).collect();
+        assert_eq!(marked, ["V.get"], "V.gone has no definition, so it is left plain");
+        let defs = highlights(&m, "/p/V.java", NAMED_ENTITY);
+        assert_eq!(defs.iter().filter(|h| h.kind == "jpa.named-query").count(), 1, "the definition something uses");
+    }
+
+    #[test]
+    fn hovering_a_named_query_reference_shows_the_query() {
+        let m = named_model(&[("/p/V.java", NAMED_ENTITY), ("/p/R.java", NAMED_REPO)]);
+        let h = hover(&m, "/p/R.java", NAMED_REPO, NAMED_REPO.find("V.get").unwrap() + 1).unwrap();
+        assert_eq!(h.title, "V.get");
+        assert_eq!(h.signature, "select 1");
     }
 
     const ORDER: &str = "@Entity class Order { @Id Long id; java.math.BigDecimal total; }\n";
@@ -482,7 +642,7 @@ mod tests {
     #[test]
     fn a_query_is_coloured_and_says_which_language_it_is() {
         let repo = src("interface R extends JpaRepository<Order, Long> {\n  @Query(\"select o from Order o\") Object a();\n  @Query(value = \"select * from ORDINI\", nativeQuery = true) Object b();\n}\n");
-        let hs = highlights("/p/R.java", &repo);
+        let hs = highlights(&JpaModel::default(), "/p/R.java", &repo);
         assert!(hs.iter().any(|h| h.kind == "jpa.query"));
         assert!(hs.iter().any(|h| h.kind == "jpa.query.native"));
         // The tokens inside are the editor's to cut; the backend states only where and in what language.

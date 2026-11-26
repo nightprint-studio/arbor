@@ -144,7 +144,7 @@ fn path_at(name: &str, rel: usize) -> (Vec<&str>, &str) {
 /// the project has no source for (a JDK or library class — go-to has nowhere to land), a `Map`
 /// whose value type is anyone's guess. Stopping is the correct answer there; guessing which class a
 /// name belongs to is how a go-to lands in the wrong file.
-fn descend_path(
+pub(crate) fn descend_path(
     svc: &IndexService,
     chain: Vec<(String, String)>,
     simple: String,
@@ -253,13 +253,20 @@ fn expr_segments(expr: &str) -> Vec<&str> {
 ///
 /// `None` when the declaration names no expression, when the expression is not a plain path, or
 /// when the walk stops — a variable whose type nothing states stays untyped rather than guessed.
-fn chain_for_page_var(
+pub(crate) fn chain_for_page_var(
     svc: &IndexService,
     file: &str,
     source: &str,
     decl: &bennu_web::prelude::JspVarDecl,
-    action: &str,
+    action: Option<&str>,
 ) -> Option<(String, Vec<(String, String)>)> {
+    // `<s:set var="helper" value="%{#session.cart}"/>`: what the Java put on the session. No action is
+    // needed to say so, which is why this comes first and why the action is optional.
+    let prefer = || bound_action_files(svc, file, source);
+    if let Some(found) = crate::session_types::chain_for_expr(svc, file, &decl.source_expr, &prefer) {
+        return Some(found);
+    }
+    let action = action?;
     let segments = expr_segments(&decl.source_expr);
     if segments.is_empty() {
         goto_log(format_args!(
@@ -342,7 +349,7 @@ fn is_plain_identifier(root: &str) -> bool {
 }
 
 /// The forward-slashed key the JSP→action binding map is stored under.
-fn binding_key(file: &str) -> String {
+pub(crate) fn binding_key(file: &str) -> String {
     file.replace('\\', "/")
 }
 
@@ -356,7 +363,7 @@ fn goto_log_enabled() -> bool {
 
 /// Emit one JSP→action go-to diagnostic line to **stderr** (stdout is the RPC protocol channel).
 /// A no-op unless [`goto_log_enabled`]. Grep the BE console for `[bennu-goto]`.
-fn goto_log(args: std::fmt::Arguments) {
+pub(crate) fn goto_log(args: std::fmt::Arguments) {
     if goto_log_enabled() {
         eprintln!("[bennu-goto] {args}");
     }
@@ -543,22 +550,10 @@ pub(crate) fn class_chain(svc: &IndexService, fqcn: &str) -> Vec<(String, String
             break;
         };
         goto_log(format_args!("class_chain: matched '{cur}' -> {} ({})", entry.fqcn, entry.file));
-        // Read + decode in the PROJECT's source encoding — legacy trees are frequently Cp1252, and
-        // `read_to_string` is UTF-8-only: a non-UTF-8 action class would fail the read here, break out
-        // with an EMPTY chain, and silently kill BOTH the JSP→action go-to and the property lint (which
-        // shares this chain). Decode via `decode_for_index` (declared encoding, recover on mismatch)
-        // then normalize to LF so the accessor offset lands correctly in the editor's LF document.
-        let Ok(bytes) = std::fs::read(&entry.file) else {
+        let Some(src) = read_project_source(svc, &entry.file) else {
             goto_log(format_args!("class_chain: read failed for {}", entry.file));
             break;
         };
-        let enc = svc
-            .root_for_file(&entry.file)
-            .map(|r| crate::index_service::resolve_index_encoding(&r))
-            .unwrap_or_default();
-        let src = bennu_project::prelude::normalize_newlines(
-            &bennu_project::prelude::decode_for_index(&bytes, &enc).text,
-        );
         let sup = superclass_of(&src, &entry.simple, &classes);
         out.push((entry.file.clone(), src));
         match sup {
@@ -570,6 +565,44 @@ pub(crate) fn class_chain(svc: &IndexService, fqcn: &str) -> Vec<(String, String
         }
     }
     out
+}
+
+/// A project source file, decoded and with LF newlines.
+///
+/// Read + decoded in the PROJECT's source encoding — legacy trees are frequently Cp1252, and
+/// `read_to_string` is UTF-8-only: a non-UTF-8 action class would fail the read, leave an EMPTY
+/// chain, and silently kill both the JSP→action go-to and the property lint (which share it).
+/// Decoded via `decode_for_index` (declared encoding, recover on mismatch) then normalized to LF so
+/// an accessor's offset lands correctly in the editor's LF document.
+pub(crate) fn read_project_source(svc: &IndexService, file: &str) -> Option<String> {
+    let bytes = std::fs::read(file).ok()?;
+    let enc = svc
+        .root_for_file(file)
+        .map(|r| crate::index_service::resolve_index_encoding(&r))
+        .unwrap_or_default();
+    Some(bennu_project::prelude::normalize_newlines(&bennu_project::prelude::decode_for_index(&bytes, &enc).text))
+}
+
+/// The source files of the action a JSP is bound to — what the session picker lists first, since
+/// the page's own action is the likeliest author of what the page reads.
+pub(crate) fn bound_action_files(svc: &IndexService, file: &str, source: &str) -> Vec<String> {
+    jsp_bound_action(svc, file, source)
+        .and_then(|action| resolve_action(svc, file, &action))
+        .map(|(_, chain)| chain.into_iter().map(|(f, _)| f).collect())
+        .unwrap_or_default()
+}
+
+/// The class chain of the action a JSP is bound to — the pinned one, or the one the reverse lookup and the
+/// page's own forms settle on. `None` for a page that belongs to no action it can tell.
+pub(crate) fn bound_chain(svc: &IndexService, file: &str, source: &str) -> Option<Vec<(String, String)>> {
+    let action = jsp_bound_action(svc, file, source)?;
+    resolve_bound_action(svc, file, &action).map(|(_, chain)| chain)
+}
+
+/// The simple name of the class a page variable's declaration makes it, when that can be read.
+pub(crate) fn decl_class(svc: &IndexService, file: &str, source: &str, decl: &bennu_web::prelude::JspVarDecl) -> Option<String> {
+    let bound = jsp_bound_action(svc, file, source);
+    chain_for_page_var(svc, file, source, decl, bound.as_deref()).map(|(simple, _)| simple)
 }
 
 /// The union of bean-property names across the action class chain (own + inherited project supers).
@@ -733,6 +766,14 @@ fn bennu_action_property_target(
     args: PropertyTargetArgs,
 ) -> Result<Option<DeclarationTarget>, String> {
     let svc = IndexService::global();
+    // A key put on the session goes to the Java that writes it — it is no property of any class.
+    if is_jsp(&args.file) {
+        if let Some(target) = crate::session_types::key_target(svc, &args.file, &args.source, args.offset, &|| {
+            bound_action_files(svc, &args.file, &args.source)
+        }) {
+            return Ok(Some(target));
+        }
+    }
     let Some((prop, simple, chain)) = resolve_property_at(svc, &args.file, &args.source, args.offset)
     else {
         return Ok(None);
@@ -756,11 +797,46 @@ fn bennu_action_property_hover(
     args: PropertyTargetArgs,
 ) -> Result<Option<HoverInfo>, String> {
     let svc = IndexService::global();
+    if is_jsp(&args.file) {
+        // What is not a property of any class: a key put on the session, and a page variable.
+        if let Some(card) = crate::session_types::key_hover(svc, &args.file, &args.source, args.offset, &|| {
+            bound_action_files(svc, &args.file, &args.source)
+        }) {
+            return Ok(Some(card));
+        }
+        if let Some(card) = page_var_hover(svc, &args.file, &args.source, args.offset) {
+            return Ok(Some(card));
+        }
+    }
     let Some((prop, simple, chain)) = resolve_property_at(svc, &args.file, &args.source, args.offset)
     else {
         return Ok(None);
     };
     Ok(hover_in_chain(&chain, &simple, &prop))
+}
+
+/// The hover card of a page variable — on its declaration or on any use of it: `helper` in
+/// `<s:set var="helper" value="%{#session.cart}"/>` is a `Cart`.
+///
+/// Only the variable's own name; a property after it is a question about a class and the property
+/// walk answers it. `None` when the declaration says nothing that types it.
+fn page_var_hover(svc: &IndexService, file: &str, source: &str, offset: usize) -> Option<HoverInfo> {
+    let vars = parse_jsp_vars(source);
+    let name = bennu_web::prelude::var_name_at(&vars, offset)?;
+    let decl = crate::jsp_var_decls::pick(svc, file, source, &vars.decls, name, Some(offset))?;
+    let bound = jsp_bound_action(svc, file, source);
+    let Some((simple, _)) = chain_for_page_var(svc, file, source, decl, bound.as_deref()) else {
+        // Not typed through a class — but a variable made of a session key still has a place it is written.
+        return crate::session_types::var_card(svc, file, name, &decl.source_expr, &|| bound_action_files(svc, file, source));
+    };
+    Some(HoverInfo {
+        signature: format!("{simple} {name}"),
+        kind: "page variable".to_string(),
+        container: Some(decl.tag.clone()),
+        doc: None,
+        artifact: None,
+        doc_format: Default::default(),
+    })
 }
 
 /// Resolve the field / OGNL reference / validation `<field>` under the caret to
@@ -838,6 +914,16 @@ fn resolve_property_at(
                 p.at
             )),
         ));
+        // A path that starts on the session (`#session.user.name`): its class is whatever the Java
+        // put there, not anything the action declares — see `session_types`.
+        if let Some(path) = &hit {
+            // Lazy: most paths do not start on a scope, and finding the bound action is not free.
+            let prefer = || bound_action_files(svc, file, source);
+            if let Some(found) = crate::session_types::property_at(svc, file, source, path, &prefer) {
+                goto_log(format_args!("resolve_property_at: OK -> '{}' via a session attribute", found.0));
+                return Some(found);
+            }
+        }
         if let Some(path) = &hit {
             let before: Vec<&str> =
                 path.segments[..path.at].iter().map(|s| s.name.as_str()).collect();
@@ -857,10 +943,8 @@ fn resolve_property_at(
             // question nobody asked. (The root itself stays the page's own business — go-to on
             // `bando` belongs to the declaration, and `bennu_jsp_nav` already owns that.)
             if is_declared && plain && path.at > 0 {
-                if let (Some(action), Some(decl)) =
-                    (&bound, vars.decls.iter().find(|d| d.name == path.root().name))
-                {
-                    if let Some((simple, chain)) = chain_for_page_var(svc, file, source, decl, action)
+                if let Some(decl) = crate::jsp_var_decls::pick(svc, file, source, &vars.decls, &path.root().name, Some(path.root().start)) {
+                    if let Some((simple, chain)) = chain_for_page_var(svc, file, source, decl, bound.as_deref())
                         .and_then(|(simple, chain)| {
                             descend_path(svc, chain, simple, &before[1..])
                         })
@@ -953,7 +1037,7 @@ fn push_if_unknown(
 ) {
     let root = property_root(name);
     if is_plain_identifier(root) && !props.contains(root) {
-        out.push(PropertyLintHit { start, end, name: name.to_string(), action: simple.to_string() });
+        out.push(PropertyLintHit { start, end, name: name.to_string(), action: simple.to_string(), kind: String::new() });
     }
 }
 
@@ -1050,7 +1134,60 @@ fn bennu_action_property_lint(
         }
     }
 
+    if is_jsp(&args.file) {
+        out.extend(var_path_lint(svc, &args.file, &args.source));
+    }
     Ok(out)
+}
+
+/// A warning for each property written on a page variable that the class the variable stands for does
+/// not have — `%{#helper.campoo}` where `helper` is made from `%{#session.dettaglio}`.
+///
+/// Only a variable declared from a **session or request attribute**: those are typed from the Java that
+/// writes them, which is the case this exists for. A variable typed through an iterator's element or an
+/// action property stays unchecked — its class may carry accessors the text scan cannot see, and a wrong
+/// warning there would be one nobody believes twice. Under the same rule as the action check, a class
+/// whose accessors Lombok writes (`@Data`, `@Getter`, `@Value`) is not judged at all, and neither is one
+/// with no accessor to judge by.
+///
+/// Which declaration a reference means is [`crate::jsp_var_decls::pick`]'s: the user's pick, else the one
+/// the page's action reaches and that is nearest above.
+fn var_path_lint(svc: &IndexService, file: &str, source: &str) -> Vec<PropertyLintHit> {
+    let vars = parse_jsp_vars(source);
+    let mut out = Vec::new();
+    for r in &vars.refs {
+        let Some(decl) = crate::jsp_var_decls::pick(svc, file, source, &vars.decls, &r.name, Some(r.start)) else { continue };
+        if !crate::session_types::is_session_expr(&decl.source_expr) {
+            continue;
+        }
+        let path = ognl_path_at(source, r.start).or_else(|| ognl_attr_path_at(source, r.start));
+        let Some(path) = path.filter(|p| p.root().start == r.start && p.segments.len() > 1) else { continue };
+        let bound = jsp_bound_action(svc, file, source);
+        let Some((mut simple, mut chain)) = chain_for_page_var(svc, file, source, decl, bound.as_deref()) else { continue };
+        for seg in &path.segments[1..] {
+            let props = chain_property_set(&chain);
+            if props.is_empty() || chain.iter().any(|(_, src)| generates_accessors(src)) {
+                break;
+            }
+            if !props.contains(&seg.name) {
+                out.push(PropertyLintHit { start: seg.start, end: seg.end, name: seg.name.clone(), action: simple.clone(), kind: "variable".into() });
+                break;
+            }
+            match descend_path(svc, chain, simple, &[seg.name.as_str()]) {
+                Some((s, c)) => {
+                    simple = s;
+                    chain = c;
+                }
+                None => break,
+            }
+        }
+    }
+    out
+}
+
+/// Whether a class's accessors may be written by Lombok — then the text has fewer than it offers.
+fn generates_accessors(src: &str) -> bool {
+    ["@Data", "@Getter", "@Setter", "@Value", "@Accessors", "lombok.Data", "lombok.Value", "lombok.Getter"].iter().any(|m| src.contains(m))
 }
 
 // ── action picker (reverse view→action) ─────────────────────────────────────────
@@ -1412,6 +1549,70 @@ fn struts_action_target_at(
     })
 }
 
+/// Warn on a struts `<action class="com.acme.Foo">` whose class does not exist.
+///
+/// Only a **fully qualified** name in a package the project itself declares classes in: that is a class
+/// that should be there and is not (a typo, a rename, a move). A bare `class="openPage"` is a Spring bean
+/// id, and an id declared by an `@Bean` method or a custom stereotype is in no index — warning on it would
+/// be a false warning, so it stays unjudged. Nothing is said until the project's config is built, so the
+/// window while the index loads never shows a class as missing.
+fn struts_action_class_lint(svc: &IndexService, file: &str, source: &str) -> Vec<Diagnostic> {
+    if !source.contains("<action") || !svc.has_config(file) {
+        return Vec::new();
+    }
+    let classes = svc.all_project_classes();
+    if classes.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(rel) = source[from..].find("<action") {
+        let tag_start = from + rel;
+        from = tag_start + "<action".len();
+        let Some(tag_end) = source[tag_start..].find('>').map(|e| tag_start + e) else { break };
+        let tag = &source[tag_start..=tag_end];
+        if !tag["<action".len()..].starts_with(|c: char| c.is_whitespace()) {
+            continue; // `<actions>`, `<action-mapping>`
+        }
+        let Some((s, e)) = tag_attr_span(tag, "class") else { continue };
+        let class_ref = tag[s..e].trim();
+        if !is_unresolved_project_fqcn(class_ref, &classes) {
+            continue;
+        }
+        out.push(Diagnostic {
+            message: format!("Action class `{class_ref}` does not exist in the project"),
+            severity: "warning".to_string(),
+            code: "action-class-missing".to_string(),
+            start: tag_start + s,
+            end: tag_start + e,
+        });
+    }
+    out
+}
+
+/// A dotted class name that no project class has, in a package some project class does live in.
+/// `false` for anything else: a bean id, an expression, a library class (its package is not the project's).
+fn is_unresolved_project_fqcn(class_ref: &str, classes: &[ClassEntry]) -> bool {
+    let well_formed = !class_ref.is_empty()
+        && class_ref.contains('.')
+        && class_ref.split('.').all(|seg| {
+            !seg.is_empty() && seg.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+        });
+    if !well_formed {
+        return false;
+    }
+    let Some((package, _)) = class_ref.rsplit_once('.') else { return false };
+    if classes.iter().any(|c| c.fqcn == class_ref) {
+        return false;
+    }
+    // A nested class is written `Outer$Inner` in a config and `Outer.Inner` in an index: match either.
+    let with_dollars = class_ref.replace('.', "$");
+    if classes.iter().any(|c| c.fqcn.replace('.', "$").ends_with(&with_dollars) || c.fqcn.replace('$', ".") == class_ref) {
+        return false;
+    }
+    classes.iter().any(|c| c.fqcn.rsplit_once('.').is_some_and(|(p, _)| p == package))
+}
+
 /// Conservative lint over a struts config buffer's `<result>` targets: a JSP path that resolves to no
 /// file under the project's webapp dir → "JSP not found"; an OGNL/EL root that isn't a property of the
 /// owning action → "not a property of action". Never a false positive: JSP-not-found needs a known
@@ -1421,11 +1622,12 @@ fn bennu_struts_result_lint(_ctx: &BennuState, args: PropertyLintArgs) -> Result
     if is_validation(&args.file) || !args.file.to_ascii_lowercase().ends_with(".xml") {
         return Ok(Vec::new());
     }
-    // Cheap gate: nothing to do unless the buffer actually has results.
-    if !args.source.contains("<result") {
-        return Ok(Vec::new());
-    }
     let svc = IndexService::global();
+    let mut out = struts_action_class_lint(svc, &args.file, &args.source);
+    // Cheap gate: nothing more to do unless the buffer actually has results.
+    if !args.source.contains("<result") {
+        return Ok(out);
+    }
     let root = svc.root_for_file(&args.file);
     let bases = root.as_ref().map(|r| webapp_bases(Path::new(r))).unwrap_or_default();
     let mut cache: ActionCache = ActionCache::new();
@@ -1433,7 +1635,6 @@ fn bennu_struts_result_lint(_ctx: &BennuState, args: PropertyLintArgs) -> Result
     // OUTSIDE the primary webapp dir (a multi-module / unusual layout) is never mis-flagged missing.
     // Built at most once per lint, and only if some result path misses the webapp dirs.
     let mut project_jsps: Option<Vec<String>> = None;
-    let mut out = Vec::new();
 
     for r in scan_struts_results(&args.source) {
         if r.target.contains('<') {
@@ -1500,6 +1701,18 @@ mod tests {
 
     fn ce(fqcn: &str, simple: &str) -> ClassEntry {
         ClassEntry { fqcn: fqcn.into(), simple: simple.into(), file: "X.java".into(), line: 1, kind: "class".into() }
+    }
+
+    /// A missing class is reported only where it can be told apart from a library's: in a package the project declares.
+    #[test]
+    fn a_missing_class_in_a_project_package_is_flagged_and_nothing_else_is() {
+        let classes = [ce("com.acme.web.ListAction", "ListAction"), ce("com.acme.web.Outer$Inner", "Inner")];
+        assert!(is_unresolved_project_fqcn("com.acme.web.MissingAction", &classes));
+        assert!(!is_unresolved_project_fqcn("com.acme.web.ListAction", &classes), "it exists");
+        assert!(!is_unresolved_project_fqcn("com.acme.web.Outer.Inner", &classes), "a nested class, written with a dot");
+        assert!(!is_unresolved_project_fqcn("org.apache.struts2.Library", &classes), "a package the project has no class in");
+        assert!(!is_unresolved_project_fqcn("openPageStepCategorie", &classes), "a bean id is not a class name");
+        assert!(!is_unresolved_project_fqcn("com.acme.${suffix}", &classes), "an expression");
     }
 
     /// `(qname, class)` the way the reverse lookup hands them over.

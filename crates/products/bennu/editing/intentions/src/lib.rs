@@ -25,6 +25,8 @@
 
 pub mod format;
 pub mod import_class;
+// An interface's fields turned into its getters.
+pub mod interface_fields;
 pub mod intentions;
 pub mod log_param;
 pub mod np_equals;

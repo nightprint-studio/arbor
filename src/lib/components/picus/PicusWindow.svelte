@@ -15,6 +15,7 @@
   import { appearanceStore } from '$lib/stores/appearance.svelte';
   import { animStore } from '$lib/stores/animations.svelte';
   import { picusSettingsStore } from '$lib/stores/picus/settings.svelte';
+  import { picusFormatStyleStore } from '$lib/stores/picus/format-style.svelte';
   import { connectionsStore, isSessionOpen } from '$lib/stores/picus/connections.svelte';
   import { schemaStore } from '$lib/stores/picus/schema.svelte';
   import { picusProjectStore } from '$lib/stores/picus/project.svelte';
@@ -40,6 +41,15 @@
     // the backend signals it's routable.
     const unlisten = listen('arbor://picus-be-up', () => {
       void picusSettingsStore.loadConfig();
+      void picusFormatStyleStore.load(picusProjectStore.root);
+      void connectionsStore.load();
+    });
+
+    // A session opened or closed by someone else — Bennu connects the database its project is
+    // checked against, and this window's rows were read before that. Re-reading them is what lets
+    // the schema effects below see the session as open and read its catalogue, instead of the
+    // connection looking closed (and "go to table" finding nothing) until it is reconnected by hand.
+    const unlistenChanged = listen('picus://connection-changed', () => {
       void connectionsStore.load();
     });
 
@@ -75,6 +85,7 @@
       globalThis.removeEventListener('beforeunload', release);
       release();
       void unlisten.then((off) => off());
+      void unlistenChanged.then((off) => off());
       void unlistenLost.then((off) => off());
     };
   });

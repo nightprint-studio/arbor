@@ -94,7 +94,7 @@
     <tr><td><strong>Spring configuration</strong></td><td>Every property key, with its value and source file</td></tr>
     <tr><td><strong>Spring bound properties</strong></td><td>What each <code>@ConfigurationProperties</code> field binds</td></tr>
     <tr><td><strong>Spring property reference</strong></td><td>Everything the dependencies accept, set or not</td></tr>
-    <tr><td><strong>Spring beans from libraries</strong></td><td>The beans declared inside the dependencies you name under <strong>Settings → Spring</strong> — by group id, artifact id or a prefix — read from bytecode, one row per artifact</td></tr>
+    <tr><td><strong>Spring beans from libraries</strong></td><td>The beans declared inside the dependencies you name under <strong>Settings → Java → Spring</strong> — by group id, artifact id or a prefix — read from bytecode, one row per artifact</td></tr>
   </tbody>
 </table>
 <p>All but Endpoints open from the command palette, and each row opens its declaration. Endpoints has its own button and shortcut — see <strong>Spring web</strong>.</p>

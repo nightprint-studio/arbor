@@ -223,10 +223,19 @@ fn read_words(path: &std::path::Path) -> Vec<String> {
 
 // ── bennu_spell_status ───────────────────────────────────────────────────────────
 
-/// Args for [`bennu_spell_status`] — none (an empty struct so the wire shape is a bare
-/// object).
-#[derive(Deserialize)]
-pub struct SpellStatusArgs {}
+/// Args for [`bennu_spell_status`] — none.
+///
+/// Deserializes from ANY shape, for the reason [`DownloadDictionariesArgs`] does: a handler with no
+/// arguments is handed `null` by some dispatch paths and `{}` by others, and a derived empty struct
+/// refuses `null` — which showed up as "Could not find out which dictionaries are installed".
+pub struct SpellStatusArgs;
+
+impl<'de> Deserialize<'de> for SpellStatusArgs {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(d)?;
+        Ok(SpellStatusArgs)
+    }
+}
 
 /// Report whether any dictionary is installed + which languages are on disk. A cheap
 /// file-existence check (does not load the dictionaries).

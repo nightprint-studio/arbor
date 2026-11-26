@@ -78,6 +78,11 @@ static MEMORY: LazyLock<RwLock<Memory>> = LazyLock::new(|| RwLock::new(Memory::d
 /// seam's `bennu_completion_accepted`, read by the provider's annotation ranking.
 pub const ANNOTATION_CONTEXT: &str = "@";
 
+/// The context a **type name** pick is remembered under — the same reasoning as
+/// [`ANNOTATION_CONTEXT`]: its owner is itself, so it is filed under the kind of hole it came out
+/// of. Before this a class you picked every time was written under its own name and never read.
+pub const TYPE_CONTEXT: &str = "type";
+
 /// Remember that `label` was accepted from `context` (the declaring type's binary name, or `""`
 /// when the candidate has no owner).
 pub fn record(context: &str, label: &str) {

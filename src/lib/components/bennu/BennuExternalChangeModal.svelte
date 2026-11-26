@@ -26,21 +26,19 @@
   import Button from '$lib/components/shared/ui/Button.svelte';
   import ModalFooter from '$lib/components/shared/ModalFooter.svelte';
   import { projectStore } from '$lib/stores/bennu/project.svelte';
+  import { externalChangeStore } from '$lib/stores/bennu/external-change.svelte';
   import { tooltip } from '$lib/actions/tooltip';
 
-  /** Paths the user chose not to decide about yet. Cleared per path once it resolves. */
-  let deferred = $state<Set<string>>(new Set());
-
   /** The conflict to present: the first flagged path the user hasn't deferred. */
-  const path = $derived(projectStore.conflictedPaths.find((p) => !deferred.has(p)) ?? null);
+  const path = $derived(
+    projectStore.conflictedPaths.find((p) => !externalChangeStore.isDeferred(p)) ?? null,
+  );
   const name = $derived(path ? (path.split(/[\\/]/).pop() ?? path) : '');
 
   // A path that stopped being conflicted (resolved here, or the tab closed) must drop out of
-  // `deferred`, or a later conflict on the same file would be silently swallowed.
+  // the deferrals, or a later conflict on the same file would be silently swallowed.
   $effect(() => {
-    const live = new Set(projectStore.conflictedPaths);
-    if ([...deferred].every((p) => live.has(p))) return;
-    deferred = new Set([...deferred].filter((p) => live.has(p)));
+    externalChangeStore.retainOnly(new Set(projectStore.conflictedPaths));
   });
 
   let busy = $state(false);
@@ -60,7 +58,7 @@
 
   function defer() {
     if (!path) return;
-    deferred = new Set([...deferred, path]);
+    externalChangeStore.defer(path);
   }
 
   function onKey(e: KeyboardEvent) {

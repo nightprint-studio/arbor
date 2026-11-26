@@ -142,6 +142,16 @@ fn step_excludes() -> Vec<String> {
     }
 }
 
+/// Whether a JDWP class pattern (a `*` at one end, or none) covers `class` — the VM's own rule, applied
+/// here to ask "would this step's filter hide the class the thread is standing in".
+fn pattern_matches(pattern: &str, class: &str) -> bool {
+    match (pattern.strip_prefix('*'), pattern.strip_suffix('*')) {
+        (Some(tail), _) => class.ends_with(tail),
+        (None, Some(head)) => class.starts_with(head),
+        (None, None) => class == pattern,
+    }
+}
+
 /// Whether `pattern` is one the VM will accept: a star at one end, or none at all.
 fn is_valid_pattern(pattern: &str) -> bool {
     let inner = pattern.trim_start_matches('*').trim_end_matches('*');
@@ -548,6 +558,11 @@ struct Mutable {
     step_depth: Option<StepDepth>,
     /// A getter was stepped out of: the next step event is the caller, from where it steps in again.
     pending_into: bool,
+    /// The exclude patterns the step in flight does NOT apply: the ones covering the class it starts in
+    /// and the one it may return to. A class-exclude hides every step event inside the classes it names,
+    /// so stepping from within `org.springframework.*` with that pattern set never stops again until the
+    /// thread is back in code the patterns do not cover — a few servlet filters up the stack.
+    relaxed: Vec<String>,
 }
 
 /// What the VM already told us, so it is not asked twice. A stack of forty frames in a
@@ -639,7 +654,8 @@ impl Session {
 
     /// The exclusion patterns as the protocol wants them.
     fn exclude_refs(&self) -> Vec<&str> {
-        self.excludes.iter().map(String::as_str).collect()
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        self.excludes.iter().filter(|p| !state.relaxed.contains(p)).map(String::as_str).collect()
     }
 
     // ── events ─────────────────────────────────────────────────────────────────
@@ -1775,6 +1791,19 @@ fn session(id: &str) -> Result<Arc<Session>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A step started inside an excluded package must not be filtered by that package's own pattern, or
+    /// no step event ever fires there; this is the question the session asks of each pattern.
+    #[test]
+    fn a_pattern_covers_the_classes_the_vm_would_hide() {
+        assert!(pattern_matches("org.springframework.*", "org.springframework.web.filter.OncePerRequestFilter"));
+        assert!(pattern_matches("*Proxy", "com.acme.OrderService$$Proxy"));
+        assert!(pattern_matches("com.acme.Exact", "com.acme.Exact"));
+        assert!(!pattern_matches("org.springframework.*", "com.acme.Service"));
+        assert!(!pattern_matches("com.acme.Exact", "com.acme.ExactMore"));
+        // The defaults cover the libraries a user steps through, so each of them needs the relaxation.
+        assert!(DEFAULT_STEP_EXCLUDES.iter().any(|p| pattern_matches(p, "jakarta.servlet.http.HttpServlet")));
+    }
 
     /// An event sink that swallows everything: the attach tests care about the error, not the events.
     struct NullSink;

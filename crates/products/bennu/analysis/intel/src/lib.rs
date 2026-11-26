@@ -21,6 +21,8 @@
 
 // Completions for members that do not exist yet — the accessors a field is missing.
 pub mod accessor_completion;
+pub mod override_completion;
+pub mod type_header;
 pub mod annotation_values;
 pub mod project_values;
 // The types a Create method signature is written with, read from the resolver.
@@ -60,6 +62,8 @@ pub mod rename;
 pub mod safe_delete;
 // Ghost text for the continuations of a statement that are facts (the next `case` of an enum switch).
 pub mod statement_hint;
+// Ghost text for the next accessor of an interface that mirrors a class.
+pub mod interface_getters;
 // Whole-statement templates that read the surrounding code (`iter`).
 pub mod statement_templates;
 pub mod usage_marks;

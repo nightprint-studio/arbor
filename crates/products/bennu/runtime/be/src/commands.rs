@@ -621,6 +621,10 @@ fn generator_ghost(args: &RunArgs, id: &str) -> Option<Code> {
 /// above what corrections taught, above what the documentation defines. Every handler that reads a command calls it, so
 /// the *Why* reads it the way the editor does.
 pub(crate) fn use_user_layers(root: &str) {
+    // the manual, for the questions (`come rinomino un metodo?`): the assistant's index, given once
+    if !bennu_commands::prelude::has_docs() {
+        bennu_commands::prelude::use_docs(crate::assistant::doc_sections());
+    }
     bennu_commands::prelude::Catalog::use_user(&user_files(root, "templates.java"));
     bennu_commands::prelude::use_tuning(crate::commands_admin::tuning_in_use(root));
     let rules = bennu_commands::prelude::use_rules(&user_files(root, "rules.txt"));

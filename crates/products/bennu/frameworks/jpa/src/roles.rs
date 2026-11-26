@@ -199,7 +199,7 @@ mod tests {
             FileRole::Repository { simple: "OrderRepository".into(), entity: "Order".into() },
         );
         let a = actions("/p/OrderRepository.java", &src);
-        assert_eq!(ids(&a), ["jpa.query", "jpa.modify", "jpa.projection"]);
+        assert_eq!(ids(&a), ["jpa.query", "jpa.modify", "jpa.projection"], "checking the mappings lives in the Command Palette, not the toolbar");
         assert_eq!(
             ids(&a[0].children),
             ["jpa.query.single", "jpa.query.list", "jpa.query.page", "jpa.query.count", "jpa.query.exists", "jpa.query.delete"],

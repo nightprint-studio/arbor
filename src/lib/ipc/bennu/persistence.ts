@@ -33,6 +33,12 @@ export interface PersistenceEntity {
   simple: string;
   /** `@Table(name = …)`, empty when defaulted. */
   table: string;
+  /** The entity whose table this one is stored in, when it is not itself: a subclass in a
+   *  `SINGLE_TABLE` hierarchy (the default) lives in its root's table. Empty otherwise. */
+  table_owner: string;
+  /** Other classes write to the same table, so a column none of this class's fields names is not
+   *  evidence of a gap. */
+  table_shared: boolean;
   /** `entity` | `mapped-superclass` (embeddables are not tables and are not sent). */
   kind: string;
   file: string;

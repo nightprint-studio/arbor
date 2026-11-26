@@ -57,10 +57,36 @@ pub mod index;
 // The editor's answers.
 pub mod intel;
 // JPA's annotation catalogue.
+// The constructors of a class a query builds with `select new …`.
+pub mod dto_ctors;
+// `select new Dto(…)`: the arguments against the constructors the class has.
+pub mod hql_ctor;
 pub mod known;
+pub mod converter;
+pub mod mapping_check;
+pub mod mapping_fix;
+pub mod native_syntax;
+pub mod sql_check;
+pub mod sql_lex;
 pub mod model;
+// Named queries: where a name is defined and where it is used.
+pub mod named_query;
 pub mod prelude;
+// Does a query's select list line up with the projection it is returned as?
+pub mod projection_check;
+// "Add a DTO with from(…)" on a projection interface.
+pub mod projection_dto;
+// Link a projection interface to a DTO that already exists: write `from(Row)` in it.
+pub mod projection_link;
+// The Projection modal's plan: a shape over properties, its files, the alias rewrite and the checks.
+pub mod projection_plan;
+// A projection written from a query: its columns become the interface's properties.
+pub mod projection_query;
+// What the modal reads first: a query's columns, the queries near the repository, projections to extend.
+pub mod projection_sources;
 // What a buffer is (entity / repository / neither) and the toolbar that follows from it.
+// Go-to from a word inside a query: an alias or entity to its class, a field to its line.
+pub mod query_nav;
 pub mod roles;
 // The scan (shared) plus JPA's own relevance markers.
 pub mod scan;

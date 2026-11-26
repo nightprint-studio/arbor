@@ -104,6 +104,10 @@
      *  (down ↔ up, right ↔ left). 'right' / 'left' are only meaningful with
      *  position='fixed' (e.g. menus opened from a vertical toolbar). */
     direction?: 'down' | 'up' | 'right' | 'left';
+    /** Which edge of the trigger an up/down menu lines up with (`position='fixed'`):
+     *  `'start'` (default) its left edge, `'end'` its right edge — a split button's menu sits
+     *  under the chevron, not under the label. */
+    align?: 'start' | 'end';
     /** CSS width string applied to the menu panel (e.g. '300px'). */
     width?: string;
     /** Upper cap on the menu's visual height in pixels. The internal
@@ -157,6 +161,7 @@
     emptyMessage      = 'No results',
     position          = 'absolute',
     direction         = 'down',
+    align             = 'start',
     width,
     maxHeight,
     matchTriggerWidth = false,
@@ -322,7 +327,8 @@
         top  = r.bottom + GAP;
         maxH = clampMaxH(Math.max(120, spaceBelow));
       }
-      const left = Math.max(MARGIN, Math.min(r.left, window.innerWidth - menuW - MARGIN));
+      const preferred = align === 'end' ? r.right - menuW : r.left;
+      const left = Math.max(MARGIN, Math.min(preferred, window.innerWidth - menuW - MARGIN));
       style = `left:${left}px;top:${top}px;max-height:${maxH}px;width:${menuW}px;${hidden ? 'visibility:hidden;' : ''}`;
     }
     if (matchTriggerWidth) style += `min-width:0;`;

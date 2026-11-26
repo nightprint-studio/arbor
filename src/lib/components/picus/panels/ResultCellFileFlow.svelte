@@ -32,6 +32,7 @@
   import FileExplorerModal from '$lib/components/sitta/FileExplorerModal.svelte';
   import LobViewerModal from './LobViewerModal.svelte';
   import { asCell } from './result-cells';
+  import { isHexBytea } from './bytea';
   import { decode, declaredLength } from './result-files';
   import { fsReadBytes } from '$lib/ipc/fs';
   import { writeLob } from '$lib/ipc/picus/db';
@@ -91,6 +92,8 @@
 
   /** The large object being read, when one is open. */
   let opened = $state<{ column: string; keys: Record<string, string | null> } | null>(null);
+  /** A `bytea` that arrived printed in its cell, when one is open. */
+  let printed = $state<{ column: string; hex: string } | null>(null);
   /** The cell a file is being put into, while the picker is up. */
   let filing = $state<
     | { rowIndex: number; column: string; kind: 'bytes'; keys: Record<string, string | null> }
@@ -117,6 +120,16 @@
    * rather than fetching something arbitrary.
    */
   export function reveal(rowIndex: number, column: string) {
+    // A `bytea` the server did not mask arrived as `\x…` in the cell itself: nothing to fetch, and no
+    // key needed to address it — it is read from the row that is already here.
+    if (result && !(result.maskedColumns ?? []).includes(column)) {
+      const at = result.columns.findIndex((c) => c.name === column);
+      const cell = at < 0 ? null : result.rowAt(rowIndex)?.[at];
+      if (isHexBytea(cell, result.columns[at]?.type ?? '')) {
+        printed = { column, hex: String(cell) };
+        return;
+      }
+    }
     const keys = rowKeysFor(rowIndex);
     if (keys) opened = { column, keys };
   }
@@ -202,6 +215,10 @@
     }
   }
 </script>
+
+{#if printed}
+  <LobViewerModal table={sourceTable} column={printed.column} inlineHex={printed.hex} onClose={() => (printed = null)} />
+{/if}
 
 {#if opened && conn}
   <LobViewerModal

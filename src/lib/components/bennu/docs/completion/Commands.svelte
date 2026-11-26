@@ -17,7 +17,8 @@
   <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> in a Java file opens a field in the caret's line (also <em>Short command at caret…</em> in the
   palette). Each word takes the colour of how it was read: verb, service, field, value, variable, text, a word corrected, a word not
   understood. A pause in typing reads the command, and the code it comes to appears in ghost text on the lines below, in its real colours,
-  faded, with how sure Bennu is at the end. While a word is half typed the last code stays, fainter, rather than blinking out.
+  faded, with how sure Bennu is at the end. While a word is half typed the last code stays, fainter, rather than blinking out. The field
+  grows with the command up to the end of the line, then wraps onto more lines.
 </p>
 <dl class="meta-grid">
   <dt><kbd>Tab</kbd></dt>
@@ -33,8 +34,10 @@
     what each criterion added, the ones set aside, and <em>It was this one</em> to correct it.</dd>
   <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Tab</kbd> in the field</dt>
   <dd>While a word is being typed, the words that finish it show under the field — the values of the fields the command already named
-    first, then fields, services, variables and verbs. With nothing typed yet, commands that fit where the caret is. <kbd>Tab</kbd> takes
-    the one marked, <kbd>Esc</kbd> hides them.</dd>
+    first (by their name, by the Italian word for them — <code>bozza</code> for <code>DRAFT</code> — and by the code an enum constant
+    carries), then fields, services, variables, and verbs for the first word. The ones starting with what you typed come first, then
+    the ones a letter off. With nothing typed yet, commands that fit where the caret is. <kbd>Tab</kbd> takes the one marked; <kbd>↵</kbd>
+    takes it only once you moved onto it with <kbd>↑</kbd> <kbd>↓</kbd>, otherwise it runs the command; <kbd>Esc</kbd> hides them.</dd>
 </dl>
 <p>
   A command can also be written as a comment, as a step of what you are about to write: <code>// lista messaggi bozza e raggruppali per
@@ -48,6 +51,20 @@
   <dd><code>lista messaggi bozza a11</code> → a call on the service at hand, its filter built with the values. The values need not name their
     field: <code>bozza</code> goes to the one field whose type has that constant. At the start of a line the result goes into a variable
     named after what it holds (<code>draftA11Messages</code>, or the name the project usually gives that type).</dd>
+  <dt>One or many</dt>
+  <dd><code>lista</code>, <code>elenca</code> and <code>tutte le …</code> (<code>tutte le comunicazioni in bozza</code>) ask for a collection: a
+    method returning a list or a page wins over one returning a single value (an <code>Optional</code>). Without those verbs the noun's
+    number decides — <code>comunicazione in bozza</code> is one result, <code>comunicazioni in bozza</code> several. A paged method (it takes a
+    page, or its name or result says one, like <code>PagedResult&lt;T&gt;</code>) is chosen only when the command says
+    <code>paginati</code>, or when it is the only one. The noun that says what is asked for is never read as a filter value.</dd>
+  <dt>Values by their code</dt>
+  <dd>An enum constant is found by its name and by what it carries: with <code>AMMINISTRATIVA("XXX")</code>, <code>lista comunicazioni
+    xxx</code> filters on <code>AMMINISTRATIVA</code>. Codes of one character are not looked up.</dd>
+  <dt>Fields said roughly</dt>
+  <dd>A field named with a synonym, a shorthand, the start of its name or one letter off is still that field: <code>tipo</code> for
+    <code>tipologiaComunicazione</code>, <code>cod</code> for <code>codice</code>, <code>desc</code> for <code>descrizione</code>,
+    <code>tipolgia</code> for <code>tipologia</code>. Only when one field fits: a word that fits two (<code>data</code> beside
+    <code>dataCreazione</code> and <code>dataInvio</code>) is a question.</dd>
   <dt>Nested objects</dt>
   <dd>A filter field that has a builder of its own is looked into: <code>lista ordini pagati cliente città roma</code> →
     <code>.status(OrderStatus.PAID).customer(CustomerRef.builder().city("roma").build())</code>. A value goes to the first level when
@@ -76,6 +93,12 @@
     <code>cos'è bozza</code> (the constants a word is), <code>statistiche</code>, <code>quanti service ci sono</code>,
     <code>quanti metodi ha MessageService</code>: the answer shows under the field as you type. A name it does not know gets its closest
     guess.</dd>
+  <dt>Questions about the IDE</dt>
+  <dd><code>come rinomino un metodo?</code>, <code>dove vedo i problemi</code>, <code>help formattazione</code>: a command that asks (it ends
+    with <code>?</code>, starts with <code>come</code>, <code>dove</code>, <code>perché</code>, or with <code>help</code> / <code>aiuto</code>) is
+    answered from this manual and Arbor's: the three sections that answer best, each with the lines that say most, show under the field.
+    <kbd>↵</kbd> moves onto them, <kbd>↑</kbd> <kbd>↓</kbd> pick one, <kbd>↵</kbd> opens its page; <kbd>Tab</kbd> opens the first. Italian
+    words are looked for in English too.</dd>
   <dt>Teaching a word</dt>
   <dd><code>pratica è Fascicolo</code>, <code>sosp significa SOSPESA_TEMP</code>: on <kbd>↵</kbd> the word means that name in this project,
     in every command.</dd>
@@ -135,6 +158,16 @@
   <dd><code>lancia eccezione stato non valido messaggio ordine chiuso</code> → <code>throw new IllegalStateException("Ordine chiuso");</code>;
     the exception is the one its words name — the project's first (<code>throw OrderClosedException</code>), then the JDK's — and the words
     after <code>messaggio</code> are its message.</dd>
+  <dt>Refactorings and generators in words</dt>
+  <dd>
+    <code>converti i field dell'interfaccia in getter</code> → the interface at the caret has its fields turned into abstract getters
+    (<code>String nome;</code> → <code>String getNome();</code>); with <code>default</code> they become <code>default</code> getters returning
+    what the field held. The same is <em>Convert the interface's fields to getters</em> in Alt+Enter.
+    <code>genera entity da tabella ORDINI sul db</code> → the Database window's entity generator, on that table.
+    <code>estrai interfaccia (chiamata OrderApi)</code>, <code>genera il repository</code>, <code>crea una proiezione</code>,
+    <code>genera costruttore</code>, <code>crea getter e setter</code> → the refactoring or the generator, with its own dialog. The words
+    can come in any order, in Italian or English, with a typo.
+  </dd>
   <dt>A replacement</dt>
   <dd><code>sostituisci findAll con list</code> opens the structural replace with the query and the replacement written
     (<code>$r$.findAll($args...$)</code> → <code>$r$.list($args...$)</code>) and its preview: nothing changes until you apply it there.</dd>
@@ -142,7 +175,8 @@
 
 <p>
   Shorthands work as in a quick note: <code>x</code> is <em>per</em>, <code>nn</code> <em>non</em>, <code>cn</code> <em>con</em>,
-  <code>k</code> <em>che</em>, <code>tt</code> <em>tutti</em>, <code>msg</code> <em>messaggio</em>.
+  <code>k</code> <em>che</em>, <code>tt</code> <em>tutti</em>, <code>msg</code> <em>messaggio</em>. A command with no verb that starts with
+  <code>tutti</code> / <code>tutte</code> is a <code>lista</code>.
 </p>
 
 <h2>Questions and silences</h2>

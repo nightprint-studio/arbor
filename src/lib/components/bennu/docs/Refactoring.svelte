@@ -59,6 +59,9 @@
     <tr><td><code>list.size() == 0</code></td><td><code>list.isEmpty()</code></td></tr>
     <tr><td><code>flag == true</code></td><td><code>flag</code></td></tr>
     <tr><td><code>!(a == b)</code></td><td><code>a != b</code></td></tr>
+    <tr><td>an interface's fields (<code>String nome;</code>)</td><td><code>String getNome();</code> — every field of the interface at the caret
+      becomes its getter, annotations kept; or, with <em>default getters</em>, <code>default String getNome() &lbrace; return …; &rbrace;</code>
+      returning what the field held</td></tr>
   </tbody>
 </table>
 <Callout variant="info" title="A file and its type disagree">
@@ -289,7 +292,8 @@ total = a + b;`, 'java')}</code></pre>
 <p>
   A member reached through <code>import static</code> carries the import and its bare calls, and a <strong>method reference</strong> —
   <code>Failure::sourcePath</code> — moves with its method. Edits that cannot be pinned exactly, like an overloaded method's call sites, are marked for review
-  in the preview rather than applied silently. It answers once the index is warm; OGNL and JSP references are not rewritten yet.
+  in the preview rather than applied silently. A <strong>field of an entity</strong> is also renamed where the project's HQL/JPQL queries write it
+  (<code>o.customerName</code>, through the alias) — native queries name columns and are not touched. It answers once the index is warm; OGNL and JSP references are not rewritten yet.
 </p>
 <Callout variant="warning" title="Refused when it would break an override that cannot follow">
   A method implementing an interface from a dependency has its name fixed by that dependency; renaming only your side leaves a class that no longer implements
@@ -311,7 +315,7 @@ total = a + b;`, 'java')}</code></pre>
   The method's <strong>Javadoc</strong> follows: a <code>@param</code> line for the new parameter is added where the parameter now sits, in the declaration and in every override that has Javadoc of its own.
 </p>
 <p>
-  It is also a quick fix. A call that passes one argument too many — <em>No overload of <code>total</code> takes 2 arguments</em> — offers
+  It is also a quick fix. A call that passes one argument too many — <em>No overload of <code>total</code> takes 2 arguments — it takes 1</em> — offers
   <strong>Add parameter 'Type name' to 'total'</strong>: the extra argument becomes the parameter, taking its type and its name from what is written, and every other call passes the type's default.
 </p>
 <Callout variant="warning" title="Refused rather than guessed">
@@ -319,6 +323,22 @@ total = a + b;`, 'java')}</code></pre>
   overriding a <strong>library</strong> type cannot have its signature changed, and a name the method already uses for a parameter or a local would collide. So does a call whose
   receiver the engine could not resolve. The preview names the reason and does not apply.
 </Callout>
+
+<h2>Extract interface</h2>
+<ol class="step-list">
+  <li>Put the caret in a class or a record — on its header or among its members, not inside a method body — and choose <strong>Extract interface…</strong> from <kbd>Alt</kbd> + <kbd>Enter</kbd>, the editor's context menu or the Command Palette.</li>
+  <li>Name the interface (<code>I</code> plus the type's name to start with) and pick its <strong>package</strong>: one the project declares, or the folder picker for another existing package or a new folder under the source root.</li>
+  <li>Tick the methods to extract. Every <code>public</code> instance method starts ticked, getters included; a record's components are listed as the accessors it already has. <kbd>Ctrl</kbd> + <kbd>Enter</kbd> applies.</li>
+</ol>
+<p>
+  The interface is a new file in the chosen package, with each method's signature — type parameters, <code>throws</code> clause, parameter annotations and Javadoc kept, no body — and only the imports those signatures need. The class or record gets <code>implements Name</code>
+  (or <code>, Name</code> after the interfaces it has; a generic type hands its type parameters over, <code>Box&lt;T&gt;</code> → <code>IBox&lt;T&gt;</code>), and <code>@Override</code> on each extracted method when the file already uses it. When the interface lands in another package the class is given its import.
+  The whole change is one undo.
+</p>
+<p>
+  Methods that already carry <code>@Override</code>, and <code>toString</code>, <code>equals</code> and <code>hashCode</code>, are listed but not ticked. A method whose signature names a type <em>nested in the class</em> is listed greyed with the reason: from the interface that name would not resolve.
+  A file that already exists under that name, or a class that already implements the name, is refused and the dialog says so.
+</p>
 
 <h2>Generate</h2>
 <p>

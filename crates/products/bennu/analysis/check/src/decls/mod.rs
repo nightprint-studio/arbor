@@ -7,6 +7,8 @@ pub mod ctor_recursion;
 pub mod declarations;
 pub mod duplicates;
 pub mod lombok_ctor;
+pub mod lombok_all_args;
+pub mod lombok_misuse;
 pub mod enum_rules;
 pub mod erasure_clash;
 pub mod forward_ref;

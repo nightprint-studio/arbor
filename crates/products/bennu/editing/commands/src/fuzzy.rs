@@ -51,6 +51,8 @@ fn build_vocabulary(decls: &Decls) -> HashSet<String> {
         v.extend(subwords(&c.name));
         v.extend(c.constants.iter().map(|k| k.to_lowercase().replace('_', "")));
         v.extend(c.constants.iter().flat_map(|k| subwords(k)));
+        // the values the constants carry (`"AMM"`), and their words (`"In bozza"`)
+        v.extend(c.values.values().flatten().flat_map(|x| std::iter::once(crate::decl::value_key(x)).chain(x.split(|ch: char| !ch.is_alphanumeric()).map(str::to_lowercase))).filter(|w| !w.is_empty()));
         v.extend(c.fields.iter().map(|f| f.1.to_lowercase()));
         v.extend(c.fields.iter().flat_map(|f| subwords(&f.1)));
         v.extend(c.methods.iter().map(|m| m.name.to_lowercase()));

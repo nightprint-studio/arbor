@@ -31,6 +31,7 @@
 pub mod config;
 pub mod connections;
 pub mod digest;
+pub mod format_style;
 pub mod prelude;
 pub mod schema;
 pub mod scratch;

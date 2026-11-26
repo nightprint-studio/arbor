@@ -2,9 +2,16 @@
 //! that apply as [`Offer`]s. The editor calls this once (one BE round-trip) and renders one Alt+Enter
 //! item per offer — adding a new intention is a single registration line here.
 
+use crate::interface_fields::fields_to_getters;
 use crate::log_param::parameterize_log_call;
 use crate::np_equals::np_safe_equals;
 use crate::{simplify, Edit};
+
+/// The id of the intention that turns an interface's fields into abstract getters — what a short command
+/// (`converti i field dell'interfaccia in getter`) asks the editor to run.
+pub const INTERFACE_GETTERS: &str = "interface-fields-to-getters";
+/// The same with `default` getters returning the fields' values.
+pub const INTERFACE_DEFAULT_GETTERS: &str = "interface-fields-to-default-getters";
 
 /// One applicable intention at the caret: a stable `id`, a human `label`, and the edit to apply
 /// (replace `source[start..end]` with `replacement`).
@@ -52,6 +59,13 @@ pub fn intentions_at(source: &str, offset: usize) -> Vec<Offer> {
     if let Some(e) = simplify::simplify_negated_comparison(source, offset) {
         out.push(offer("simplify-negated-cmp", "Simplify negated comparison", e));
     }
+    // an interface whose fields were meant as its accessors: the abstract getters, or default ones keeping the values
+    if let Some(e) = fields_to_getters(source, offset, false) {
+        out.push(offer(INTERFACE_GETTERS, "Convert the interface's fields to getters", e));
+    }
+    if let Some(e) = fields_to_getters(source, offset, true) {
+        out.push(offer(INTERFACE_DEFAULT_GETTERS, "Convert the interface's fields to default getters", e));
+    }
 
     out
 }
@@ -74,6 +88,13 @@ mod tests {
     #[test]
     fn nothing_applies_off_a_plain_statement() {
         assert!(intentions_at("int x = 1;", 4).is_empty());
+    }
+
+    #[test]
+    fn an_interface_with_fields_offers_both_getter_forms() {
+        let src = "interface Plico {\n    String nome;\n}";
+        let ids: Vec<String> = intentions_at(src, src.find("nome").unwrap()).into_iter().map(|o| o.id).collect();
+        assert_eq!(ids, [INTERFACE_GETTERS, INTERFACE_DEFAULT_GETTERS]);
     }
 
     #[test]

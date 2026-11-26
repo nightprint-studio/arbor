@@ -77,6 +77,17 @@ pub struct ImportCensus {
     /// gets the same weaker credit. Folding the two together would have one file's wildcard vouch
     /// for four hundred types it may never mention.
     packages: HashMap<String, u32>,
+    /// Package name → how many direct imports name a type **in** it.
+    ///
+    /// The evidence about the types a project has not written yet. A project that imports
+    /// `GetMapping` and `PostMapping` everywhere is about to want `PatchMapping`, and before this
+    /// it ranked exactly like a class in a jar nobody here has opened — so a never-imported name
+    /// from the library the project lives in was cut behind shorter names from the JDK's corners.
+    neighbours: HashMap<String, u32>,
+    /// The first two segments of a package (`org.springframework`) → how many direct imports land
+    /// anywhere under it. The weakest of the terms: it says which *libraries* the project uses,
+    /// which is what tells `org.springframework…Transactional` from `jakarta.transaction`'s.
+    families: HashMap<String, u32>,
 }
 
 impl ImportCensus {
@@ -98,15 +109,27 @@ impl ImportCensus {
                 (true, false) => bump(&mut self.packages, path),
                 // `import static org.junit.Assert.*` — the path is the TYPE, which is exactly the
                 // evidence wanted, so it counts as a direct one.
-                (true, true) => bump(&mut self.types, path),
+                (true, true) => self.add_type(path),
                 // `import static org.junit.Assert.assertEquals` — the path ends in the member, so
                 // the type is one segment up.
                 (false, true) => {
                     if let Some((ty, _member)) = path.rsplit_once('.') {
-                        bump(&mut self.types, ty);
+                        self.add_type(ty);
                     }
                 }
-                (false, false) => bump(&mut self.types, path),
+                (false, false) => self.add_type(path),
+            }
+        }
+    }
+
+    /// One direct import of `fqn`: evidence about the type, and — weaker — about its package and
+    /// the library it belongs to.
+    fn add_type(&mut self, fqn: &str) {
+        bump(&mut self.types, fqn);
+        if let Some((package, _)) = fqn.rsplit_once('.') {
+            bump(&mut self.neighbours, package);
+            if let Some(family) = family_of(package) {
+                bump(&mut self.families, family);
             }
         }
     }
@@ -128,6 +151,18 @@ impl ImportCensus {
         self.types.len() + self.packages.len()
     }
 
+    /// How many direct imports name a type in `fqn`'s package.
+    pub fn neighbour_count(&self, fqn: &str) -> u32 {
+        let Some((package, _)) = fqn.rsplit_once('.') else { return 0 };
+        self.neighbours.get(package).copied().unwrap_or(0)
+    }
+
+    /// How many direct imports land in the library `fqn` belongs to (its first two segments).
+    pub fn family_count(&self, fqn: &str) -> u32 {
+        let Some((package, _)) = fqn.rsplit_once('.') else { return 0 };
+        family_of(package).and_then(|f| self.families.get(f)).copied().unwrap_or(0)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -139,10 +174,17 @@ impl ImportCensus {
     /// combined by taking the better of them rather than by adding: a type that is both directly
     /// imported everywhere and wildcard-imported once is not more certain than one that is only
     /// the first.
+    ///
+    /// A type nobody imports yet still inherits some standing from where it lives: two bands below
+    /// what its package's other types earn, three below its library's. Enough for the library the
+    /// project is built on to beat a jar it merely drags in; never enough to beat the type itself
+    /// being imported.
     pub fn popularity(&self, fqn: &str) -> u32 {
         let direct = band(self.count(fqn));
         let via_package = band(self.package_count(fqn)).saturating_sub(1);
-        direct.max(via_package)
+        let via_neighbours = band(self.neighbour_count(fqn)).saturating_sub(2);
+        let via_family = band(self.family_count(fqn)).saturating_sub(3);
+        direct.max(via_package).max(via_neighbours).max(via_family)
     }
 
     /// Every type the project imports outright, by fully-qualified name.
@@ -165,6 +207,14 @@ fn bump(map: &mut HashMap<String, u32>, key: &str) {
         return;
     }
     map.insert(key.to_string(), 1);
+}
+
+/// The library a package belongs to, read as its first two segments — `org.springframework`,
+/// `com.fasterxml`, `jakarta.persistence`. `None` for a one-segment package, which names no library.
+fn family_of(package: &str) -> Option<&str> {
+    let first = package.find('.')?;
+    let end = package[first + 1..].find('.').map_or(package.len(), |i| first + 1 + i);
+    Some(&package[..end])
 }
 
 /// A count as a band: `log2`, so each step is a doubling, capped at [`MAX_BAND`].
@@ -263,6 +313,27 @@ mod tests {
             direct.popularity("java.util.List") > wild.popularity("java.util.List"),
             "a file naming the type is stronger evidence than one naming its package"
         );
+    }
+
+    #[test]
+    fn a_type_nobody_imports_yet_inherits_standing_from_its_package_and_library() {
+        let files: Vec<String> = (0..20)
+            .map(|i| format!("package a{i};\nimport org.springframework.web.bind.annotation.GetMapping;\nclass A {{}}\n"))
+            .collect();
+        let c = census(&files.iter().map(String::as_str).collect::<Vec<_>>());
+        let sibling = c.popularity("org.springframework.web.bind.annotation.PatchMapping");
+        let cousin = c.popularity("org.springframework.transaction.annotation.Transactional");
+        let stranger = c.popularity("jakarta.transaction.Transactional");
+        assert!(sibling > cousin, "same package is nearer than same library");
+        assert!(cousin > stranger, "the library the project uses beats one it does not");
+        assert!(c.popularity("org.springframework.web.bind.annotation.GetMapping") > sibling);
+    }
+
+    #[test]
+    fn a_library_is_its_first_two_segments() {
+        assert_eq!(family_of("org.springframework.web"), Some("org.springframework"));
+        assert_eq!(family_of("jakarta.persistence"), Some("jakarta.persistence"));
+        assert_eq!(family_of("lombok"), None);
     }
 
     #[test]

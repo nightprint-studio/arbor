@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bennu — Projection 2.0 (bozza)</title>
+<style>
+  :root {
+    --bg-base: #1e1f22; --bg-elevated: #2b2d30; --bg-card: #25272a; --bg-hover: #33363b; --bg-input: #1a1b1e;
+    --border: #3b3e44; --border-soft: #31343a;
+    --text: #dfe1e5; --text-2: #b4b8c0; --muted: #8b909b;
+    --accent: #4f8cff; --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+    --success: #5fb760; --warning: #e5a03a; --danger: #e5645a; --info: #56a8d8;
+    --syn-kw: #cf8e6d; --syn-type: #6fafbd; --syn-ann: #b3ae60; --syn-str: #6aab73; --syn-num: #2aacb8; --syn-com: #7a7e85;
+    --radius: 10px; --radius-sm: 6px;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --bg-base: #ffffff; --bg-elevated: #f0f1f4; --bg-card: #f8f9fb; --bg-hover: #e6e8ee; --bg-input: #ffffff;
+    --border: #cfd2da; --border-soft: #e1e3e9;
+    --text: #1f2127; --text-2: #4a4e59; --muted: #7a7f8c;
+    --accent: #2f6df0;
+    --syn-kw: #0033b3; --syn-type: #00627a; --syn-ann: #9e880d; --syn-str: #067d17; --syn-num: #1750eb; --syn-com: #8c8c8c;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg-elevated); color: var(--text);
+    font: 13px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  kbd {
+    font: 11px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--muted);
+    border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; background: var(--bg-card);
+  }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+
+  /* ── window ─────────────────────────────────────────── */
+  .modal {
+    position: relative; width: min(1340px, 100%); height: min(800px, calc(100vh - 32px));
+    background: var(--bg-base); border: 1px solid var(--border); border-radius: 14px;
+    display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.45);
+  }
+  .m-head { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 44px; background: var(--bg-elevated); flex: none; }
+  .m-head h1 { font-size: 13px; font-weight: 600; margin: 0; }
+  .m-head .crumb { color: var(--muted); font-size: 12px; }
+  .sp { flex: 1; }
+  .m-body { flex: 1; display: flex; min-height: 0; padding: 0 6px; gap: 6px; background: var(--bg-elevated); }
+  .m-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--bg-elevated); flex: none; }
+  .pane { background: var(--bg-base); border-radius: var(--radius) var(--radius) 0 0; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .pane-left { width: 300px; flex: none; }
+  .pane-mid { flex: 1; }
+  .pane-right { width: 430px; flex: none; }
+  .pane-h { display: flex; align-items: center; gap: 8px; padding: 10px 14px 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .pane-h .n { width: 18px; height: 18px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-size: 10px; letter-spacing: 0; }
+  .scroll { overflow: auto; min-height: 0; flex: 1; padding: 4px 14px 14px; }
+
+  /* ── widgets ────────────────────────────────────────── */
+  .btn { height: 30px; padding: 0 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-card); }
+  .btn:hover { background: var(--bg-hover); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+  .btn.ghost { border-color: transparent; background: none; padding: 0 8px; }
+  .icon-btn { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; background: none; border-radius: var(--radius-sm); color: var(--text-2); }
+  .icon-btn:hover { background: var(--bg-hover); }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field > label, .lbl { font-size: 11px; color: var(--muted); font-weight: 600; }
+  input[type=text], select, textarea {
+    height: 30px; padding: 0 9px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); width: 100%; min-width: 0;
+  }
+  textarea { height: auto; padding: 8px 9px; resize: vertical; line-height: 1.45; }
+  input[type=text].err { border-color: var(--danger); }
+  .seg { display: flex; padding: 3px; gap: 2px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px; }
+  .seg button { flex: 1; height: 26px; border: 0; background: none; border-radius: 5px; color: var(--text-2); }
+  .seg button.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+  .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .check input { accent-color: var(--accent); margin: 0; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 600; background: var(--bg-hover); color: var(--text-2); white-space: nowrap; }
+  .chip.info { background: color-mix(in srgb, var(--info) 20%, transparent); color: var(--info); }
+  .chip.warn { background: color-mix(in srgb, var(--warning) 22%, transparent); color: var(--warning); }
+  .chip.err { background: color-mix(in srgb, var(--danger) 22%, transparent); color: var(--danger); }
+  .chip.ok { background: color-mix(in srgb, var(--success) 22%, transparent); color: var(--success); }
+  .hint { font-size: 11.5px; color: var(--muted); }
+
+  /* ── kind cards ─────────────────────────────────────── */
+  .kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .kind { text-align: left; padding: 10px 12px; border: 1px solid var(--border); background: var(--bg-card); border-radius: var(--radius); display: flex; flex-direction: column; gap: 3px; }
+  .kind:hover { background: var(--bg-hover); }
+  .kind.on { border-color: var(--accent); background: var(--accent-soft); }
+  .kind b { font-size: 13px; }
+  .kind span { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+  .kind code { font: 11px ui-monospace, Consolas, monospace; color: var(--syn-type); }
+
+  /* ── left: source ───────────────────────────────────── */
+  .ptree { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); overflow: auto; max-height: 330px; }
+  .prow { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
+  .prow:hover { background: var(--bg-hover); }
+  .prow .t { margin-left: auto; color: var(--syn-type); font-size: 11.5px; }
+  .prow.rel { background: var(--bg-elevated); font-weight: 600; }
+  .prow.child { padding-left: 28px; }
+  .sql { font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; }
+  .qitem { display: flex; flex-direction: column; gap: 1px; text-align: left; width: 100%; padding: 7px 10px; border: 1px solid var(--border); background: var(--bg-card); border-radius: var(--radius-sm); margin-bottom: 5px; }
+  .qitem:hover { background: var(--bg-hover); }
+  .qitem.on { border-color: var(--accent); background: var(--accent-soft); }
+  .qitem b { font-size: 12px; }
+  .qitem span { font-size: 11px; color: var(--muted); }
+
+  /* ── middle: shape ──────────────────────────────────── */
+  .grid2 { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; }
+  .sec { margin-top: 14px; }
+  .sec-h { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .sec-h b { font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+  td { padding: 4px 6px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+  td input[type=text] { height: 26px; }
+  tr.off td { opacity: .45; }
+  tr.locked td { background: var(--bg-card); }
+  tr.covered td { opacity: .5; }
+  td.expr { color: var(--text-2); font: 12px ui-monospace, Consolas, monospace; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .arrow { color: var(--muted); }
+  .inherit { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); }
+  .inherit .prow { padding: 6px 10px; }
+  .inherit .members { color: var(--muted); font-size: 11.5px; margin-left: auto; text-align: right; }
+  .issue { display: flex; gap: 8px; align-items: flex-start; padding: 6px 10px; border-radius: var(--radius-sm); margin-bottom: 4px; font-size: 12px; }
+  .issue.err { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+  .issue.warn { background: color-mix(in srgb, var(--warning) 14%, transparent); }
+  .issue.info { background: color-mix(in srgb, var(--info) 12%, transparent); }
+  .issue.ok { background: color-mix(in srgb, var(--success) 12%, transparent); }
+
+  /* ── right: preview ─────────────────────────────────── */
+  .tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+  .tabs button { height: 34px; padding: 0 12px; border: 0; background: none; color: var(--text-2); border-bottom: 2px solid transparent; }
+  .tabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+  .file { display: flex; align-items: center; gap: 8px; padding: 8px 14px; color: var(--muted); font-size: 12px; }
+  pre.code { margin: 0; padding: 4px 14px 14px; font: 12.5px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; overflow: auto; flex: 1; min-height: 0; tab-size: 2; }
+  .c { color: var(--syn-com); font-style: italic; } .s { color: var(--syn-str); } .a { color: var(--syn-ann); }
+  .k { color: var(--syn-kw); } .t { color: var(--syn-type); } .n { color: var(--syn-num); }
+  .sep { color: var(--muted); display: block; margin: 12px 0 4px; border-top: 1px dashed var(--border); padding-top: 8px; font-style: italic; }
+
+  /* ── notes overlay ──────────────────────────────────── */
+  .notes { position: absolute; inset: 44px 0 0 0; background: var(--bg-base); z-index: 5; overflow: auto; padding: 24px 40px; display: none; }
+  .notes.open { display: block; }
+  .notes h2 { margin: 0 0 4px; font-size: 18px; } .notes h3 { margin: 22px 0 6px; font-size: 13px; }
+  .notes p, .notes li { color: var(--text-2); max-width: 900px; } .notes code { font: 12px ui-monospace, Consolas, monospace; color: var(--syn-type); }
+  .notes table td, .notes table th { padding: 6px 10px; } .notes table { max-width: 900px; }
+  .toast { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); background: var(--bg-elevated); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 14px; display: none; z-index: 9; }
+  .toast.show { display: block; }
+</style>
+</head>
+<body>
+<div class="modal" role="dialog" aria-label="New projection">
+  <div class="m-head">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
+    <h1>New projection</h1>
+    <span class="crumb">OrderRepository · Order</span>
+    <span class="sp"></span>
+    <button class="btn ghost" id="notesBtn" title="What changes compared to today">What's new ▾</button>
+    <button class="icon-btn" id="themeBtn" title="Toggle theme">◐</button>
+    <button class="icon-btn" title="Close (Esc)">✕</button>
+  </div>
+
+  <div class="m-body">
+    <!-- 1 · SOURCE -->
+    <section class="pane pane-left">
+      <div class="pane-h"><span class="n">1</span>Where the columns come from</div>
+      <div class="scroll" id="left"></div>
+    </section>
+
+    <!-- 2 · SHAPE -->
+    <section class="pane pane-mid">
+      <div class="pane-h"><span class="n">2</span>What it looks like</div>
+      <div class="scroll" id="mid"></div>
+    </section>
+
+    <!-- 3 · RESULT -->
+    <section class="pane pane-right">
+      <div class="pane-h"><span class="n">3</span>What gets written</div>
+      <div class="tabs" id="tabs"></div>
+      <div class="file" id="file"></div>
+      <pre class="code" id="code"></pre>
+    </section>
+  </div>
+
+  <div class="m-foot">
+    <span class="hint" id="summary"></span>
+    <span class="sp"></span>
+    <button class="btn">Cancel</button>
+    <button class="btn primary" id="create">Create projection <kbd style="margin-left:6px">Ctrl+Enter</kbd></button>
+  </div>
+
+  <div class="notes" id="notes"></div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+/* ═══ sample project ══════════════════════════════════════════════════════ */
+const PKG = 'com.acme.orders.projection';
+const ENTITY = { name: 'Order', alias: 'o', props: [
+  { path: 'id', type: 'Long' }, { path: 'code', type: 'String' }, { path: 'status', type: 'OrderStatus' },
+  { path: 'total', type: 'BigDecimal' }, { path: 'createdAt', type: 'Instant' }, { path: 'note', type: 'String' },
+  { path: 'customer.id', type: 'Long' }, { path: 'customer.name', type: 'String' }, { path: 'customer.email', type: 'String' },
+]};
+const EXISTING = {   // projections already in the project — what a DTO can extend / implement
+  OrderSummary: [['id', 'Long'], ['code', 'String'], ['total', 'BigDecimal']],
+  CustomerView: [['customerName', 'String'], ['customerEmail', 'String']],
+  Auditable: [['createdAt', 'Instant']],
+  LegacyKey: [['id', 'String']],
+};
+const TAKEN = new Set(['Order', 'OrderRepository', ...Object.keys(EXISTING)]);
+const QUERIES = {
+  lega: { label: 'Pasted · native', sub: 'select … from lega x', native: true, method: null, entity: 'Lega',
+    head: 'select', tail: 'from lega x',
+    cols: [
+      { expr: 'x.id', alias: 'rinoceronte', type: 'Long' },
+      { expr: 'x.codiuvalente', alias: 'codiuvalente', type: 'String' },
+      { expr: 'x.created_at', alias: 'createdAt', type: 'LocalDateTime' },
+      { expr: 'null', alias: 'note', type: 'Object', note: 'NULL has no type of its own — pick one' },
+      { expr: 'x.total', alias: 'total', type: 'BigDecimal' },
+    ],
+    text: 'select x.id as rinoceronte, x.codiuvalente,\n       x.created_at as createdAt, null as note, x.total\n  from lega x' },
+  open: { label: 'OrderRepository.findOpen', sub: '@Query · JPQL', native: false, method: 'findOpen', entity: 'Order',
+    head: 'select', tail: 'from Order o join o.customer c\nwhere o.status = \'OPEN\'',
+    cols: [
+      { expr: 'o.id', alias: 'id', type: 'Long' }, { expr: 'o.code', alias: 'code', type: 'String' },
+      { expr: 'c.name', alias: 'customerName', type: 'String' }, { expr: 'o.total', alias: 'total', type: 'BigDecimal' },
+    ],
+    text: 'select o.id as id, o.code as code,\n       c.name as customerName, o.total as total\n  from Order o join o.customer c\n where o.status = \'OPEN\'' },
+  union: { label: 'Order.activity', sub: '@NamedNativeQuery · UNION', native: true, method: null, entity: 'Order',
+    head: 'select', tail: 'from orders a\nunion all\nselect b.id, b.code, b.remark from invoices b',
+    cols: [
+      { expr: 'a.id', alias: 'id', type: 'Long' }, { expr: 'a.code', alias: 'code', type: 'String' },
+      { expr: 'null', alias: 'note', type: 'String', note: 'typed from the other UNION arm (b.remark)', inferred: true },
+    ],
+    text: 'select a.id, a.code, null as note from orders a\nunion all\nselect b.id, b.code, b.remark from invoices b' },
+};
+/* Projections the project already has, paired with the query that feeds them — what "Check existing" audits.
+   cols: [alias as written, name the driver hands back, type the column really has]. */
+const AUDIT = {
+  summary: { label: 'OrderSummary ↔ OrderRepository.findOpen', sub: 'interface · JPQL', native: false, iface: 'OrderSummary',
+    getters: [['id', 'Long'], ['code', 'String'], ['total', 'BigDecimal']],
+    cols: [['id', 'id', 'Long'], ['code', 'code', 'String'], ['customerName', 'customerName', 'String'], ['total', 'total', 'BigDecimal']],
+    sql: 'select o.id as id, o.code as code, c.name as customerName, o.total as total\n  from Order o join o.customer c' },
+  lega: { label: 'LegaView ↔ LegaRepository.findRows', sub: 'interface · native', native: true, iface: 'LegaView',
+    getters: [['rinoceronte', 'Long'], ['codiUvalente', 'String'], ['createdAt', 'LocalDateTime'], ['total', 'Long'], ['note', 'String']],
+    cols: [['rinoceronte', 'rinoceronte', 'Long'], ['codiuvalente', 'codiuvalente', 'String'], ['createdAt', 'createdat', 'LocalDateTime'], ['total', 'total', 'BigDecimal']],
+    sql: 'select x.id as rinoceronte, x.codiuvalente,\n       x.created_at as createdAt, x.total\n  from lega x' },
+  dto: { label: 'LegaDto ↔ LegaRepository.findDtos', sub: 'class · native', native: true, iface: 'LegaDto', klass: true,
+    getters: [['rinoceronte', 'Long'], ['total', 'BigDecimal']],
+    cols: [['rinoceronte', 'rinoceronte', 'Long'], ['total', 'total', 'BigDecimal']],
+    sql: 'select x.id as rinoceronte, x.total from lega x' },
+};
+const JAVA_KW = new Set('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while'.split(' '));
+const IMPORTS = { BigDecimal: 'java.math.BigDecimal', Instant: 'java.time.Instant', LocalDateTime: 'java.time.LocalDateTime', LocalDate: 'java.time.LocalDate', OrderStatus: 'com.acme.orders.OrderStatus', UUID: 'java.util.UUID', List: 'java.util.List' };
+
+/* ═══ state ═══════════════════════════════════════════════════════════════ */
+const S = {
+  source: 'entity', kind: 'interface', name: 'OrderRow', nameTouched: false, pkg: PKG, where: 'file',
+  lombok: 'none', inherit: new Set(), tab: 'java',
+  eSel: new Set(['id', 'code', 'total', 'customer.name']), eOver: {}, nested: { customer: true }, filter: '',
+  query: 'lega', qrows: {}, rewrite: true, applyMethod: true, inheritOpen: false,
+  audit: 'lega', withDto: false, dtoEntity: false,
+};
+
+/* ═══ audit: does the existing mapping actually line up? ═════════════════ */
+function runAudit() {
+  const A = AUDIT[S.audit], rows = [], used = new Set();
+  for (const [name, type] of A.getters) {
+    let col = A.cols.find((c) => c[1] === name), lvl = 'ok', msg = 'maps', fix = null;
+    if (col) used.add(col);
+    if (!col) {
+      col = A.cols.find((c) => c[1].toLowerCase() === name.toLowerCase());
+      if (col) {
+        used.add(col); lvl = 'err';
+        msg = A.native ? `the driver returns <b>${col[1]}</b> (unquoted aliases are folded), the getter asks for <b>${name}</b> — it reads as <b>null</b>` : `the query says <b>${col[1]}</b>, the getter asks for <b>${name}</b>`;
+        fix = { kind: 'alias', col, name };
+      } else { lvl = 'err'; msg = `no column <b>${name}</b> in the query — the getter always returns <b>null</b>`; fix = { kind: 'missing', name }; }
+    }
+    if (col && lvl !== 'err' && col[2] !== type) { lvl = 'warn'; msg = `the column is <b>${col[2]}</b>, the getter says <b>${type}</b> — a conversion Spring may refuse or truncate`; fix = { kind: 'type', col, name, type }; }
+    else if (col && lvl === 'err' && col[2] !== type) msg += `; and the type is <b>${col[2]}</b> vs <b>${type}</b>`;
+    rows.push({ getter: name, type, col, lvl, msg, fix });
+  }
+  const unused = A.cols.filter((c) => !used.has(c));
+  const extra = [];
+  if (A.native && A.klass) extra.push(['err', 'A <b>class</b> cannot be the return type of a native query in Spring Data: rows would not be mapped. Return an interface (or add a <b>@SqlResultSetMapping</b>) and convert with <b>from()</b>.']);
+  if (A.native && A.cols.length !== new Set(A.cols.map((c) => c[1])).size) extra.push(['err', 'Two columns share a name — one of them is lost.']);
+  return { A, rows, unused, extra };
+}
+function auditFixes(r) {
+  const { A, rows } = r, lines = [];
+  const alias = rows.filter((x) => x.fix && x.fix.kind === 'alias');
+  let sql = A.sql;
+  for (const x of alias) {
+    const col = x.fix.col[0], asRe = new RegExp(`as ${col}\\b`);
+    sql = asRe.test(sql) ? sql.replace(asRe, `as "${x.getter}"`)   // written alias: re-spelled
+      : sql.replace(new RegExp(`([\\w.]*\\b${col})(?=\\s*(,|\\n|$))`), `$1 as "${x.getter}"`);   // bare column: given the alias it never had
+  }
+  lines.push('-- query', sql, '');
+  const types = rows.filter((x) => x.fix && x.fix.kind === 'type');
+  if (types.length || rows.some((x) => x.fix && x.fix.kind === 'missing')) lines.push(`// ${A.iface}`);
+  for (const x of types) lines.push(`-  ${x.type} get${cap(x.getter)}();`, `+  ${x.fix.col[2]} get${cap(x.getter)}();`);
+  for (const x of rows.filter((x) => x.fix && x.fix.kind === 'missing')) lines.push(`//  get${cap(x.getter)}() has no column — add it to the select, or remove the getter`);
+  if (A.klass) lines.push('', '// LegaRepository', `-  List<${A.iface}> findDtos();`, `+  List<${A.iface}Projection> findDtos();   // + ${A.iface}.from(...)`);
+  return lines.join('\n');
+}
+const $ = (id) => document.getElementById(id);
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const camel = (s) => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const q = () => QUERIES[S.query];
+const isNative = () => S.source === 'query' && q().native;
+
+/* ═══ rows ════════════════════════════════════════════════════════════════ */
+function nestedOn(rel) { return S.kind === 'interface' && rel && S.nested[rel]; }
+function entityRows() {
+  return ENTITY.props.filter((p) => S.eSel.has(p.path)).map((p) => {
+    const o = S.eOver[p.path] || (S.eOver[p.path] = {});
+    const [rel, sub] = p.path.includes('.') ? p.path.split('.') : [null, p.path];
+    const dflt = rel ? (nestedOn(rel) ? sub : rel + cap(sub)) : sub;
+    return { key: p.path, expr: ENTITY.alias + '.' + p.path, alias: null, name: o.name ?? dflt, type: o.type ?? p.type, note: '', rel, sub, on: true, editName: true };
+  });
+}
+function queryRows() {
+  if (!S.qrows[S.query]) S.qrows[S.query] = q().cols.map((c, i) => ({ key: 'c' + i, expr: c.expr, alias: c.alias, name: camel(c.alias), type: c.type, note: c.note || '', inferred: !!c.inferred, rel: null, on: true, editName: true }));
+  return S.qrows[S.query];
+}
+function ownRows() { return S.source === 'entity' ? entityRows() : queryRows(); }
+function inheritedProps() {
+  const out = [];
+  for (const n of S.inherit) for (const [name, type] of EXISTING[n]) out.push({ name, type, from: n });
+  return out;
+}
+function status(rows, inh) {   // per own row: covered by an inherited property, or in conflict with one
+  const m = new Map(rows.map((r) => [r.key, { covered: false, conflict: null }]));
+  for (const r of rows) {
+    if (r.rel && nestedOn(r.rel)) continue;
+    const hit = inh.find((p) => p.name === r.name);
+    if (hit) hit.type === r.type ? (m.get(r.key).covered = hit.from) : (m.get(r.key).conflict = hit);
+  }
+  return m;
+}
+function ctx() {
+  const inh = inheritedProps(), all = ownRows(), st = status(all, inh);
+  const own = all.filter((r) => r.on && !st.get(r.key).covered);
+  return { inh, all, st, own };
+}
+
+/* ═══ checks ══════════════════════════════════════════════════════════════ */
+function checks() {
+  const { inh, all, st } = ctx(), out = [];
+  const seen = new Map();
+  for (const p of inh) {
+    const prev = seen.get(p.name);
+    if (prev && prev.type !== p.type) out.push(['err', `<b>${p.from}</b> and <b>${prev.from}</b> disagree on <b>${p.name}</b>: ${p.type} vs ${prev.type}. A type cannot satisfy both — drop one of them.`]);
+    if (!prev) seen.set(p.name, p);
+  }
+  const names = new Map();
+  for (const r of all.filter((r) => r.on)) {
+    const s = st.get(r.key);
+    if (!/^[a-z_$][\w$]*$/i.test(r.name) || JAVA_KW.has(r.name)) out.push(['err', `<b>${esc(r.name)}</b> is not a usable property name.`]);
+    if (s.conflict) out.push(['err', `<b>${r.name}</b> is ${r.type} here but ${s.conflict.type} in <b>${s.conflict.from}</b>.`]);
+    if (s.covered) out.push(['info', `<b>${r.name}</b> already comes from <b>${s.covered}</b> — not repeated.`]);
+    if (!s.covered) names.set(r.name, (names.get(r.name) || 0) + 1);
+    if (r.type === 'Object') out.push(['warn', `<b>${r.name}</b> is <b>Object</b>${r.note ? ' — ' + r.note : ''}. Pick a type in the table.`]);
+    if (r.inferred && r.type !== 'Object') out.push(['ok', `<b>${r.name}</b>: ${r.type} — ${r.note}.`]);
+  }
+  for (const [n, c] of names) if (c > 1) out.push(['err', `Two columns are called <b>${n}</b>.`]);
+  if (TAKEN.has(S.name)) out.push(['err', `<b>${S.name}</b> already exists in the project.`]);
+  if (!/^[A-Z]\w*$/.test(S.name)) out.push(['err', 'The type name must start with a capital letter.']);
+  if (isNative() && S.kind !== 'interface') out.push(['warn', 'Spring Data cannot build a class from a <b>native</b> result on its own. Bennu also writes a small companion interface and a <b>from(…)</b> mapper — the query returns the interface.']);
+  if (isNative() && S.kind === 'interface')
+    for (const r of all.filter((r) => r.on && /[A-Z]/.test(r.name) && (S.rewrite || (r.alias && /[A-Z]/.test(r.alias)))))
+      out.push(['warn', `Native: <b>${r.name}</b> is written with capitals — PostgreSQL hands an unquoted alias back as <b>${r.name.toLowerCase()}</b> and the getter reads <b>null</b>. The alias is written quoted (<b>as "${r.name}"</b>).`]);
+  if (S.kind === 'record' && S.inherit.size) out.push(['info', 'A record\'s accessors are <b>id()</b>, not <b>getId()</b> — bridge methods are written for the inherited getters.']);
+  if (S.source === 'query' && S.kind === 'interface' && !S.rewrite && all.some((r) => r.on && r.alias && r.alias !== r.name)) out.push(['warn', 'Renamed columns use <b>@Value("#{target.…}")</b>: that makes the projection <b>open</b> — the whole row is fetched.']);
+  if (S.source === 'entity' && S.kind === 'interface' && all.some((r) => r.rel && !nestedOn(r.rel) && r.on)) out.push(['warn', 'Flattened relation paths on an interface use <b>@Value</b> (open projection). Nest the relation to keep it closed.']);
+  if (!out.some((o) => o[0] === 'err' || o[0] === 'warn')) out.push(['ok', 'Nothing to fix.']);
+  return out;
+}
+
+/* ═══ generation ══════════════════════════════════════════════════════════ */
+function getter(r) { return 'get' + cap(r.name); }
+function noteOf(r) { return r.type === 'Object' && r.note ? '  // ' + r.note : ''; }
+function openValue(r) {
+  if (S.source === 'entity' && r.rel && !nestedOn(r.rel)) return `#{target.${r.rel}.${r.sub}}`;
+  if (S.source === 'query' && r.alias && r.alias !== r.name && !S.rewrite) return `#{target.${r.alias}}`;
+  return null;
+}
+function header(types, extra) {
+  const imp = new Set(extra || []);
+  for (const t of types) { const base = t.replace(/<.*/, ''); if (IMPORTS[base]) imp.add(IMPORTS[base]); }
+  const lines = [...imp].sort();
+  return `package ${S.pkg};\n` + (lines.length ? '\n' + lines.map((l) => `import ${l};`).join('\n') + '\n' : '') + '\n';
+}
+function interfaceBody(name, ext, own, indent) {
+  const pad = indent || '';
+  const lines = [`${pad}public interface ${name}${ext} {`.replace(pad + 'public ', pad === '' ? 'public ' : '')];
+  const nest = new Map();
+  for (const r of own) {
+    if (r.rel && nestedOn(r.rel)) { (nest.get(r.rel) || nest.set(r.rel, []).get(r.rel)).push(r); continue; }
+    const ov = openValue(r);
+    if (ov) lines.push(`${pad}  @Value("${ov}")`);
+    lines.push(`${pad}  ${r.type} ${getter(r)}();${noteOf(r)}`);
+  }
+  for (const [rel] of nest) lines.push(`${pad}  ${cap(rel)}Info get${cap(rel)}();`);
+  for (const [rel, rows] of nest) {
+    lines.push('');
+    lines.push(`${pad}  interface ${cap(rel)}Info {`);
+    for (const r of rows) lines.push(`${pad}    ${r.type} ${getter(r)}();`);
+    lines.push(`${pad}  }`);
+  }
+  lines.push(`${pad}}`);
+  return lines.join('\n');
+}
+function genJava() {
+  const { inh, own } = ctx(), n = S.name, list = [...S.inherit];
+  const types = [...own.map((r) => r.type), ...inh.map((p) => p.type)];
+  const withValue = own.some((r) => openValue(r));
+  const valueImp = withValue && S.kind === 'interface' ? ['org.springframework.beans.factory.annotation.Value'] : [];
+  const companion = isNative() && S.kind !== 'interface';
+  const all = [...inh.map((p) => ({ name: p.name, type: p.type, inherited: true })), ...own.map((r) => ({ name: r.name, type: r.type, note: noteOf(r) }))];
+  const hdr = (extra) => header(types, extra);
+  let java = '';
+
+  if (S.kind === 'interface') {
+    java = hdr(valueImp) + interfaceBody(n, list.length ? ' extends ' + list.join(', ') : '', own, '');
+  } else if (S.kind === 'record') {
+    const comps = all.map((a) => `${a.type} ${a.name}`).join(', ');
+    const impl = list.length ? ' implements ' + list.join(', ') : '';
+    const bridges = inh.map((p) => `\n  @Override\n  public ${p.type} get${cap(p.name)}() { return ${p.name}; }`).join('\n');
+    java = hdr() + `public record ${n}(${comps})${impl}` + (bridges ? ` {\n${bridges}\n}` : ' {}');
+  } else {
+    const impl = list.length ? ' implements ' + list.join(', ') : '';
+    const lomb = S.lombok;
+    const li = lomb === 'value' ? ['lombok.Value'] : lomb === 'getset' ? ['lombok.AllArgsConstructor', 'lombok.Getter'] : [];
+    const ann = lomb === 'value' ? '@Value\n' : lomb === 'getset' ? '@Getter\n@AllArgsConstructor\n' : '';
+    const body = [];
+    if (lomb === 'value') for (const a of all) body.push(`  ${a.type} ${a.name};${a.note || ''}`);
+    else {
+      for (const a of all) body.push(`  private final ${a.type} ${a.name};${a.note || ''}`);
+      if (lomb === 'none') {
+        body.push('', `  public ${n}(${all.map((a) => `${a.type} ${a.name}`).join(', ')}) {`);
+        for (const a of all) body.push(`    this.${a.name} = ${a.name};`);
+        body.push('  }');
+        for (const a of all) body.push('', ...(a.inherited ? ['  @Override'] : []), `  public ${a.type} get${cap(a.name)}() { return ${a.name}; }`);
+      }
+    }
+    java = hdr(li) + ann + `public class ${n}${impl} {\n` + body.join('\n') + '\n}';
+  }
+
+  if (companion) {
+    const own2 = own.map((r) => ({ ...r }));
+    const ext = list.length ? ' extends ' + list.join(', ') : '';
+    const calls = all.map((a) => `p.get${cap(a.name)}()`).join(', ');
+    const mapper = `  public static ${n} from(${n}Projection p) {\n    return new ${n}(${calls});\n  }`;
+    java = java.replace(/\n}$/, `\n\n${mapper}\n}`).replace(/ \{\}$/, ` {\n${mapper}\n}`);
+    java += `\n\n//— ${n}Projection.java —\n` + interfaceBody(n + 'Projection', ext, own2, '');
+  }
+  if (S.kind === 'interface' && S.withDto) {
+    const fl = [...inh.map((p) => ({ name: p.name, type: p.type, p: `p.get${cap(p.name)}()`, e: `e.get${cap(p.name)}()` })),
+      ...own.map((r) => {
+        const path = r.rel ? `get${cap(r.rel)}().get${cap(r.sub)}()` : `get${cap(r.sub ?? r.name)}()`;
+        return nestedOn(r.rel)
+          ? { name: r.rel + cap(r.sub), type: r.type, p: `p.${path}`, e: `e.${path}` }
+          : { name: r.name, type: r.type, p: `p.${getter(r)}()`, e: `e.${path}` };
+      })];
+    const dto = n + 'Dto';
+    const mapper = (arg, k) => `  public static ${dto} ${k}(${arg}) {\n    return new ${dto}(${fl.map((f) => f[k === 'from' ? 'p' : 'e']).join(', ')});\n  }`;
+    java += `\n\n//— ${dto}.java —\n` + `public record ${dto}(${fl.map((f) => `${f.type} ${f.name}`).join(', ')}) {\n` + mapper(`${n} p`, 'from')
+      + (S.source === 'entity' && S.dtoEntity ? '\n\n' + mapper('Order e', 'fromEntity') : '') + '\n}';
+  }
+  return java;
+}
+function selectList(rows, aliasMode) {
+  return rows.map((r) => {
+    const last = r.expr.split('.').pop();
+    const alias = aliasMode ? (S.rewrite ? r.name : (r.alias || last)) : null;
+    return aliasMode && alias !== last ? `${r.expr} as ${alias}` : r.expr;
+  });
+}
+function genQuery() {
+  const { own, inh } = ctx(), Q = q(), fq = `${S.pkg}.${S.name}`;
+  if (S.source === 'entity') {
+    if (S.kind === 'interface') return `-- no query to write: Spring derives the select\n-- from the getters (closed projection).\n\nselect ${own.filter((r) => !(r.rel && nestedOn(r.rel))).map((r) => 'o.' + r.key).join(', ') || 'o.id'}${[...new Set(own.filter((r) => r.rel && nestedOn(r.rel)).map((r) => 'o.' + r.rel))].map((x) => ', ' + x).join('')}\n  from Order o`;
+    const args = [...inh.map((p) => 'o.' + p.name), ...own.map((r) => r.expr)];
+    return `-- derived by constructor, or written out:\n\nselect new ${fq}(\n  ${args.join(',\n  ')}\n)\n  from Order o`;
+  }
+  const asInterface = S.kind === 'interface' || Q.native;
+  const list = asInterface ? selectList(own, true) : own.map((r) => r.expr);
+  const lead = !asInterface ? `select new ${fq}(\n  ${list.join(',\n  ')}\n)` : `select ${list.join(',\n       ')}`;
+  return (asInterface && S.kind !== 'interface' ? `-- the query returns ${S.name}Projection; ${S.name}.from() builds the DTO\n\n` : '') + lead + '\n  ' + Q.tail.replace(/\n/g, '\n  ');
+}
+function genRepo() {
+  const n = S.name, Q = q(), native = isNative();
+  const ret = native && S.kind !== 'interface' ? n + 'Projection' : n;
+  if (S.source === 'entity')
+    return `// OrderRepository\nList<${n}> findAllBy();\nPage<${n}> findAllBy(Pageable pageable);\n\n// or let the caller pick the shape:\n<T> List<T> findAllBy(Class<T> type);`
+      + (S.kind !== 'interface' ? '' : '');
+  const text = '@Query(' + (Q.native ? 'value = ' : '') + '"' + Q.text.replace(/\s+/g, ' ').slice(0, 44) + '…"' + (Q.native ? ', nativeQuery = true' : '') + ')';
+  if (Q.method && S.applyMethod)
+    return `// before\n${text}\nList<Object[]> ${Q.method}();\n\n// after\n${text}\nList<${ret}> ${Q.method}();` + (native && S.kind !== 'interface' ? `\n\n// caller\nrepo.${Q.method}().stream().map(${n}::from).toList();` : '');
+  const m = Q.method || 'findAll' + Q.entity;
+  return `// new method in ${Q.entity}Repository\n${text}\nList<${ret}> ${m}();` + (native && S.kind !== 'interface' ? `\n\n// caller\nrepo.${m}().stream().map(${n}::from).toList();` : '');
+}
+function hl(src) {
+  return esc(src).replace(/(\/\/[^\n]*|--[^\n]*)|("(?:[^"\\\n]|\\.)*")|(@\w+)|\b(public|private|final|static|interface|record|class|implements|extends|return|this|import|package|select|from|where|join|as|new|union|all|null|and|or|on)\b|\b([A-Z]\w*)\b|\b(\d+)\b/g,
+    (m, c, s, a, k, t, nn) => c ? `<span class="c">${c}</span>` : s ? `<span class="s">${s}</span>` : a ? `<span class="a">${a}</span>` : k ? `<span class="k">${k}</span>` : t ? `<span class="t">${t}</span>` : `<span class="n">${nn}</span>`)
+    .replace(/(\/\/— [^\n]*)/g, '<span class="sep">$1</span>').replace(/<span class="c">(\/\/— [^<]*)<\/span>/g, '<span class="sep">$1</span>');
+}
+
+/* ═══ rendering ═══════════════════════════════════════════════════════════ */
+function renderLeft() {
+  let h = `<div class="seg" role="tablist">
+    <button class="${S.source === 'entity' ? 'on' : ''}" data-act="source" data-v="entity">Entity fields</button>
+    <button class="${S.source === 'query' ? 'on' : ''}" data-act="source" data-v="query">A query</button>
+    <button class="${S.source === 'audit' ? 'on' : ''}" data-act="source" data-v="audit">Check existing</button></div><div style="height:12px"></div>`;
+  if (S.source === 'audit') {
+    h += `<div class="lbl" style="margin-bottom:6px">Projection ↔ query pairs found in the project</div>`;
+    for (const [k, v] of Object.entries(AUDIT)) { h +=`<button class="qitem ${S.audit === k ? 'on' : ''}" data-act="audit" data-v="${k}"><b>${v.label}</b><span>${v.sub}</span></button>`; }
+    h += `<p class="hint" style="margin-top:8px">Bennu pairs a projection with the method that returns it. Every getter is checked against the column the query really produces — name, spelling the driver will hand back, and type — and the other way round: columns nobody reads.</p>`;
+  } else if (S.source === 'entity') {
+    h += `<div class="field"><label>Entity</label><select><option>Order  ·  orders</option><option>Customer</option><option>Invoice</option></select></div>
+      <div class="field" style="margin-top:10px"><label>Properties <span class="hint" style="font-weight:400">(${S.eSel.size} selected)</span></label>
+      <input type="text" id="pfilter" placeholder="Filter…  (type, Space toggles, ↑↓ moves)" value="${esc(S.filter)}"></div>
+      <div class="ptree" style="margin-top:6px">`;
+    const f = S.filter.toLowerCase(); let rel = null;
+    for (const p of ENTITY.props) {
+      if (f && !p.path.toLowerCase().includes(f)) continue;
+      const [r, sub] = p.path.includes('.') ? p.path.split('.') : [null, p.path];
+      if (r && r !== rel) { rel = r; h += `<div class="prow rel"><span>${r} →</span><span class="chip ${nestedOn(r) ? 'info' : ''}" style="margin-left:auto">${S.kind !== 'interface' ? 'flat' : S.nested[r] ? 'nested' : 'flat'}</span>${S.kind === 'interface' ? `<button class="btn ghost" data-act="nest" data-v="${r}" style="height:22px;font-size:11px">toggle</button>` : ''}</div>`; }
+      h += `<label class="prow ${r ? 'child' : ''}"><input type="checkbox" data-act="prop" data-v="${p.path}" ${S.eSel.has(p.path) ? 'checked' : ''} style="accent-color:var(--accent)"><span>${sub}</span><span class="t">${p.type}</span></label>`;
+    }
+    h += `</div><p class="hint" style="margin-top:8px">A <b>nested</b> relation becomes a nested interface and the projection stays <b>closed</b>. Classes and records are always flat.</p>`;
+  } else {
+    h += `<div class="lbl" style="margin-bottom:6px">Queries in the project</div>`;
+    for (const [k, v] of Object.entries(QUERIES)) h += `<button class="qitem ${S.query === k ? 'on' : ''}" data-act="query" data-v="${k}"><b>${v.label}</b><span>${v.sub}</span></button>`;
+    h += `<div class="field" style="margin-top:10px"><label>Query text <span class="hint" style="font-weight:400">— or paste your own (JPQL or native)</span></label>
+      <textarea class="sql" rows="7" id="qtext">${esc(q().text)}</textarea></div>
+      <div style="display:flex;gap:8px;margin-top:8px;align-items:center"><button class="btn">Analyse</button>
+      <span class="chip ${q().native ? 'warn' : 'info'}">${q().native ? 'native' : 'JPQL'}</span><span class="hint">${q().cols.length} columns · reads ${q().entity}</span></div>
+      <p class="hint" style="margin-top:8px"><i>Mock: only the three presets are analysed.</i> Columns and types come from the entity fields the query reads; <b>NULL</b> columns borrow a type from another UNION arm when one has it.</p>`;
+  }
+  $('left').innerHTML = h;
+}
+
+function renderAudit() {
+  const r = runAudit(), errs = r.rows.filter((x) => x.lvl === 'err').length + r.extra.length, warns = r.rows.filter((x) => x.lvl === 'warn').length;
+  let h = `<div class="sec-h" style="margin-top:4px"><b>${r.A.label}</b><span class="chip ${errs ? 'err' : warns ? 'warn' : 'ok'}">${errs ? errs + ' error' + (errs > 1 ? 's' : '') : warns ? warns + ' to look at' : 'all lined up'}</span>${warns && errs ? `<span class="chip warn">${warns} to look at</span>` : ''}</div>
+    <table><thead><tr><th>Getter</th><th>Query column</th><th>Type</th><th style="width:45%">Verdict</th></tr></thead><tbody>`;
+  for (const x of r.rows)
+    h += `<tr><td><span class="mono">get${cap(x.getter)}()</span></td><td class="expr">${x.col ? esc(x.col[0]) + (x.col[0] !== x.col[1] ? ` <span class="chip warn">→ ${esc(x.col[1])}</span>` : '') : '—'}</td>
+      <td><span class="mono" style="color:var(--syn-type)">${x.type}${x.col && x.col[2] !== x.type ? ` ≠ ${x.col[2]}` : ''}</span></td><td><span class="chip ${x.lvl}">${{ ok: 'ok', warn: 'type', err: 'error' }[x.lvl]}</span> <span class="hint">${x.msg}</span></td></tr>`;
+  for (const c of r.unused) h += `<tr class="off"><td>—</td><td class="expr">${esc(c[0])}</td><td><span class="mono">${c[2]}</span></td><td><span class="chip info">unused</span> <span class="hint">fetched, but no getter reads it</span></td></tr>`;
+  h += `</tbody></table><div class="sec"><div class="sec-h"><b>Also</b></div>`;
+  for (const [lv, t] of r.extra) h += `<div class="issue ${lv}"><span class="chip ${lv}">error</span><span>${t}</span></div>`;
+  h += r.A.native ? `<div class="issue info"><span class="chip info">note</span><span>Native result: matching is by the name the <b>driver</b> returns. PostgreSQL folds an unquoted alias to lower case (Oracle to upper), so <b>as createdAt</b> arrives as <b>createdat</b>. Quote the alias, or use snake_case names.</span></div>` : `<div class="issue info"><span class="chip info">note</span><span>JPQL aliases keep their spelling; matching is exact.</span></div>`;
+  h += `</div>`;
+  $('mid').innerHTML = h;
+  $('create').disabled = false;
+  $('create').firstChild.textContent = errs + warns ? 'Apply fixes ' : 'Nothing to fix ';
+  $('create').disabled = !(errs + warns);
+  $('summary').textContent = errs + warns ? 'Edits the query text and the interface — one undoable change' : 'The mapping is consistent';
+}
+
+function renderMid() {
+  if (S.source === 'audit') return renderAudit();
+  $('create').firstChild.textContent = 'Create projection ';
+  const names = { interface: ['Interface', 'closed projection — Spring proxies it', 'interface'], record: ['Record', 'immutable DTO, Java 16+', 'record'], class: ['Class', 'classic DTO, optional Lombok', 'class'] };
+  let h = `<div class="kinds">` + Object.entries(names).map(([k, [t, d, kw]]) => `<button class="kind ${S.kind === k ? 'on' : ''}" data-act="kind" data-v="${k}"><b>${t}</b><code>${kw} ${esc(S.name || 'Name')}</code><span>${d}</span></button>`).join('') + `</div>`;
+
+  h += `<div class="grid2" style="margin-top:12px">
+    <div class="field"><label>Name</label><input type="text" id="pname" value="${esc(S.name)}" class="${TAKEN.has(S.name) ? 'err' : ''}"></div>
+    <div class="field"><label>Package</label><select id="ppkg"><option ${S.pkg === PKG ? 'selected' : ''}>${PKG}</option><option ${S.pkg === 'com.acme.orders.dto' ? 'selected' : ''}>com.acme.orders.dto</option><option ${S.pkg === 'com.acme.orders' ? 'selected' : ''}>com.acme.orders</option></select></div>
+    <div class="field"><label>Written as</label><select id="pwhere"><option value="file" ${S.where === 'file' ? 'selected' : ''}>Its own file</option><option value="nested" ${S.where === 'nested' ? 'selected' : ''}>Nested in OrderRepository</option></select></div></div>`;
+  if (S.kind === 'class') h += `<div class="field" style="margin-top:10px;max-width:320px"><label>Boilerplate</label><select id="plombok"><option value="none" ${S.lombok === 'none' ? 'selected' : ''}>Plain Java — fields, constructor, getters</option><option value="value" ${S.lombok === 'value' ? 'selected' : ''}>Lombok @Value</option><option value="getset" ${S.lombok === 'getset' ? 'selected' : ''}>Lombok @Getter @AllArgsConstructor</option></select></div>`;
+
+  // inheritance
+  const verb = S.kind === 'interface' ? 'extends' : 'implements';
+  h += `<div class="sec"><div class="sec-h"><b>${cap(verb)} existing projections</b><span class="chip">${S.inherit.size}</span><span class="hint">${S.kind === 'interface' ? 'one interface, several parents' : 'one DTO that is usable wherever those projections are expected'}</span></div><div class="inherit">`;
+  for (const [n, ms] of Object.entries(EXISTING))
+    h += `<label class="prow"><input type="checkbox" data-act="inh" data-v="${n}" ${S.inherit.has(n) ? 'checked' : ''} style="accent-color:var(--accent)"><b class="mono" style="font-size:12px">${n}</b><span class="members">${ms.map(([a, t]) => `${a}: ${t}`).join(' · ')}</span></label>`;
+  h += `</div></div>`;
+
+  // columns
+  const { inh, all, st } = ctx();
+  h += `<div class="sec"><div class="sec-h"><b>Properties</b><span class="chip">${inh.length + all.filter((r) => r.on && !st.get(r.key).covered).length}</span>
+    ${S.source === 'query' ? `<span class="sp"></span><label class="check hint"><input type="checkbox" data-act="rewrite" ${S.rewrite ? 'checked' : ''}>${S.kind === 'interface' ? 'Rewrite the aliases in the query to match' : 'Aliases follow the names'}</label>` : ''}</div>
+    <table><thead><tr><th style="width:26px"></th><th>Source</th><th></th><th style="width:30%">Property</th><th style="width:26%">Type</th><th style="width:80px"></th></tr></thead><tbody>`;
+  for (const p of inh) h += `<tr class="locked"><td></td><td class="expr">—</td><td class="arrow">→</td><td><span class="mono">${p.name}</span></td><td><span class="mono" style="color:var(--syn-type)">${p.type}</span></td><td><span class="chip info">${p.from}</span></td></tr>`;
+  for (const r of all) {
+    const s = st.get(r.key), badge = s.covered ? `<span class="chip info">in ${s.covered}</span>` : s.conflict ? `<span class="chip err">≠ ${s.conflict.from}</span>` : r.type === 'Object' ? `<span class="chip warn">no type</span>` : r.inferred ? `<span class="chip ok">inferred</span>` : (r.rel && nestedOn(r.rel)) ? `<span class="chip">nested</span>` : '';
+    h += `<tr class="${r.on ? '' : 'off'} ${s.covered ? 'covered' : ''}"><td><input type="checkbox" data-act="on" data-v="${r.key}" ${r.on ? 'checked' : ''} style="accent-color:var(--accent)"></td>
+      <td class="expr" title="${esc(r.expr)}">${esc(r.expr)}</td><td class="arrow">→</td>
+      <td><input type="text" data-act="name" data-v="${r.key}" value="${esc(r.name)}"></td>
+      <td><input type="text" list="types" data-act="type" data-v="${r.key}" value="${esc(r.type)}"></td><td>${badge}</td></tr>`;
+  }
+  if (!all.length) h += `<tr><td colspan="6" class="hint" style="padding:14px">Nothing selected — tick properties on the left.</td></tr>`;
+  h += `</tbody></table><datalist id="types"><option>String<option>Long<option>Integer<option>BigDecimal<option>Boolean<option>Instant<option>LocalDate<option>LocalDateTime<option>UUID<option>OrderStatus</datalist></div>`;
+
+  if (S.kind === 'interface') h += `<div class="sec"><div class="sec-h"><b>Convert to a DTO</b><span class="hint">keep the interface for the query, hand a plain value to the rest of the code</span></div>
+    <label class="check"><input type="checkbox" data-act="dto" ${S.withDto ? 'checked' : ''}>Also write a record <b class="mono" style="font-size:12px">${esc(S.name)}Dto</b> with <span class="mono" style="font-size:12px">static from(${esc(S.name)} p)</span></label>
+    ${S.source === 'entity' ? `<label class="check" style="margin-top:6px"><input type="checkbox" data-act="dtoEntity" ${S.dtoEntity ? 'checked' : ''}>…and <span class="mono" style="font-size:12px">static fromEntity(Order e)</span> — for when the entity is already loaded</label>` : ''}</div>`;
+  if (S.source === 'query' && q().method) h += `<label class="check" style="margin-top:12px"><input type="checkbox" data-act="apply" ${S.applyMethod ? 'checked' : ''}>Return the projection from <b class="mono" style="font-size:12px">${q().method}()</b> instead of <span class="mono" style="font-size:12px">Object[]</span></label>`;
+  h += `<div class="sec"><div class="sec-h"><b>Checks</b></div><div id="issues"></div></div>`;
+  $('mid').innerHTML = h;
+  renderChecks();
+}
+
+function renderChecks() {
+  const c = checks();
+  $('issues').innerHTML = c.map(([lv, t]) => `<div class="issue ${lv}"><span class="chip ${lv}">${{ err: 'error', warn: 'fix', info: 'note', ok: 'ok' }[lv]}</span><span>${t}</span></div>`).join('');
+  const bad = c.some((x) => x[0] === 'err'), none = !ctx().own.length && !ctx().inh.length;
+  $('create').disabled = bad || none;
+  const edits = S.source === 'query' && q().method && S.applyMethod ? ` · edits ${q().method}()` : '';
+  $('summary').textContent = (S.where === 'file' ? `Creates ${S.name}.java` : `Adds ${S.name} to OrderRepository`) + (S.kind === 'interface' && S.withDto ? ` + ${S.name}Dto.java` : '') + (isNative() && S.kind !== 'interface' ? ` + ${S.name}Projection` : '') + edits;
+}
+
+function renderRight() {
+  if (S.source === 'audit') {
+    $('tabs').innerHTML = `<button class="on">Suggested fixes</button>`;
+    $('file').innerHTML = `<span class="mono">${AUDIT[S.audit].iface}.java · query</span><span class="chip warn">edit</span>`;
+    $('code').innerHTML = hl(auditFixes(runAudit())).replace(/^([-+] .*)$/gm, (m) => `<span style="color:var(--${m[0] === '+' ? 'success' : 'danger'})">${m}</span>`);
+    return;
+  }
+  const tabs = [['java', 'Java'], ['repo', 'Repository'], ['query', 'Query']];
+  $('tabs').innerHTML = tabs.map(([k, t]) => `<button data-act="tab" data-v="${k}" class="${S.tab === k ? 'on' : ''}">${t}</button>`).join('');
+  $('file').innerHTML = S.tab === 'java' ? (S.where === 'file' ? `<span class="mono">…/${S.pkg.split('.').slice(-1)[0]}/${S.name}.java</span><span class="chip ok">new</span>` : `<span class="mono">OrderRepository.java</span><span class="chip warn">edit</span>`)
+    : S.tab === 'repo' ? `<span class="mono">OrderRepository.java</span><span class="chip warn">edit</span>` : `<span class="mono">${S.source === 'query' ? 'the query' : 'Order'}</span><span class="chip">${S.source === 'entity' ? 'derived' : isNative() ? 'native' : 'JPQL'}</span>`;
+  let code = S.tab === 'java' ? genJava() : S.tab === 'repo' ? genRepo() : genQuery();
+  if (S.tab === 'java' && S.where === 'nested') code = code.replace(/^package[^]*?\n\n(import[^]*?\n\n)?/, '').split('\n').map((l) => '  ' + l).join('\n').replace(/^/, '// inside OrderRepository\n');
+  $('code').innerHTML = hl(code);
+}
+function renderAll() { renderLeft(); renderMid(); renderRight(); }
+function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); setTimeout(() => e.classList.remove('show'), 2200); }
+
+/* ═══ events ══════════════════════════════════════════════════════════════ */
+function defaultName() {
+  if (S.nameTouched) return;
+  S.name = S.source === 'entity' ? 'OrderRow' : ({ lega: 'LegaRow', open: 'OpenOrderRow', union: 'ActivityRow' })[S.query];
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT') return;
+  const a = b.dataset.act, v = b.dataset.v;
+  if (a === 'source') { S.source = v; defaultName(); }
+  else if (a === 'kind') { S.kind = v; }
+  else if (a === 'query') { S.query = v; defaultName(); }
+  else if (a === 'audit') S.audit = v;
+  else if (a === 'nest') S.nested[v] = !S.nested[v];
+  else if (a === 'tab') { S.tab = v; renderRight(); return; }
+  renderAll();
+});
+document.addEventListener('change', (e) => {
+  const t = e.target, a = t.dataset.act;
+  if (a === 'prop') { t.checked ? S.eSel.add(t.dataset.v) : S.eSel.delete(t.dataset.v); }
+  else if (a === 'inh') { t.checked ? S.inherit.add(t.dataset.v) : S.inherit.delete(t.dataset.v); }
+  else if (a === 'on') { const r = ownRows().find((x) => x.key === t.dataset.v); if (r.key.startsWith('c')) r.on = t.checked; else t.checked ? S.eSel.add(r.key) : S.eSel.delete(r.key); }
+  else if (a === 'rewrite') S.rewrite = t.checked;
+  else if (a === 'apply') S.applyMethod = t.checked;
+  else if (a === 'dto') S.withDto = t.checked;
+  else if (a === 'dtoEntity') S.dtoEntity = t.checked;
+  else if (t.id === 'ppkg') S.pkg = t.value;
+  else if (t.id === 'pwhere') S.where = t.value;
+  else if (t.id === 'plombok') S.lombok = t.value;
+  else return;
+  renderAll();
+});
+document.addEventListener('input', (e) => {   // typing must not rebuild the table, or the caret is lost
+  const t = e.target, a = t.dataset.act;
+  if (t.id === 'pname') { S.name = t.value; S.nameTouched = true; t.classList.toggle('err', TAKEN.has(S.name)); }
+  else if (t.id === 'pfilter') { S.filter = t.value; const p = t.selectionStart; renderLeft(); const n = $('pfilter'); n.focus(); n.setSelectionRange(p, p); return; }
+  else if (a === 'name' || a === 'type') {
+    const r = ownRows().find((x) => x.key === t.dataset.v);
+    if (r.key.startsWith('c')) r[a] = t.value; else (S.eOver[r.key] || (S.eOver[r.key] = {}))[a] = t.value;
+    if (a === 'type') r.inferred = r.inferred && t.value === r.type;
+  } else return;
+  renderChecks(); renderRight();
+});
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !$('create').disabled) { e.preventDefault(); toast('Mock — would write the files and apply the edit as one undoable change.'); } });
+$('create').addEventListener('click', () => toast('Mock — would write the files and apply the edit as one undoable change.'));
+$('themeBtn').addEventListener('click', () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'light' ? 'dark' : 'light'; });
+$('notesBtn').addEventListener('click', () => $('notes').classList.toggle('open'));
+
+/* ═══ "what changes" panel ════════════════════════════════════════════════ */
+$('notes').innerHTML = `
+<h2>Projection 2.0 — cosa cambia</h2>
+<p>Oggi la projection è un ramo della modale “Generate” con tre campi e una textarea. Qui diventa una modale dedicata, a tre colonne che si leggono da sinistra a destra: <b>da dove</b> arrivano le colonne, <b>che forma</b> hanno, <b>cosa viene scritto</b>. Il risultato si aggiorna a ogni tasto.</p>
+<h3>Cosa si può generare</h3>
+<table><thead><tr><th>Forma</th><th>Quando</th><th>Note</th></tr></thead><tbody>
+<tr><td><b>Interface</b></td><td>caso normale con Spring Data</td><td>chiusa (solo getter) → select limitata ai campi. Relazione “nested” = interfaccia annidata, resta chiusa.</td></tr>
+<tr><td><b>Record</b></td><td>DTO immutabile</td><td>Con <code>implements</code> di projection scrive i ponti <code>getX()</code>, perché il record espone <code>x()</code>.</td></tr>
+<tr><td><b>Class</b></td><td>DTO classico</td><td>Java semplice, oppure Lombok <code>@Value</code> / <code>@Getter @AllArgsConstructor</code>.</td></tr></tbody></table>
+<h3>DTO e projection insieme</h3>
+<p>“Extends / implements existing projections”: interface che estende N interfacce, oppure record/class che le implementano. Le proprietà ereditate compaiono nella tabella (bloccate, con il nome del genitore); una colonna già coperta non viene ripetuta; se due genitori (o un genitore e una colonna) dichiarano lo stesso nome con tipo diverso c'è un errore e il pulsante resta spento.</p>
+<p><b>Limite onesto:</b> un DTO che implementa l'interfaccia <i>non</i> può essere il tipo di ritorno di un metodo che dichiara l'interfaccia — Spring crea il proxy, non istanzia la tua classe. Il DTO serve dove l'interfaccia è il <i>parametro/tipo atteso</i>, o come ritorno con costruttore (<code>select new</code>) / derived query.</p>
+<h3>Query native</h3>
+<p>Spring Data non costruisce una classe da un risultato nativo. Per class/record su query nativa Bennu scrive anche una piccola interfaccia <code>XProjection</code> e un <code>static from(XProjection)</code>; il metodo repository restituisce l'interfaccia.</p>
+<h3>Altre cose nuove</h3>
+<ul>
+<li>Colonne rinominate su una query: riscrive gli alias nella query (default) oppure usa <code>@Value</code> (projection aperta, con avviso).</li>
+<li>“Return the projection from <code>findOpen()</code>”: cambia il tipo di ritorno del metodo esistente da <code>Object[]</code>, in un'unica modifica annullabile.</li>
+<li>Colonne <code>NULL as x</code>: badge “no type” con la scelta del tipo, oppure “inferred” dall'altro ramo di una UNION.</li>
+<li>Scheda <b>Query</b>: la query finale (alias riscritti o <code>select new …</code>); scheda <b>Repository</b>: prima/dopo.</li>
+<li>Controlli live: nome già esistente, keyword Java, doppioni, conflitti di tipo.</li>
+<li>Tutto da tastiera: <kbd>Ctrl+Enter</kbd> crea; il filtro delle proprietà accetta digitazione diretta.</li></ul>
+<h3>Fuori da questa bozza</h3>
+<ul><li>Analisi vera della textarea (qui solo i tre preset), proiezioni da tabella/vista Picus, scorciatoia dall'editor su un <code>@Query</code>.</li></ul>`;
+
+defaultName();
+renderAll();
+</script>
+</body>
+</html>

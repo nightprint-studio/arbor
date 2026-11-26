@@ -28,6 +28,7 @@
   import DataCellValue from '$lib/components/shared/ui/DataCellValue.svelte';
   import { tooltip } from '$lib/actions/tooltip';
   import type { CellValue } from '$lib/types/picus';
+  import { hexSize, isHexBytea } from './bytea';
 
   interface Props {
     value: CellValue;
@@ -44,6 +45,8 @@
      * and reads the real value only when asked.
      */
     masked?: boolean;
+    /** The column's declared type — lets a `bytea` that arrived printed as `\x…` be recognised. */
+    columnType?: string;
     /** The user asked to see a masked value. */
     onReveal?: () => void;
     /** Enter, or Ctrl+Enter for `null`. */
@@ -56,6 +59,7 @@
     edited,
     editing = false,
     masked = false,
+    columnType = '',
     onReveal,
     onCommit,
     onCancel,
@@ -67,6 +71,9 @@
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} kB`;
     return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   }
+
+  /** A `bytea` the server did not mask, so it came back as hex: shown as its size, opened like a masked one. */
+  const printedBytes = $derived(!masked && !editing && edited === undefined && isHexBytea(value, columnType));
 
   const touched = $derived(edited !== undefined);
   /** What the cell shows: the pending value where there is one. */
@@ -116,6 +123,16 @@
       <span>{size(Number(value) || 0)}</span>
     </button>
   {/if}
+{:else if printedBytes}
+  <button
+    type="button"
+    class="rc-lob"
+    onclick={() => onReveal?.()}
+    use:tooltip={{ content: 'Binary value — open it to read it as text or hex, or to save it to a file' }}
+  >
+    <Paperclip size={10} />
+    <span>{size(hexSize(String(value)))}</span>
+  </button>
 {:else if editing}
   <input
     bind:this={input}

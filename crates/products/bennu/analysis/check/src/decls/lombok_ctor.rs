@@ -82,14 +82,14 @@ pub fn lombok_constructor_clash_nodes(nodes: &[Node], source: &str) -> Vec<Diagn
 }
 
 /// One instance field, as far as the generated constructor cares.
-struct Field {
-    type_text: String,
+pub(crate) struct Field {
+    pub(crate) type_text: String,
     is_final: bool,
     initialised: bool,
     non_null: bool,
 }
 
-fn instance_fields(body: Node, bytes: &[u8]) -> Vec<Field> {
+pub(crate) fn instance_fields(body: Node, bytes: &[u8]) -> Vec<Field> {
     let mut out = Vec::new();
     let mut c = body.walk();
     for m in body.named_children(&mut c).filter(|m| m.kind() == "field_declaration") {
@@ -112,6 +112,16 @@ fn instance_fields(body: Node, bytes: &[u8]) -> Vec<Field> {
         }
     }
     out
+}
+
+/// The parameter types of the constructor `@AllArgsConstructor` writes — and so of the one `@With` calls.
+pub(crate) fn all_args_types(fields: &[Field]) -> Vec<String> {
+    generated(fields, Takes::All)
+}
+
+/// The parameter types of the constructor `@RequiredArgsConstructor` writes.
+pub(crate) fn required_args_types(fields: &[Field]) -> Vec<String> {
+    generated(fields, Takes::Required)
 }
 
 fn generated(fields: &[Field], takes: Takes) -> Vec<String> {

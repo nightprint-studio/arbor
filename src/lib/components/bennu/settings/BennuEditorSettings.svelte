@@ -16,6 +16,8 @@
   import RadioGroup from '$lib/components/shared/ui/RadioGroup.svelte';
   import Select from '$lib/components/shared/ui/Select.svelte';
   import Toggle from '$lib/components/shared/ui/Toggle.svelte';
+  import SettingsSplit from '$lib/components/shared/ui/SettingsSplit.svelte';
+  import EditorPreview from './EditorPreview.svelte';
   import {
     bennuSettingsStore, SQL_DIALECTS,
     type IndentStyle, type SqlDialectSetting,
@@ -47,26 +49,6 @@
     { value: 'names', label: 'By context and variable names' },
     { value: 'off', label: 'Only when marked' },
   ];
-
-  /** One indent unit: real tabs when the indent style is tabs, else N spaces — so the preview's
-   *  indentation tracks the settings above it faithfully. */
-  const indentUnit = $derived(s.indentStyle === 'tabs' ? '\t' : ' '.repeat(s.tabSize));
-
-  const editorSnippet = $derived.by(() => {
-    const i = indentUnit;
-    const raw = [
-      'void demo() {',
-      `${i}int total = compute();`,
-      `${i}${i}// nested`,
-      '}',
-    ].join('\n');
-    // showWhitespace → the same dot/arrow glyphs the editor would draw. Preview-only, so the real
-    // source text is never mutated.
-    if (!s.showWhitespace) return raw;
-    return raw.replace(/\t/g, '→').replace(/ /g, '·');
-  });
-
-  const editorRuler = $derived(s.rightMargin > 0);
 
   const caretStyleOptions = [
     { value: 'line', label: 'Line' },
@@ -112,6 +94,7 @@
   <p>How source is rendered and how the Tab key indents.</p>
 </div>
 
+<SettingsSplit>
 <div class="card">
   <div class="card-section-title"><TextCursorInput size={12} /> Appearance</div>
   <FormRow label="Font size" description="Point size of the editor's monospaced text.">
@@ -135,15 +118,6 @@
   </FormRow>
   <FormRow label="Sticky scroll" description="Pin the enclosing class and method signatures to the top while scrolling. Applies on the next file opened.">
     <Toggle checked={s.stickyScroll} onchange={(v) => s.setStickyScroll(v)} ariaLabel="Sticky scroll" />
-  </FormRow>
-  <FormRow label="Inlay hints" description="Draw the parameter name in front of each argument that doesn't already say what it is, and the type a `var` was inferred as. Not part of the file — they can't be selected or copied.">
-    <Toggle checked={s.inlayHints} onchange={(v) => s.setInlayHints(v)} ariaLabel="Inlay hints" />
-  </FormRow>
-  <FormRow label="Usage counts" description="Draw how many places use each class, method and field above it, and fade the name of one nothing reaches. Java only — it is the whole-project reference index answering, so it says nothing until the index is built. A member carrying an annotation, one that overrides something, and main are never faded: a framework can reach any of them by name, and an index cannot see that.">
-    <Toggle checked={s.usageCounts} onchange={(v) => s.setUsageCounts(v)} ariaLabel="Usage counts" />
-  </FormRow>
-  <FormRow label="Profiler hints" description="Draw the profiler's numbers where they belong: after each measured method (share of CPU, self time, allocations) and as a heat bar beside the hot lines. Nothing is drawn until you have recorded a profile; numbers from before your last edit of the file are shown dimmed.">
-    <Toggle checked={s.profilerHints} onchange={(v) => s.setProfilerHints(v)} ariaLabel="Profiler hints" />
   </FormRow>
   <FormRow label="Imber button" description="Show Imber's ✦ button by the caret: above the selected text, and on a doc comment, where it offers to improve, check or translate it. Off, nothing is drawn in the text; Imber stays one shortcut or palette entry away.">
     <Toggle checked={s.askChip} onchange={(v) => s.setAskChip(v)} ariaLabel="Imber button" />
@@ -251,13 +225,16 @@
   </FormRow>
 </div>
 
+{#snippet preview()}
 <div class="card">
   <div class="card-section-title"><TextCursorInput size={12} /> Preview</div>
-  <div class="set-snippet-wrap">
-    {#if editorRuler}
-      <!-- Margin guide: a thin rule at the configured column, tabSize-relative -->
-      <span class="set-snippet-ruler" style="left: calc({s.rightMargin}ch + 12px);" aria-hidden="true"></span>
-    {/if}
-    <pre class="set-snippet" style="tab-size: {s.tabSize};" aria-label="Editor preview">{editorSnippet}</pre>
-  </div>
+  <EditorPreview
+    fontSize={s.fontSize} lineNumbers={s.showLineNumbers} problemMarkers={s.showProblemMarkers}
+    changeMarkers={s.showChangeMarkers} currentLine={s.highlightCurrentLine} indentGuides={s.indentGuides}
+    stickyScroll={s.stickyScroll} overview={s.minimap} wordWrap={s.wordWrap} whitespace={s.showWhitespace}
+    rightMargin={s.rightMargin} tabSize={s.tabSize} tabs={s.indentStyle === 'tabs'}
+    caretStyle={s.caretStyle} caretWidth={s.caretWidth} caretBlink={s.caretBlink} caretColor={s.caretColor}
+  />
 </div>
+{/snippet}
+</SettingsSplit>

@@ -83,6 +83,23 @@ function pageFiles(dir, prefix = '') {
     .sort();
 }
 
+/** The docs panel's id of each page file (`Refactoring.svelte` → `refactoring`), read from the panel's own imports and
+ *  section map — what the short commands open a page by. */
+function panelIds() {
+  const panel = fs.readFileSync(path.join(root, 'src/lib/components/bennu/BennuDocsPanel.svelte'), 'utf8');
+  const fileOf = new Map([...panel.matchAll(/import\s+(\w+)\s+from\s+'\.\/docs\/([^']+\.svelte)'/g)].map((m) => [m[1], m[2]]));
+  const ids = new Map();
+  for (const m of panel.matchAll(/^\s*'([a-z0-9-]+)':\s*(\w+),/gm)) {
+    const file = fileOf.get(m[2]);
+    if (file && !ids.has(file)) ids.set(file, m[1]);
+  }
+  // Imber's pages are listed in their own file, not imported one by one
+  const imber = JSON.parse(fs.readFileSync(path.join(docsDir, 'imber/imber-pages.json'), 'utf8'));
+  for (const p of imber) ids.set(`imber/${p.file}.svelte`, p.id);
+  return ids;
+}
+
+const ids = panelIds();
 const pages = pageFiles(docsDir);
 const chunks = [];
 for (const file of pages) {
@@ -90,6 +107,17 @@ for (const file of pages) {
   const text = toText(html);
   const h1 = text.match(/^\u0001H1 (.*)$/m)?.[1];
   const page = h1 ?? file.replace(/\.svelte$/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+  const id = ids.get(file);
+  chunks.push(...chunksOf(page, text).map((c) => (id ? { ...c, id } : c)));
+}
+
+// Arbor's own pages (the shell every product shares: settings, plugins, Git): searched too, shown without a page to open
+// in Bennu's panel.
+const sharedDir = path.join(root, 'src/lib/components/shared/docs');
+for (const file of fs.readdirSync(sharedDir).filter((f) => f.endsWith('.svelte')).sort()) {
+  const text = toText(fs.readFileSync(path.join(sharedDir, file), 'utf8'));
+  const h1 = text.match(/^\u0001H1 (.*)$/m)?.[1];
+  const page = `Arbor › ${h1 ?? file.replace(/\.svelte$/, '').replace(/([a-z])([A-Z])/g, '$1 $2')}`;
   chunks.push(...chunksOf(page, text));
 }
 

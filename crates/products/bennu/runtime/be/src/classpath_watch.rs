@@ -193,6 +193,20 @@ fn tick() {
     }
 }
 
+
+/// Whether the dependency jars of `root` are no longer the ones its index was built against — the
+/// classpath epoch now is not the one the watcher last recorded for it.
+///
+/// For callers that must choose between touching only the project's own files and rebuilding what is
+/// resolved against the classpath (a compile just finished: if no jar moved, the dependency tier is
+/// still right and only sources can have changed). A root never seen by the watcher has no baseline
+/// and a project with no resolved jars has nothing that can have moved, so both answer `false`.
+pub(crate) fn jars_moved(root: &str, jdk: &str, jars: &[String]) -> bool {
+    if jars.is_empty() {
+        return false;
+    }
+    peek(&SEEN, root).is_some_and(|recorded| recorded != classpath_epoch(jdk, jars))
+}
 /// Whether a modification `stamp` (seconds since the epoch) is old enough that nothing is likely
 /// still writing it. A clock that disagrees with the filesystem reads as "settled", which is the
 /// direction that reacts rather than the one that goes quiet.
@@ -251,6 +265,25 @@ mod tests {
         assert_eq!(peek(&M, "/q"), None);
         remember(&M, "/q", 7);
         assert_eq!(peek(&M, "/q"), Some(7));
+    }
+
+    /// A compile that moved no jar leaves the library tier alone; one that rewrote a jar does not. A root
+    /// the watcher never saw has no baseline, so nothing can have "moved" from it.
+    #[test]
+    fn jars_moved_compares_the_current_epoch_with_the_recorded_one() {
+        let jar = std::env::temp_dir().join(format!("bennu-jars-moved-{}.jar", std::process::id()));
+        std::fs::write(&jar, b"one").unwrap();
+        let jars = vec![jar.to_string_lossy().to_string()];
+        let root = format!("/tmp/bennu-jars-moved-{}", std::process::id());
+
+        assert!(!jars_moved(&root, "21", &jars), "no baseline yet");
+        remember(&SEEN, &root, classpath_epoch("21", &jars));
+        assert!(!jars_moved(&root, "21", &jars), "the jar is as it was");
+        assert!(!jars_moved(&root, "21", &[]), "no jars, nothing can have moved");
+
+        std::fs::write(&jar, b"a longer file than before").unwrap();
+        assert!(jars_moved(&root, "21", &jars), "the jar was rewritten");
+        let _ = std::fs::remove_file(&jar);
     }
 
     /// A file written a moment ago may still be being written; one written long ago is not.

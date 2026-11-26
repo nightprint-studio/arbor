@@ -76,6 +76,19 @@ pub fn placeholders(text: &str) -> Vec<Placeholder> {
     out
 }
 
+/// Every occurrence of a placeholder in `text`, not deduplicated — for a caller that has to touch each
+/// place one is written, rather than know which exist.
+pub fn placeholders_all(text: &str) -> Vec<Placeholder> {
+    scan(text)
+        .into_iter()
+        .filter(|(_, _, kind)| *kind == "param")
+        .map(|(start, end, _)| {
+            let raw = &text[start..end];
+            Placeholder { name: raw[1..].to_string(), positional: raw.starts_with('?'), start, end }
+        })
+        .collect()
+}
+
 /// Words after which the NEXT one is a name the project chose, not part of the language.
 ///
 /// Without this, an entity called `Order` — or a table called `Group`, or `Case`, or `Set` — is

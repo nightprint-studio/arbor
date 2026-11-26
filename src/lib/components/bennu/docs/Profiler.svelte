@@ -130,7 +130,7 @@
   A <strong>line</strong> that stands out — on CPU, on allocation or on waiting — is labelled in place, on the line that causes it (<code>12% CPU · 4.2 MB alloc · 1.2 s wait</code>; allocation and wait include what the line calls), and a gutter bar
   marks the others. Both are coloured on the same yellow / orange / red scale as the tables, by the worst of the three, and grey while nothing stands out; changing the thresholds redraws them. An allocation is credited to the nearest
   method of your project, not to the JDK code that performed it. Hover for the details. Matching is by qualified name from the current text of the file, so the marks follow the code while you edit; if the file changed after the recording they
-  are drawn dimmed and labelled stale. The eye button in the panel header, <strong>Profiler: show / hide the numbers in the editor</strong> in the palette, or <em>Settings › Editor › Profiler hints</em> turns them on and off.
+  are drawn dimmed and labelled stale. The eye button in the panel header, <strong>Profiler: show / hide the numbers in the editor</strong> in the palette, or <em>Settings › Java › Editor aids › Profiler hints</em> turns them on and off.
 </p>
 
 <h2>Sampling interval</h2>

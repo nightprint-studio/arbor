@@ -53,6 +53,21 @@ export interface JpaFormModel {
   lifecycle: [string, string][];
   /** The relation annotations an attribute may carry. */
   relations: string[];
+  /** The queries the project already has, so a projection can be made from one of them. */
+  queries: JpaExistingQuery[];
+}
+
+/** A query the project already holds: a repository's `@Query`, or a named query whose text could be read. */
+export interface JpaExistingQuery {
+  /** `OrderRepository.findOpen`, or the named query's own name. */
+  label: string;
+  /** `@Query`, `@NamedQuery`, `@NamedNativeQuery`, … */
+  kind: string;
+  text: string;
+  native: boolean;
+  /** The entity of the repository it is written in; empty for a named query. */
+  entity: string;
+  file: string;
 }
 
 /** One comparison the query builder offers.
@@ -123,6 +138,9 @@ export interface JpaInsertion {
   /** Byte offset in that file's current text. */
   offset: number;
   text: string;
+  /** More insertions the text needs in the same file (its `import` lines), at offsets in the same
+   *  current text — applied together with this one. */
+  imports: { offset: number; text: string }[];
 }
 
 /** What a generation produced. Both halves when both are honest — a projection is genuinely
@@ -204,12 +222,14 @@ export interface JpaGenerateRequest {
   kind:
     | 'repository'
     | 'projection'
+    | 'projection-query'
     | 'query-method'
     | 'attribute'
     | 'named-query'
     | 'lifecycle'
     | 'modify-method';
-  /** Fully-qualified or simple entity name. */
+  /** Fully-qualified or simple entity name. For `projection-query` it is only the fallback: the
+   *  entity the query reads decides the package and the types. */
   entity: string;
   base?: string;
   /** The name being given: the projection interface, the named query, the callback method. */
@@ -223,13 +243,197 @@ export interface JpaGenerateRequest {
   modify?: JpaModifySpec;
   /** For `lifecycle`: which callback. */
   event?: string;
-  /** For `named-query`: the JPQL. Empty gets a skeleton. */
+  /** For `named-query`: the JPQL. Empty gets a skeleton. For `projection-query`: the query (JPQL or
+   *  native SQL) whose select list becomes the properties. */
   text?: string;
   source_root?: string;
   /** The buffer a file is open in, as `[path, live text]`. Used instead of what is on disk when
    *  the insertion targets that path — an offset from a stale disk copy lands somewhere else
    *  entirely in a buffer with unsaved edits. */
   open?: [string, string];
+}
+
+/** One repository method compared with the projection it returns. */
+export interface JpaAuditView {
+  method: string;
+  projection: string;
+  native: boolean;
+  rows: JpaAuditRow[];
+}
+
+export interface JpaAuditRow {
+  /** `getCreatedAt`; empty for a column no getter reads. */
+  getter: string;
+  property: string;
+  getter_type: string;
+  /** As the query writes it; empty when there is none. */
+  column: string;
+  column_type: string;
+  level: 'ok' | 'info' | 'warning';
+  code: string;
+  message: string;
+  fix: { label: string; edits: { start: number; end: number; new_text: string }[] } | null;
+}
+
+/** Every `@Query` method of a repository file against the projection it returns — the table form of
+ *  the editor's diagnostics. Reads `source` (the editor's live text), not the disk; the edits of a fix
+ *  are offsets into exactly that text. Wire: `bennu_jpa_projection_audit`. */
+export function jpaProjectionAudit(root: string, file: string, source: string): Promise<JpaAuditView[]> {
+  return bennu('bennu_jpa_projection_audit', { args: { root, file, source } });
+}
+
+// ── The Projection modal ────────────────────────────────────────────────────────────────
+
+/** How near a query is to where the modal was opened. */
+export type JpaQueryScope = 'repository' | 'entity' | 'project';
+
+/** A query the project already has, offered as the source of a projection. */
+export interface JpaQuerySource {
+  /** `OrderRepository.findOpen`, or the named query's own name. */
+  label: string;
+  /** The method of a repository query; empty for a named one. */
+  method: string;
+  /** The repository it is written in (fully qualified); empty for a named query. */
+  repository: string;
+  kind: string;
+  text: string;
+  native: boolean;
+  scope: JpaQueryScope;
+  entity: string;
+  file: string;
+}
+
+/** A projection interface another one can extend, with everything it exposes. */
+export interface JpaProjectionSource {
+  simple: string;
+  fqcn: string;
+  package: string;
+  members: { name: string; type_text: string }[];
+}
+
+/** What surrounds the place the modal was opened from. */
+export interface JpaProjectionSources {
+  /** The repository the file is (fully qualified); empty when it is not one. */
+  repository: string;
+  /** The entity to start from (fully qualified); empty when nothing resolved. */
+  entity: string;
+  /** Nearest first: the repository's own, then the entity's, then the project's. */
+  queries: JpaQuerySource[];
+  projections: JpaProjectionSource[];
+  /** Packages a projection could live in, the entity's own first. */
+  packages: string[];
+  /** The source folder the entity's package sits under — what a package is relative to; empty when unknown. */
+  source_root: string;
+}
+
+/** Wire: `bennu_jpa_projection_sources`. */
+export function jpaProjectionSources(root: string, file?: string | null, entity?: string): Promise<JpaProjectionSources> {
+  return bennu('bennu_jpa_projection_sources', { args: { root, file: file ?? undefined, entity } });
+}
+
+export interface JpaQueryColumn {
+  /** The select item as written, without its alias. */
+  source: string;
+  name: string;
+  type_text: string;
+  /** Why the type is `Object`, when it is. */
+  note: string | null;
+}
+
+export interface JpaQueryAnalysis {
+  columns: JpaQueryColumn[];
+  /** The entity the query reads (simple name); empty when none the model knows. */
+  entity: string;
+  native: boolean;
+  /** The query as read — the Java it was pasted in is gone. */
+  text: string;
+}
+
+/** The columns of a query, bare or pasted with its `@Query(…)`. A rejection is a sentence about the
+ *  query, not a failure. Wire: `bennu_jpa_projection_analyse`. */
+export function jpaProjectionAnalyse(root: string, text: string, native?: boolean): Promise<JpaQueryAnalysis> {
+  return bennu('bennu_jpa_projection_analyse', { args: { root, text, native } });
+}
+
+export type JpaProjectionShape = 'interface' | 'record' | 'class';
+export type JpaLombok = 'none' | 'value' | 'getset';
+
+/** One property of the projection, as the modal's table holds it. */
+export interface JpaPlanProperty {
+  /** Where it comes from, as written: a select item, or an entity path. */
+  source: string;
+  name: string;
+  type_text: string;
+  /** The name the query gives the column; empty for a property read from the entity. */
+  column: string;
+  /** What the query says the column's type is. */
+  column_type: string;
+  /** The entity path of a property read from the entity (`customer.name`); empty for a column. */
+  path: string;
+  note: string;
+  include: boolean;
+}
+
+export interface JpaPlanQuery {
+  text: string;
+  native: boolean;
+  repository: string;
+  method: string;
+}
+
+export interface JpaPlanSpec {
+  name: string;
+  package: string;
+  shape: JpaProjectionShape;
+  lombok: JpaLombok;
+  /** Simple names of existing projection interfaces. */
+  extends: string[];
+  properties: JpaPlanProperty[];
+  /** Written inside the repository instead of in a file of its own. */
+  nested: boolean;
+  /** Interface only: also a record `<Name>Dto` with `static from(<Name> p)`. */
+  dto: boolean;
+  /** Re-spell the query's aliases as the properties are named. */
+  rewrite_aliases: boolean;
+  query: JpaPlanQuery | null;
+  /** Interface only: write `from(<this interface>)` into this existing DTO (fully qualified) instead of a new one. */
+  link_dto?: string;
+}
+
+export interface JpaPlanArgs {
+  root: string;
+  entity: string;
+  repository?: string;
+  /** The buffer a file is open in, as `[path, live text]`. */
+  open?: [string, string];
+  spec: JpaPlanSpec;
+}
+
+export interface JpaPlanCheck {
+  level: 'error' | 'warning' | 'info' | 'ok';
+  message: string;
+}
+
+/** What the modal would write for the choices made so far. */
+export interface JpaProjectionPlan {
+  /** Files to create. */
+  files: { path: string; content: string }[];
+  /** Text to add to the repository, when the projection is nested in it. */
+  insertion: JpaInsertion | null;
+  /** Edits to existing files — the re-spelled aliases. Offsets are in the text sent as `open`/read from disk. */
+  edits: { file: string; start: number; end: number; new_text: string }[];
+  java: string;
+  repository: string;
+  query: string;
+  checks: JpaPlanCheck[];
+  summary: string;
+  /** Something is wrong enough that writing it would be a mistake. */
+  blocked: boolean;
+}
+
+/** Wire: `bennu_jpa_projection_plan`. */
+export function jpaProjectionPlan(args: JpaPlanArgs): Promise<JpaProjectionPlan> {
+  return bennu('bennu_jpa_projection_plan', { args });
 }
 
 /** The entities, their addressable properties, the existing repositories, and the vocabulary the
@@ -242,4 +446,18 @@ export function jpaFormModel(root: string): Promise<JpaFormModel> {
  *  Wire: `bennu_jpa_generate`. */
 export function jpaGenerate(req: JpaGenerateRequest): Promise<JpaGenerated> {
   return bennu('bennu_jpa_generate', { args: req });
+}
+
+/** A class or record of the project a projection could be linked to. */
+export interface JpaDtoCandidate {
+  fqcn: string;
+  simple: string;
+  kind: 'class' | 'record';
+  package: string;
+}
+
+/** The project's classes and records that are not entities or repositories — the DTOs a projection can
+ *  be linked to, the ones named like a DTO first. Wire: `bennu_jpa_projection_dtos`. */
+export function jpaProjectionDtos(root: string): Promise<JpaDtoCandidate[]> {
+  return bennu('bennu_jpa_projection_dtos', { args: { root } });
 }

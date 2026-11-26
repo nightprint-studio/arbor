@@ -59,6 +59,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::index_service::resolve_index_encoding;
 
+// The Projection modal's three verbs: what is near, what a query holds, what would be written.
+mod jpa_projection;
+
 /// Directories never worth walking for framework config.
 const SKIP_DIRS: &[&str] = &["target", "node_modules", ".git", ".idea", ".arbor"];
 
@@ -1193,10 +1196,80 @@ pub fn taglib_catalog_for(file: &str) -> Option<Arc<bennu_jsp::prelude::TaglibCa
 /// `bennu_diagnostics` (so squiggles arrive through the one pipe the editor already
 /// listens to) and exposed here for a panel that wants them on their own.
 pub fn diagnostics_for(file: &str, source: Option<&str>) -> Vec<Diagnostic> {
-    with_file(
-        &FileArgs { file: file.to_string(), source: source.map(str::to_string), offset: 0 },
-        |r, ctx| r.diagnostics(ctx),
-    )
+    let args = FileArgs { file: file.to_string(), source: source.map(str::to_string), offset: 0 };
+    let mut out = with_file(&args, |r, ctx| r.diagnostics(ctx));
+    out.extend(library_converter_diagnostics(&args));
+    out
+}
+
+/// `@Convert(converter = X.class)` where `X` lives in a **library**: the JPA model only holds the
+/// project's own converters, so it cannot judge this one. The classpath can — the converter's
+/// `AttributeConverter<A, D>` is in its class file, with the arguments it inherits through a base
+/// class already bound — so the comparison with the field's type is made here, with the model's own
+/// rule ([`bennu_jpa::prelude::attribute_mismatch`]). Anything that does not resolve stays silent.
+fn library_converter_diagnostics(args: &FileArgs) -> Vec<Diagnostic> {
+    use bennu_java::prelude::{walk, Import, TypeRef};
+
+    if !args.file.to_ascii_lowercase().ends_with(".java") {
+        return Vec::new();
+    }
+    let Some(slot) = FrameworkService::global().slot_for_file(&args.file) else { return Vec::new() };
+    let Some(jpa) = slot.jpa.as_ref() else { return Vec::new() };
+    let Some(text) = args.text() else { return Vec::new() };
+    // Cheap reject before any parse: most files carry no `@Convert`.
+    if !text.contains("@Convert") {
+        return Vec::new();
+    }
+    let Some(facts) = bennu_jpa::prelude::scan_java(&args.file, &text) else { return Vec::new() };
+    let unit = bennu_jpa::prelude::JavaUnit { facts, text };
+    let uses = bennu_jpa::prelude::external_convert_uses(&jpa.model(), &unit);
+    if uses.is_empty() {
+        return Vec::new();
+    }
+    let Some(resolver) = crate::index_service::IndexService::global().caret_resolver_for(&args.file) else {
+        return Vec::new();
+    };
+    let imports: Vec<Import> = unit
+        .facts
+        .imports
+        .iter()
+        .map(|i| match i.strip_suffix(".*") {
+            Some(package) => Import { span: None, path: package.to_string(), star: true, static_: false },
+            None => Import { span: None, path: i.clone(), star: false, static_: false },
+        })
+        .collect();
+
+    let mut out = Vec::new();
+    for u in uses {
+        let binary = if u.converter.contains('.') {
+            Some(u.converter.replace('.', "/")).filter(|b| resolver.members_of(b).is_some())
+        } else {
+            resolver.resolve_simple_name(&u.converter, &imports)
+        };
+        let Some(binary) = binary else { continue };
+        let found = walk(&*resolver, &TypeRef::simple(binary), |a| {
+            let name = a.ty.binary_name.as_str();
+            (name.ends_with("/persistence/AttributeConverter")).then(|| a.ty.clone())
+        })
+        .found;
+        // Raw (`implements AttributeConverter`) says nothing about the types.
+        let Some([attribute, _column]) = found.as_ref().map(|t| t.type_args.as_slice()).and_then(|a| <&[TypeRef; 2]>::try_from(a).ok()) else {
+            continue;
+        };
+        let attribute_simple = attribute.binary_name.rsplit(['/', '$']).next().unwrap_or(&attribute.binary_name);
+        if !bennu_jpa::prelude::attribute_mismatch(&u.field_type, attribute_simple) {
+            continue;
+        }
+        let converter_simple = u.converter.rsplit('.').next().unwrap_or(&u.converter);
+        out.push(Diagnostic {
+            message: bennu_jpa::prelude::mismatch_message(converter_simple, attribute_simple, &u.field, &u.field_type),
+            severity: "error".to_string(),
+            code: bennu_jpa::prelude::MISMATCH_CODE.to_string(),
+            start: u.start,
+            end: u.end,
+        });
+    }
+    out
 }
 
 /// Framework-contributed Alt+Enter offers at a caret. Called by the `intentions` domain, so a
@@ -1335,6 +1408,23 @@ pub struct JpaFormModel {
     pub lifecycle: Vec<[String; 2]>,
     /// The relation annotations an attribute may carry.
     pub relations: Vec<String>,
+    /// The queries the project already has — a repository `@Query`, a named query — so a projection
+    /// can be made from one that exists instead of from text pasted in.
+    pub queries: Vec<JpaExistingQuery>,
+}
+
+/// A query the project already holds, offered as the source of a projection.
+#[derive(Serialize, Default)]
+pub struct JpaExistingQuery {
+    /// What to call it in a list: `OrderRepository.findOpen`, or the named query's own name.
+    pub label: String,
+    /// `@Query`, `@NamedQuery`, `@NamedNativeQuery`, `orm.xml` …
+    pub kind: String,
+    pub text: String,
+    pub native: bool,
+    /// The entity of the repository it is written in, empty for a named query.
+    pub entity: String,
+    pub file: String,
 }
 
 #[derive(Serialize, Default)]
@@ -1386,6 +1476,96 @@ pub struct JpaRepoView {
     pub file: String,
 }
 
+#[derive(Deserialize)]
+pub struct JpaAuditArgs {
+    pub root: String,
+    /// The repository file as the editor holds it — the audit reads the live text, not the disk.
+    pub file: String,
+    pub source: String,
+}
+
+/// One repository method compared with the projection it returns.
+#[derive(Serialize, Default)]
+pub struct JpaAuditView {
+    pub method: String,
+    pub projection: String,
+    pub native: bool,
+    pub rows: Vec<JpaAuditRowView>,
+}
+
+#[derive(Serialize, Default)]
+pub struct JpaAuditRowView {
+    /// `getCreatedAt`; empty for a column no getter reads.
+    pub getter: String,
+    pub property: String,
+    pub getter_type: String,
+    /// As the query writes it; empty when there is none.
+    pub column: String,
+    pub column_type: String,
+    /// `ok` | `info` | `warning`.
+    pub level: String,
+    pub code: String,
+    pub message: String,
+    pub fix: Option<JpaAuditFixView>,
+}
+
+#[derive(Serialize, Default)]
+pub struct JpaAuditFixView {
+    pub label: String,
+    pub edits: Vec<JpaAuditEditView>,
+}
+
+/// Byte offsets into the text that was sent, in the shape the editor's edit helper takes.
+#[derive(Serialize, Default)]
+pub struct JpaAuditEditView {
+    pub start: usize,
+    pub end: usize,
+    pub new_text: String,
+}
+
+/// Every `@Query` method of a repository file, compared with the projection it returns.
+///
+/// The same comparison the editor's diagnostics are made from — this is its table form, with the rows
+/// that are fine and the fixes spelled out, for the modal that shows them before anything is changed.
+#[arbor_rpc::handler]
+fn bennu_jpa_projection_audit(_ctx: &BennuState, args: JpaAuditArgs) -> Result<Vec<JpaAuditView>, String> {
+    let Some(ext) = FrameworkService::global().slot(&args.root).and_then(|s| s.jpa.clone()) else {
+        return Ok(Vec::new());
+    };
+    let model = ext.model();
+    let path = args.file.replace('\\', "/");
+    Ok(bennu_jpa::prelude::projection_audits(&model, &path, &args.source)
+        .into_iter()
+        .map(|a| JpaAuditView {
+            method: a.method,
+            projection: a.projection,
+            native: a.native,
+            rows: a
+                .rows
+                .into_iter()
+                .map(|r| JpaAuditRowView {
+                    getter: r.getter,
+                    property: r.property,
+                    getter_type: r.getter_type,
+                    column: r.column,
+                    column_type: r.column_type,
+                    level: r.level.as_str().to_string(),
+                    code: r.code.to_string(),
+                    message: r.message,
+                    fix: r.fix.map(|f| JpaAuditFixView {
+                        label: f.label,
+                        edits: f
+                            .edits
+                            .into_iter()
+                            .map(|e| JpaAuditEditView { start: e.start, end: e.end, new_text: e.text })
+                            .collect(),
+                    }),
+                })
+                .collect(),
+        })
+        .collect())
+}
+
 /// Everything the JPA generation form needs, in one call.
 #[arbor_rpc::handler]
 fn bennu_jpa_form_model(_ctx: &BennuState, args: RootArgs) -> Result<JpaFormModel, String> {
@@ -1435,7 +1615,39 @@ fn bennu_jpa_form_model(_ctx: &BennuState, args: RootArgs) -> Result<JpaFormMode
             .map(|(a, b)| [a.to_string(), b.to_string()])
             .collect(),
         relations: bennu_jpa::prelude::RELATIONS.iter().map(|r| r.to_string()).collect(),
+        queries: existing_queries(&m),
     })
+}
+
+/// Every query the model holds the text of: the `@Query` of each repository method, and each named
+/// query whose text could be read. A projection is made from the select list, so one that is not a
+/// select is offered all the same — choosing it is what reports that it has no columns to name.
+fn existing_queries(m: &bennu_jpa::prelude::JpaModel) -> Vec<JpaExistingQuery> {
+    let mut out: Vec<JpaExistingQuery> = Vec::new();
+    for repo in &m.repositories {
+        for method in &repo.methods {
+            let Some(query) = &method.query else { continue };
+            out.push(JpaExistingQuery {
+                label: format!("{}.{}", repo.simple, method.name),
+                kind: "@Query".to_string(),
+                text: query.text.clone(),
+                native: query.native,
+                entity: repo.entity.clone(),
+                file: repo.file.clone(),
+            });
+        }
+    }
+    for named in m.named_queries.iter().filter(|q| !q.query.trim().is_empty()) {
+        out.push(JpaExistingQuery {
+            label: named.name.clone(),
+            kind: named.origin.clone(),
+            text: named.query.clone(),
+            native: named.native,
+            entity: String::new(),
+            file: named.file.clone(),
+        });
+    }
+    out
 }
 
 /// One mapped field, as the database check needs it: the column it names, not the path a query
@@ -1469,6 +1681,13 @@ pub struct PersistenceEntityView {
     pub simple: String,
     /// `@Table(name = …)`, empty when defaulted.
     pub table: String,
+    /// The entity whose table this one is stored in, when that is not the entity itself — a subclass
+    /// in a `SINGLE_TABLE` hierarchy (the default) lives in its root's table, whatever its own name.
+    /// Empty otherwise.
+    pub table_owner: String,
+    /// Other classes write to the same table (a single-table root with subclasses, or one of them),
+    /// so a column no field of *this* class names is not evidence of a gap.
+    pub table_shared: bool,
     pub kind: String,
     pub file: String,
     pub line: u32,
@@ -1514,10 +1733,17 @@ fn bennu_persistence_model(_ctx: &BennuState, args: RootArgs) -> Result<Persiste
         .iter()
         // An `@Embeddable` is stored inside another entity's table; its fields are not a table.
         .filter(|e| e.kind != "embeddable")
-        .map(|e| PersistenceEntityView {
+        .map(|e| {
+            let (owner, table_shared) = m.table_owner(e);
+            let inherited = owner.fqcn != e.fqcn;
+            PersistenceEntityView {
             fqcn: e.fqcn.clone(),
             simple: e.simple.clone(),
-            table: e.table.clone(),
+            // A subclass stored in its root's table takes the root's `@Table`; its own, if any, is
+            // ignored by the provider under `SINGLE_TABLE`.
+            table: if inherited { owner.table.clone() } else { e.table.clone() },
+            table_owner: if inherited { owner.simple.clone() } else { String::new() },
+            table_shared,
             kind: e.kind.clone(),
             file: e.file.clone(),
             line: e.line,
@@ -1539,6 +1765,7 @@ fn bennu_persistence_model(_ctx: &BennuState, args: RootArgs) -> Result<Persiste
                     line: f.line,
                 })
                 .collect(),
+            }
         })
         .collect();
     let native_queries = m
@@ -1646,8 +1873,8 @@ fn property_paths<'a>(
 #[derive(Deserialize)]
 pub struct JpaGenerateArgs {
     pub root: String,
-    /// `repository` | `projection` | `query-method` | `attribute` | `named-query` |
-    /// `lifecycle` | `modify-method`.
+    /// `repository` | `projection` | `projection-query` | `query-method` | `attribute` |
+    /// `named-query` | `lifecycle` | `modify-method`.
     pub kind: String,
     /// The entity, by fully-qualified or simple name.
     pub entity: String,
@@ -1676,7 +1903,8 @@ pub struct JpaGenerateArgs {
     /// For `lifecycle`: which callback (`PrePersist`, …).
     #[serde(default)]
     pub event: Option<String>,
-    /// For `named-query`: the JPQL. Empty gets a `select … from … ` skeleton.
+    /// For `named-query`: the JPQL. Empty gets a `select … from … ` skeleton. For
+    /// `projection-query`: the query (JPQL or native SQL) whose select list becomes the properties.
     #[serde(default)]
     pub text: Option<String>,
     /// Source root for a generated file. Defaults to `<root>/src/main/java`.
@@ -1820,6 +2048,16 @@ pub struct JpaInsertion {
     /// Byte offset in that file's CURRENT text.
     pub offset: usize,
     pub text: String,
+    /// Other insertions the text needs in the same file — its `import` lines — at offsets in the same
+    /// current text. Applied together with the main one, as one edit.
+    pub imports: Vec<JpaInsertionPart>,
+}
+
+/// One more insertion belonging to a [`JpaInsertion`].
+#[derive(Serialize)]
+pub struct JpaInsertionPart {
+    pub offset: usize,
+    pub text: String,
 }
 
 /// One wire condition → the generator's own. Two forms need it identically; a third would have
@@ -1891,6 +2129,14 @@ fn bennu_jpa_generate(_ctx: &BennuState, args: JpaGenerateArgs) -> Result<JpaGen
             repo.as_ref().map(|(r, t)| (r, t.as_str())),
             &source_root,
         ),
+        "projection-query" => jpa::projection_from_query(
+            &model,
+            entity,
+            args.name.as_deref().unwrap_or("Projection"),
+            args.text.as_deref().unwrap_or(""),
+            repo.as_ref().map(|(r, t)| (r, t.as_str())),
+            &source_root,
+        )?,
         "query-method" => {
             let (r, text) = repo.as_ref().ok_or("a query method needs a repository to live in")?;
             let q = args.query.unwrap_or_default();
@@ -1994,9 +2240,14 @@ fn bennu_jpa_generate(_ctx: &BennuState, args: JpaGenerateArgs) -> Result<JpaGen
 
     Ok(JpaGenerated {
         file: generated.file.map(|f| [f.path, f.content]),
-        insertion: generated
-            .insertion
-            .map(|i| JpaInsertion { file: i.file, offset: i.offset, text: i.text }),
+        insertion: generated.insertion.map(|i| {
+            // A method that binds by `@Param` needs its import, or the file stops compiling.
+            let imports = text_of(&i.file)
+                .and_then(|source| jpa::param_import(&source, &i.text))
+                .map(|(offset, text)| vec![JpaInsertionPart { offset, text }])
+                .unwrap_or_default();
+            JpaInsertion { file: i.file, offset: i.offset, text: i.text, imports }
+        }),
         preview: generated.preview,
         ddl,
     })

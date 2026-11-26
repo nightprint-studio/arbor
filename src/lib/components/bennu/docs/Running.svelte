@@ -161,6 +161,8 @@
   <dt>Its state</dt>
   <dd>A coloured pill at the left of the status row says what the run is doing: green <em>Running</em>, red <em>Debugging</em> while a debugger is attached, amber <em>Paused</em> at a breakpoint, and once it is over a green <em>Finished</em> or a red
     <em>Exited with code …</em>, with its duration. The same state is the glyph on the run's tab, so a strip of several runs shows which is going, which is under the debugger and which failed without opening any of them.</dd>
+  <dt>Rerun and clear</dt>
+  <dd><strong>Rerun this</strong> stops that run and starts it again, into a new tab — the other runs, of any project, are not touched. The eraser <strong>clears the console</strong>: it empties the transcript in front and leaves the run (and its tab) as it is. Both are in the command palette.</dd>
   <dt>The command that ran</dt>
   <dd>On the same row, after the state: one line, cut at the end of the panel, with the whole of it in the tooltip and a copy button — selectable too. the resolved <code>java</code>, VM arguments and class, quoted to paste into a terminal, the classpath summarised as a count. A real classpath does not fit a command line (Windows caps one at 32 767 characters), so it goes in a JDK <strong>argument file</strong>, <code>@«module»/target/bennu-run.args</code> — still exactly what you can paste. A Java 8, with no argument files, gets it through <code>CLASSPATH</code>.</dd>
   <dt>Typing back</dt>

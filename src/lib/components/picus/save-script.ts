@@ -11,6 +11,7 @@ import { toastStore } from '$lib/feedback/stores/toasts.svelte';
 import { picusEditorStore } from '$lib/stores/picus/editor.svelte';
 import { picusProjectStore } from '$lib/stores/picus/project.svelte';
 import { picusTabsStore } from '$lib/stores/picus/tabs.svelte';
+import { formatBeforeSave } from './format-document';
 
 /**
  * Save `path` from whatever the editor currently holds.
@@ -22,6 +23,8 @@ import { picusTabsStore } from '$lib/stores/picus/tabs.svelte';
  * to stop happening silently in other people's editors.
  */
 export async function saveOpenScript(path: string): Promise<string> {
+  // The project style may ask for the script to be formatted first; it never blocks the save.
+  await formatBeforeSave();
   const text = picusEditorStore.active?.getValue();
   if (!path || text === undefined) return '';
 

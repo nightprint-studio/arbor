@@ -129,6 +129,7 @@ pub use crate::call_types::ResolverCallTypes;
 
 // Statement-level help: the ghost `case` after the arms of an enum switch, and the `iter` loop over the
 // array or iterable in scope.
+pub use crate::interface_getters::{interface_site, next_getter_hint, Candidates, InterfaceSite};
 pub use crate::statement_hint::next_case_hint;
 pub use crate::statement_templates::{iter_completion, ITER};
 
@@ -139,3 +140,5 @@ pub use crate::postfix::{postfix_item, postfix_site, PostfixItem, PostfixSite, P
 // Writing a method into the class of the object it was called on — the half that is a function
 // of two strings, so it can be tested without a project.
 pub use crate::create_in::{declares_method, foreign_member_edits, TargetEdit};
+pub use crate::override_completion::{missing_imports, override_completions};
+pub use crate::type_header::header_completions;

@@ -40,6 +40,8 @@ export interface PicusEditorHandle {
   ) => number;
   /** The identifier under the caret, for go-to-definition. */
   wordAtCaret: () => string | null;
+  /** Collapse or expand blocks: the one at the caret, or every one in the document. */
+  fold: (action: 'fold' | 'unfold' | 'foldAll' | 'unfoldAll') => void;
 }
 
 function createEditorStore() {

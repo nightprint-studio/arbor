@@ -790,3 +790,184 @@ fn a_class_without_a_delegate_still_reports_a_method_that_does_not_exist() {
     let errors = p.validate_errors("Use.java");
     assert!(errors.iter().any(|e| e.contains("nope")), "got {errors:?}");
 }
+
+/// What a `@Delegate` file looks like to a caller, in the shapes that decide whether the silence applies.
+fn delegate_errors(owner: &str, extra: &[(&str, &str)]) -> Vec<String> {
+    let mut files = vec![("Bag.java", owner), ("Use.java", "package shop;\npublic class Use { void run(Bag b) { b.add(\"x\"); b.nope(); } }\n")];
+    files.extend_from_slice(extra);
+    Project::new(&files).validate_errors("Use.java")
+}
+
+const BAG_FIELD: &str = "@Delegate private final ArrayList<String> items = new ArrayList<>();";
+
+#[test]
+fn a_delegate_written_with_its_full_name_and_no_other_lombok_import_still_counts() {
+    let owner = "package shop;\nimport java.util.ArrayList;\npublic class Bag {\n    @lombok.experimental.Delegate private final ArrayList<String> items = new ArrayList<>();\n}\n";
+    assert_eq!(delegate_errors(owner, &[]), Vec::<String>::new());
+}
+
+#[test]
+fn a_wildcard_lombok_import_makes_the_delegate_count() {
+    let owner = format!("package shop;\nimport java.util.ArrayList;\nimport lombok.experimental.*;\npublic class Bag {{\n    {BAG_FIELD}\n}}\n");
+    assert_eq!(delegate_errors(&owner, &[]), Vec::<String>::new());
+}
+
+#[test]
+fn a_delegate_that_is_not_lomboks_forwards_nothing_and_the_owner_is_still_checked() {
+    let own = ("Delegate.java", "package shop;\npublic @interface Delegate {}\n");
+    let owner = format!("package shop;\nimport java.util.ArrayList;\npublic class Bag {{\n    {BAG_FIELD}\n}}\n");
+    let errors = delegate_errors(&owner, &[own]);
+    assert!(errors.iter().any(|e| e.contains("nope")), "got {errors:?}");
+}
+
+#[test]
+fn a_delegate_on_a_method_that_takes_parameters_is_not_one() {
+    let owner = "package shop;\nimport java.util.ArrayList;\nimport lombok.experimental.Delegate;\npublic class Bag {\n    @Delegate ArrayList<String> pick(int i) { return null; }\n}\n";
+    let errors = delegate_errors(owner, &[]);
+    assert!(errors.iter().any(|e| e.contains("nope")), "got {errors:?}");
+}
+
+#[test]
+fn a_delegate_on_a_no_argument_method_forwards_like_one_on_a_field() {
+    let owner = "package shop;\nimport java.util.ArrayList;\nimport lombok.experimental.Delegate;\npublic class Bag {\n    @Delegate ArrayList<String> items() { return null; }\n}\n";
+    assert_eq!(delegate_errors(owner, &[]), Vec::<String>::new());
+}
+
+#[test]
+fn a_subclass_of_a_delegating_class_inherits_the_silence() {
+    let owner = format!("package shop;\nimport java.util.ArrayList;\nimport lombok.experimental.Delegate;\npublic class Bag {{\n    {BAG_FIELD}\n}}\n");
+    let sub = ("Sub.java", "package shop;\npublic class Sub extends Bag {}\n");
+    let use_sub = ("Use.java", "package shop;\npublic class Use { void run(Sub s) { s.add(\"x\"); s.size(); } }\n");
+    let p = Project::new(&[("Bag.java", owner.as_str()), sub, use_sub]);
+    assert_eq!(p.validate_errors("Use.java"), Vec::<String>::new());
+}
+
+#[test]
+fn a_delegating_nested_class_is_silent_and_its_enclosing_class_is_not() {
+    let outer = format!(
+        "package shop;\nimport java.util.ArrayList;\nimport lombok.experimental.Delegate;\npublic class Bag {{\n    public static class Inner {{\n        {BAG_FIELD}\n    }}\n    public void own() {{}}\n}}\n"
+    );
+    let use_both = (
+        "Use.java",
+        "package shop;\npublic class Use { void run(Bag.Inner i, Bag b) { i.add(\"x\"); b.own(); b.nope(); } }\n",
+    );
+    let p = Project::new(&[("Bag.java", outer.as_str()), use_both]);
+    let errors = p.validate_errors("Use.java");
+    assert_eq!(errors.len(), 1, "got {errors:?}");
+    assert!(errors[0].contains("nope"), "got {errors:?}");
+}
+
+#[test]
+fn a_delegating_class_still_reports_what_its_own_members_get_wrong() {
+    // The silence is about METHODS the delegate may add. A field nobody declares is not one of them.
+    let owner = format!("package shop;\nimport java.util.ArrayList;\nimport lombok.experimental.Delegate;\npublic class Bag {{\n    {BAG_FIELD}\n}}\n");
+    let use_field = ("Use.java", "package shop;\npublic class Use { int run(Bag b) { return b.missingField; } }\n");
+    let p = Project::new(&[("Bag.java", owner.as_str()), use_field]);
+    let errors = p.validate_errors("Use.java");
+    assert!(errors.iter().any(|e| e.contains("missingField")), "got {errors:?}");
+}
+
+/// A delegate whose target the project declares: the methods it forwards are known, so a method that is
+/// not among them is reported again, the forwarded ones complete, and go-to lands on the real method.
+fn delegating_project() -> Project {
+    Project::new(&[
+        ("Greeter.java", "package shop;\npublic interface Greeter {\n    String greet(String who);\n    int calls();\n}\n"),
+        (
+            "Bag.java",
+            "package shop;\nimport lombok.experimental.Delegate;\npublic class Bag {\n    @Delegate private final Greeter greeter = null;\n}\n",
+        ),
+        ("Use.java", "package shop;\npublic class Use {\n    void run(Bag b) { b.greet(\"x\"); b.calls(); b.nope(); }\n}\n"),
+    ])
+}
+
+#[test]
+fn a_delegate_to_a_project_type_forwards_exactly_its_methods() {
+    let p = delegating_project();
+    let errors = p.validate_errors("Use.java");
+    assert_eq!(errors.len(), 1, "only the method nobody forwards: {errors:?}");
+    assert!(errors[0].contains("nope"), "{errors:?}");
+}
+
+#[test]
+fn the_forwarded_methods_are_offered_after_the_dot() {
+    let p = Project::new(&[
+        ("Greeter.java", "package shop;\npublic interface Greeter {\n    String greet(String who);\n    int calls();\n}\n"),
+        ("Bag.java", "package shop;\nimport lombok.experimental.Delegate;\npublic class Bag {\n    @Delegate private final Greeter greeter = null;\n}\n"),
+        ("Use.java", "package shop;\npublic class Use {\n    void run(Bag b) { b.gr; }\n}\n"),
+    ]);
+    let src = p.source("Use.java");
+    let off = at(src, "b.gr") + "b.gr".len();
+    let labels = p.complete_labels("Use.java", off);
+    assert!(labels.iter().any(|l| l == "greet"), "{labels:?}");
+}
+
+#[test]
+fn go_to_on_a_forwarded_method_lands_on_the_method_it_forwards_to() {
+    let p = delegating_project();
+    let src = p.source("Use.java").to_string();
+    let off = at(&src, "b.greet") + "b.".len();
+    let d = p.goto("Use.java", off).expect("a destination");
+    assert_eq!(d.file, "Greeter.java");
+    assert!(d.label.contains("greet"), "{}", d.label);
+}
+
+/// `withX(...)` is Lombok's, and only when `@With` is written — on the class or on the field. A call to
+/// one without it is a method that does not exist, and javac says so.
+fn with_call_errors(owner_annotations: &str, field_annotation: &str) -> Vec<String> {
+    let owner = format!(
+        "package shop;\nimport lombok.*;\n{owner_annotations}\npublic class Order {{\n    {field_annotation} private final long id;\n    private final String note;\n    public Order(long id, String note) {{ this.id = id; this.note = note; }}\n}}\n"
+    );
+    let use_it = "package shop;\npublic class Use {\n    Order run(Order o) { return o.withId(2L); }\n}\n";
+    Project::new(&[("Order.java", owner.as_str()), ("Use.java", use_it)]).validate_errors("Use.java")
+}
+
+#[test]
+fn a_with_call_without_the_annotation_is_reported_whatever_else_the_class_carries() {
+    for annotations in ["", "@Getter", "@Data", "@Value", "@Builder", "@AllArgsConstructor @Getter", "@Value @Builder(toBuilder = true)"] {
+        let errors = with_call_errors(annotations, "");
+        assert!(errors.iter().any(|e| e.contains("withId")), "`{annotations}` generates no `withId`: {errors:?}");
+    }
+}
+
+/// The reported shape: a Hibernate entity carrying `@Getter`/`@AllArgsConstructor`, in the usual company of
+/// JPA annotations and a base class — none of which declares a `withX`.
+fn entity_with_call_errors(header: &str, extends: &str) -> Vec<String> {
+    let owner = format!(
+        "package shop;\nimport lombok.*;\nimport jakarta.persistence.*;\nimport java.io.Serializable;\n{header}\npublic class Order {extends} {{\n    @Id private Long id;\n    @Column(name = \"note\") private String note;\n}}\n"
+    );
+    let base = "package shop;\npublic class Base {}\n";
+    let use_it = "package shop;\npublic class Use {\n    Order run(Order o) { return o.withId(2L); }\n}\n";
+    Project::new(&[("Order.java", owner.as_str()), ("Base.java", base), ("Use.java", use_it)])
+        .validate_errors("Use.java")
+}
+
+#[test]
+fn a_with_call_on_an_entity_is_reported_too() {
+    let headers = [
+        "@Entity @Table(name = \"ordini\") @Getter @AllArgsConstructor",
+        "@Entity @Getter @Setter @NoArgsConstructor @AllArgsConstructor",
+        "@Entity @Getter @AllArgsConstructor @EqualsAndHashCode(onlyExplicitlyIncluded = true)",
+    ];
+    for header in headers {
+        for extends in ["", "extends Base", "implements Serializable", "extends Base implements Serializable", "extends Unindexed"] {
+            let errors = entity_with_call_errors(header, extends);
+            // This project has no JDK, so `Serializable` is as unreadable as `Unindexed`: silence is right.
+            let expected_silent = extends.contains("Unindexed") || extends.contains("Serializable");
+            assert_eq!(
+                errors.iter().any(|e| e.contains("withId")),
+                !expected_silent,
+                "`{header}` {extends}: {errors:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_with_call_is_fine_when_the_class_or_the_field_has_the_annotation() {
+    assert!(with_call_errors("@With", "").is_empty());
+    assert!(with_call_errors("", "@With").is_empty());
+    assert!(with_call_errors("@Value @With", "").is_empty());
+    // `@With` on another field does not make `withId`.
+    let other = with_call_errors("", "@Getter");
+    assert!(other.iter().any(|e| e.contains("withId")), "{other:?}");
+}

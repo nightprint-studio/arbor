@@ -24,7 +24,9 @@ pub mod output;
 pub mod prelude;
 pub mod registry;
 pub mod soap;
+pub mod soap_models;
 pub mod wire;
+pub mod wsdl_schema;
 
 #[cfg(test)]
 pub(crate) mod testing;

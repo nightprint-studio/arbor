@@ -167,6 +167,12 @@ fn bennu_delete_paths(_ctx: &BennuState, args: DeleteArgs) -> Result<DeleteResul
         }
     }
 
+    // The index must stop knowing these types NOW. Without this a class that used a deleted one kept
+    // resolving it, and its import read "unused" instead of "cannot find symbol" — until the next
+    // full reindex.
+    let gone: Vec<(String, Option<String>)> = deleted.iter().map(|f| (f.clone(), None)).collect();
+    crate::index_service::IndexService::global().patch_files(&gone);
+
     Ok(DeleteResult { deleted, recorded, change, failed })
 }
 
@@ -229,6 +235,11 @@ fn bennu_undelete(_ctx: &BennuState, args: UndeleteArgs) -> Result<UndeleteResul
             Err(_) => skipped.push(target.to_string_lossy().replace('\\', "/")),
         }
     }
+    // And the other way: a restored class is back in the index before anyone asks for it.
+    let back: Vec<(String, Option<String>)> =
+        restored.iter().filter_map(|f| std::fs::read_to_string(f).ok().map(|t| (f.clone(), Some(t)))).collect();
+    crate::index_service::IndexService::global().patch_files(&back);
+
     Ok(UndeleteResult { restored, skipped })
 }
 

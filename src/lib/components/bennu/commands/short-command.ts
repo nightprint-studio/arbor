@@ -22,7 +22,7 @@ import { bennuUiStore } from '$lib/stores/bennu/ui.svelte';
 import { formatBuffer } from '$lib/ipc/bennu/format';
 import { bennuCommandsStore } from '$lib/stores/bennu/commands.svelte';
 import { applyChip, fillTemplate, percent, planInsert } from './command-text';
-import { badge, buildField, el, ghostLine, kbd, paintHints, paintMirror, questions, reasons, type Field } from './command-panel';
+import { badge, buildField, docsPanel, el, fitField, ghostLine, kbd, paintHints, paintMirror, questions, reasons, type Field } from './command-panel';
 import { commandIconElement } from './command-icon';
 
 /** The pause before the field asks what to offer under it. */
@@ -41,7 +41,8 @@ const decoField = StateField.define<DecorationSet>({
 /** Marks the edit that writes an accepted command, so the plugin does not take it for the user typing elsewhere. */
 const written = Annotation.define<boolean>();
 
-type Phase = 'typing' | 'ghost' | 'ask' | 'silent' | 'actions';
+/** `docs`: the sections of the manual answering a question, one to pick with the arrows. */
+type Phase = 'typing' | 'ghost' | 'ask' | 'silent' | 'actions' | 'docs';
 
 /** A widget whose DOM is built by the plugin; `version` makes a changed one redraw. */
 class DomWidget extends WidgetType {
@@ -102,6 +103,8 @@ class ShortCommand {
   /** What the field offers under it, and which one Tab takes. */
   hints: CommandHint[] = [];
   hintAt = 0;
+  /** A hint picked with the arrows: only then does ↵ take it (Tab always does); otherwise ↵ runs the command. */
+  hintChosen = false;
   hintTimer: ReturnType<typeof setTimeout> | undefined;
   /** A command written as a comment (`// lista messaggi bozza`): the comment gives way to the code. */
   comment: { from: number; to: number } | null = null;
@@ -121,7 +124,7 @@ class ShortCommand {
       }
       this.anchor = u.changes.mapPos(this.anchor);
       if (this.comment) this.comment = { from: u.changes.mapPos(this.comment.from, -1), to: u.changes.mapPos(this.comment.to, 1) };
-    } else if (u.selectionSet && this.view.hasFocus && (this.phase === 'ghost' || this.phase === 'ask' || this.phase === 'actions')) {
+    } else if (u.selectionSet && this.view.hasFocus && (this.phase === 'ghost' || this.phase === 'ask' || this.phase === 'actions' || this.phase === 'docs')) {
       this.close(false, true);
     }
   }
@@ -156,6 +159,7 @@ class ShortCommand {
     void bennuCommandsStore.publish(true);
     this.refresh();
     requestAnimationFrame(() => {
+      if (this.field) fitField(this.field, this.view.contentDOM);
       this.field?.input.focus();
       if (this.text) void this.run();
     });
@@ -189,7 +193,14 @@ class ShortCommand {
 
   private wireField(f: Field) {
     f.input.addEventListener('input', () => {
+      // one line of command: a newline pasted in is a space
+      if (/[\r\n]/.test(f.input.value)) {
+        const at = f.input.selectionStart;
+        f.input.value = f.input.value.replace(/\r?\n/g, ' ');
+        f.input.setSelectionRange(at, at);
+      }
       this.text = f.input.value;
+      fitField(f, this.view.contentDOM);
       if (this.phase === 'silent') this.phase = 'typing';
       this.pending = true;
       if (this.live) this.stale = true;
@@ -202,7 +213,7 @@ class ShortCommand {
       this.scheduleHints(HINT_MS);
     });
     f.input.addEventListener('keydown', (e) => this.fieldKey(e));
-    f.input.addEventListener('scroll', () => { f.mirror.scrollLeft = f.input.scrollLeft; });
+    f.input.addEventListener('scroll', () => { f.mirror.scrollLeft = f.input.scrollLeft; f.mirror.scrollTop = f.input.scrollTop; });
   }
 
   /** Asks what the field offers for what is typed now, after `wait`. */
@@ -223,6 +234,7 @@ class ShortCommand {
     const wanted = bennuSettingsStore.commands;
     this.hints = text.trim() ? (wanted.hints ? got.complete : []) : wanted.suggest ? got.suggest : [];
     this.hintAt = 0;
+    this.hintChosen = false;
     this.paintHints();
   }
 
@@ -247,7 +259,9 @@ class ShortCommand {
     const mod = e.ctrlKey || e.metaKey;
     // editing the text is the input's own: word moves and selections (Ctrl/Option+arrows, Shift, Home/End), deleting, the
     // clipboard and undo go to it and no further — the editor and the window would take them for themselves
-    const editing = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Backspace', 'Delete'].includes(e.key)
+    // a wrapped command moves between its lines with the arrows, when no hint list takes them
+    const lineMove = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && this.hints.length === 0;
+    const editing = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Backspace', 'Delete'].includes(e.key) || lineMove
       || (mod && ['a', 'c', 'v', 'x', 'z', 'y'].includes(e.key.toLowerCase()));
     if (editing) {
       e.stopPropagation();
@@ -259,11 +273,12 @@ class ShortCommand {
         e.preventDefault(); e.stopPropagation();
         const n = this.hints.length;
         this.hintAt = (this.hintAt + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+        this.hintChosen = true;
         this.paintHints();
         return;
       }
-      // Tab or Enter on an open list takes the word picked; Enter runs the command once the list is gone
-      if ((e.key === 'Tab' && !e.shiftKey) || e.key === 'Enter') {
+      // Tab takes the highlighted word; Enter only one picked with the arrows — else it runs the command
+      if ((e.key === 'Tab' && !e.shiftKey) || (e.key === 'Enter' && this.hintChosen)) {
         e.preventDefault(); e.stopPropagation();
         this.takeHint(this.hintAt);
         return;
@@ -279,6 +294,7 @@ class ShortCommand {
       e.preventDefault(); e.stopPropagation();
       this.close(true);
     } else if (e.key === 'Enter') {
+      // (Shift+Enter too: the field is one line of command, never a newline)
       e.preventDefault(); e.stopPropagation();
       // the answer takes the place under the field: the hints go, or they would cover it
       this.hints = [];
@@ -370,7 +386,11 @@ class ShortCommand {
     }
     this.live = this.read;
     this.stale = false;
-    if (o.kind === 'actions') {
+    if (o.kind === 'docs') {
+      // the sections stay under the field: ↑↓ pick one, ↵ opens it
+      this.phase = 'docs';
+      this.hit = 0;
+    } else if (o.kind === 'actions') {
       if (o.hits.length === 1) {
         this.runAction();
         return;
@@ -392,6 +412,7 @@ class ShortCommand {
     const o = this.read?.outcome;
     if (o?.kind === 'code' && o.asks.length === 0) this.accept(false);
     else if (o?.kind === 'actions' && o.hits.length === 1) this.runAction();
+    else if (o?.kind === 'docs') this.openDoc();
     else await this.finish(false);
   }
 
@@ -399,6 +420,7 @@ class ShortCommand {
     const o = this.live?.outcome;
     if (!o) return false;
     if (o.kind === 'actions') return this.runAction();
+    if (o.kind === 'docs') return this.openDoc();
     if (o.kind !== 'code') return false;
     if (o.danger && !force) {
       const b = this.view.dom.querySelector('.cm-sc-badge');
@@ -483,6 +505,16 @@ class ShortCommand {
     return true;
   }
 
+  /** Opens the section of the manual picked: its page in the docs panel. */
+  openDoc(): boolean {
+    const o = this.live?.outcome ?? this.read?.outcome;
+    if (o?.kind !== 'docs') return false;
+    const hit = o.hits[this.hit] ?? o.hits[0];
+    this.close(true);
+    if (hit) bennuCommandsStore.run(`docs:${hit.page_id}`);
+    return true;
+  }
+
   /** Keys while the ghost stands (the editor has the focus). */
   key(name: string): boolean {
     if (!this.open || this.phase === 'typing' || this.phase === 'silent') return false;
@@ -500,7 +532,7 @@ class ShortCommand {
       this.refresh();
       return true;
     }
-    if (this.phase === 'actions' && o?.kind === 'actions') {
+    if ((this.phase === 'actions' && o?.kind === 'actions') || (this.phase === 'docs' && o?.kind === 'docs')) {
       const n = o.hits.length;
       if (name === 'ArrowDown') this.hit = (this.hit + 1) % n;
       else if (name === 'ArrowUp') this.hit = (this.hit + n - 1) % n;
@@ -539,6 +571,7 @@ class ShortCommand {
     else if (!o) [label, title] = ['', ''];
     else if (o.kind === 'silent') [cls, label, title] = midWord ? ['', '…', 'parola a metà'] : ['off', '⊘', 'non scrivo niente: ↵ per il motivo'];
     else if (o.kind === 'answer') [cls, label, title] = ['act', o.learn ? '✎' : 'ℹ', o.learn ? '↵ la impara' : 'una risposta: ↵ chiude'];
+    else if (o.kind === 'docs') [cls, label, title] = ['act', `? ${o.hits.length}`, 'dalla documentazione: ↵ per scegliere la pagina'];
     else if (o.kind === 'actions') [cls, label, title] = ['act', o.hits.length > 1 ? `▶ ${o.hits.length}` : '▶', o.hits.length > 1 ? 'più azioni: ↵ per scegliere' : '↵ la esegue'];
     else if (o.asks.length > 0) [cls, label, title] = ['ask', `? ${o.asks.length}`, o.asks.length > 1 ? `${o.asks.length} domande: ↵` : 'una domanda: ↵'];
     else [cls, label, title] = [o.confidence >= 0.8 ? 'ok' : o.confidence >= 0.6 ? 'mid' : 'low', percent(o.confidence), 'Tab accetta'];
@@ -701,6 +734,12 @@ class ShortCommand {
   private panel(): (() => HTMLElement) | null {
     const o = this.live?.outcome;
     const r = this.read?.outcome;
+    // the manual's sections show as the question is typed, like an answer; picked with ↑↓ once ↵ moved to them
+    const d = this.phase === 'docs' && o?.kind === 'docs' ? o : r?.kind === 'docs' ? r : null;
+    if (d) {
+      const picking = this.phase === 'docs';
+      return () => docsPanel(d.hits, picking ? this.hit : -1, picking, (i) => { this.hit = i; this.openDoc(); });
+    }
     // an answer shows as it is typed: it costs nothing to read
     if (r?.kind === 'answer') {
       return () => {
@@ -801,7 +840,7 @@ const ghostKey = (name: string) => (view: EditorView) => view.plugin(shortComman
 
 const theme = EditorView.baseTheme({
   '.cm-sc-field': {
-    display: 'inline-flex', alignItems: 'center', gap: '6px', verticalAlign: 'middle',
+    display: 'inline-flex', alignItems: 'flex-start', gap: '6px', verticalAlign: 'top',
     background: 'var(--bg-input, #111c2d)', border: '1px solid var(--border-focus, var(--accent))', borderRadius: '5px',
     padding: '0 5px', margin: '0 2px', lineHeight: 'inherit', position: 'relative',
   },
@@ -814,10 +853,13 @@ const theme = EditorView.baseTheme({
   '.cm-sc-icon .cm-sc-spark-spin': { animation: 'cm-sc-spin calc(var(--anim-dur-fast, 80ms) * 75) linear infinite' },
   '.cm-sc-icon .cm-sc-spark-bob': { animation: 'cm-sc-bob calc(var(--anim-dur-fast, 80ms) * 30) ease-in-out infinite' },
   '.cm-sc-wrap': { position: 'relative', display: 'inline-block' },
-  '.cm-sc-mirror': { position: 'absolute', inset: '0', whiteSpace: 'pre', pointerEvents: 'none', overflow: 'hidden', font: 'inherit' },
+  // the mirror wraps exactly as the text area does, so the coloured words stay under the typed ones
+  '.cm-sc-mirror': { position: 'absolute', inset: '0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', pointerEvents: 'none', overflow: 'hidden', font: 'inherit', lineHeight: 'inherit' },
+  // sized to its content: it widens with the command up to the line's end (`fitField`), then wraps and grows down
   '.cm-sc-input': {
-    font: 'inherit', background: 'transparent', border: '0', outline: 'none', color: 'transparent', caretColor: 'var(--text-primary)',
-    width: '46ch', padding: '0', margin: '0',
+    font: 'inherit', lineHeight: 'inherit', background: 'transparent', border: '0', outline: 'none', color: 'transparent', caretColor: 'var(--text-primary)',
+    display: 'block', fieldSizing: 'content', minWidth: '46ch', resize: 'none', overflow: 'hidden',
+    whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', padding: '0', margin: '0',
   },
   '.cm-sc-input::placeholder': { color: 'var(--text-disabled)', fontStyle: 'italic' },
   // CodeMirror sets a focused element's caret to its text colour, !important: ours is transparent (the coloured words are
@@ -835,6 +877,8 @@ const theme = EditorView.baseTheme({
   '.cm-sc-h-value .cm-sc-sugg-text': { color: 'var(--success)' },
   '.cm-sc-h-field .cm-sc-sugg-text': { color: 'var(--warning)' },
   '.cm-sc-h-verb .cm-sc-sugg-text, .cm-sc-h-command .cm-sc-sugg-text': { color: 'var(--info)' },
+  '.cm-sc-h-var .cm-sc-sugg-text, .cm-sc-h-subject .cm-sc-sugg-text': { color: 'var(--syntax-type, #4d9be6)' },
+  '.cm-sc-h-doc .cm-sc-sugg-text': { color: 'var(--text-secondary)' },
   '.cm-sc-state': { fontSize: '0.8em', fontWeight: '600', padding: '0 7px', borderRadius: '99px', color: 'var(--text-muted)', background: 'var(--bg-hover)', minWidth: '24px', textAlign: 'center' },
   '.cm-sc-st-ok': { color: 'var(--success)', background: 'var(--success-subtle)' },
   '.cm-sc-st-mid': { color: 'var(--warning)', background: 'var(--warning-subtle)' },
@@ -905,6 +949,15 @@ const theme = EditorView.baseTheme({
   '.cm-sc-understood': { color: 'var(--text-secondary)' },
   '.cm-sc-note': { color: 'var(--text-muted)' },
   '.cm-sc-answer-line': { color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' },
+  '.cm-sc-docs': { borderColor: 'var(--info)' },
+  '.cm-sc-doc': {
+    display: 'flex', flexDirection: 'column', gap: '2px', textAlign: 'left', padding: '4px 8px', borderRadius: '6px',
+    border: '1px solid transparent', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', font: 'inherit',
+  },
+  '.cm-sc-doc:hover': { background: 'var(--bg-hover)' },
+  '.cm-sc-doc.cm-sc-sel': { borderColor: 'var(--accent)', background: 'var(--accent-subtle)' },
+  '.cm-sc-doc-page': { color: 'var(--text-muted)' },
+  '.cm-sc-doc-snippet': { color: 'var(--text-secondary)' },
 });
 
 /** The short command: `Alt+Shift+K` in a Java editor. */

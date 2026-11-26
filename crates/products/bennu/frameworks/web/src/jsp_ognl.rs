@@ -48,7 +48,7 @@
 //! conservative in both directions: a resolvable element type lets the check keep working inside
 //! the loop, an unresolvable one turns it off there and nowhere else.
 
-use crate::jsp::{attr_value, find_from, masked_regions, region_covering};
+use crate::jsp::{attr_value, masked_regions, region_covering, tag_close};
 use crate::jsp_vars::{path_in_range, OgnlPath};
 
 /// The taglib URIs that mean Struts. WebWork is the name the same tags shipped under before
@@ -191,7 +191,7 @@ pub fn iterator_scopes(source: &str) -> Vec<IteratorScope> {
             continue;
         }
         let name_from = if closing { after + 1 } else { after };
-        let Some(close) = find_from(source, name_from, ">") else { break };
+        let Some(close) = tag_close(source, name_from) else { break };
 
         let Some(qname) = qualified_name(source, name_from, close) else {
             i = close + 1;
@@ -283,7 +283,7 @@ pub fn ognl_attr_path_at(source: &str, offset: usize) -> Option<OgnlPath> {
             continue;
         }
         let after = i + 1;
-        let Some(close) = find_from(source, after, ">") else { break };
+        let Some(close) = tag_close(source, after) else { break };
         if offset < after || offset > close {
             i = close + 1;
             continue;
@@ -338,7 +338,7 @@ fn struts_prefixes(source: &str) -> Option<Vec<String>> {
 /// `None` for a tag with no prefix: that is HTML, and every caller here is asking a question
 /// about a tag library. Lowercased so the tables below can be, and so `<S:Iterator>` reads the
 /// same as `<s:iterator>` — which is what the rest of this crate's tag scans already do.
-fn qualified_name(source: &str, start: usize, close: usize) -> Option<String> {
+pub(crate) fn qualified_name(source: &str, start: usize, close: usize) -> Option<String> {
     let inner = source.get(start..close)?;
     let trimmed = inner.trim_start();
     let end = trimmed

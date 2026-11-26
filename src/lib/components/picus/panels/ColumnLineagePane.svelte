@@ -21,12 +21,13 @@
   import Spinner from '$lib/components/shared/ui/Spinner.svelte';
   import StateBlock from '$lib/components/shared/ui/StateBlock.svelte';
   import CopyButton from '$lib/components/shared/ui/CopyButton.svelte';
+  import Collapsible from '$lib/components/shared/ui/Collapsible.svelte';
   import { tooltip } from '$lib/actions/tooltip';
-  import { baseColumn, renamed, type Trace } from '$lib/ipc/picus/lineage';
+  import { baseColumn, kindLabel, renamed, type Trace } from '$lib/ipc/picus/lineage';
   import type { TabLineage } from '$lib/stores/picus/lineage.svelte';
 
   interface Props {
-    state: TabLineage;
+    trace: TabLineage;
     /** Nothing to trace — no statement, or no open session. */
     disabled: boolean;
     /** Why it is unavailable, when it is. */
@@ -34,9 +35,9 @@
     onTrace: () => void;
   }
 
-  let { state, disabled, reason, onTrace }: Props = $props();
+  let { trace: traced, disabled, reason, onTrace }: Props = $props();
 
-  const lineage = $derived(state.lineage);
+  const lineage = $derived(traced.lineage);
 
   /** The chain as one line of text, for the copy button and the tooltip. */
   function chainOf(trace: Trace): string {
@@ -51,7 +52,14 @@
         if (trace.verdict === 'resolved') return chainOf(trace);
         const from = trace.reads.map((r) => `${r.relation}.${r.column}`).join(', ');
         if (trace.verdict === 'derived') {
-          return `${trace.output}  =  computed from ${from || 'nothing nameable'}`;
+          const c = trace.computation;
+          if (!c) return `${trace.output}  =  computed from ${from || 'nothing nameable'}`;
+          // The expression and its rewrite onto the tables: what a ticket needs to carry the work over.
+          return [
+            `${trace.output}  =  ${c.expression}   (${kindLabel(c.kind)}${c.computedIn ? `, in ${c.computedIn}` : ''})`,
+            ...(c.baseExpression !== c.expression ? [`    on the tables: ${c.baseExpression}`] : []),
+            ...c.steps.map((step) => `    - ${step}`),
+          ].join('\n');
         }
         // The wording carries the distinction into the clipboard too: this text ends
         // up in tickets, where "computed" and "one of these per row" lead to
@@ -63,6 +71,9 @@
       })
       .join('\n'),
   );
+
+  /** Which computed columns have their "how to recover it" section open, by row. */
+  let recoverOpen = $state<Record<number, boolean>>({});
 
   const counts = $derived({
     resolved: (lineage?.columns ?? []).filter((t) => t.verdict === 'resolved').length,
@@ -94,7 +105,7 @@
     <Button
       variant="secondary"
       size="xs"
-      disabled={disabled || state.running}
+      disabled={disabled || traced.running}
       tooltip={disabled ? reason : 'Follow every column back through the views to the table it is read from.'}
       onclick={onTrace}
     >
@@ -110,13 +121,13 @@
     </div>
   {/if}
 
-  {#if state.running}
+  {#if traced.running}
     <StateBlock tone="loading">
       {#snippet spinner()}<Spinner size={14} />{/snippet}
       <span>Reading the views and following each column…</span>
     </StateBlock>
-  {:else if state.error}
-    <StateBlock tone="error" label={state.error} />
+  {:else if traced.error}
+    <StateBlock tone="error" label={traced.error} />
   {:else if !lineage}
     <StateBlock
       tone="info"
@@ -141,6 +152,9 @@
               {/if}
             {:else if trace.verdict === 'derived'}
               <Badge variant="tone" tone="warning" size="sm" label="computed" />
+              {#if trace.computation}
+                <Badge variant="tone" tone="neutral" size="sm" label={kindLabel(trace.computation.kind)} />
+              {/if}
             {:else if trace.verdict === 'split'}
               <Badge variant="tone" tone="info" size="sm" label="one of several" />
             {:else}
@@ -164,25 +178,78 @@
                  "computed, nothing to write back through" of a UNION would be false
                  twice: there is a real column behind every row, and two writable
                  tables rather than none. -->
-            <p class="ln-why">
-              {#if trace.verdict === 'split'}
-                One of these, depending on the row — a set operation reads a different
-                table for different rows, and which one a given row came from is not
-                in the result.
-              {:else}
-                Computed — there is no single column behind it{trace.reads.length
-                  ? ', and nothing to write back through.'
-                  : '.'}
-              {/if}
-            </p>
+            {#if trace.computation}
+              <!-- The expression first: it is the thing someone recovering the work needs, and the
+                   ingredients below are only what it is made of. -->
+              <div class="ln-expr">
+                <code class="ln-expr-text">{trace.computation.expression}</code>
+                <CopyButton value={trace.computation.expression} title="Copy the expression" toastSuccess="Expression copied." />
+              </div>
+              <p class="ln-where">
+                {trace.computation.computedIn
+                  ? `Written in the view ${trace.computation.computedIn}.`
+                  : lineage?.relation
+                    ? `Written in ${lineage.relation}.`
+                    : 'Written in this statement.'}
+              </p>
+            {:else}
+              <p class="ln-why">
+                {#if trace.verdict === 'split'}
+                  One of these, depending on the row — a set operation reads a different
+                  table for different rows, and which one a given row came from is not
+                  in the result.
+                {:else}
+                  Computed — there is no single column behind it{trace.reads.length
+                    ? ', and nothing to write back through.'
+                    : '.'}
+                {/if}
+              </p>
+            {/if}
             {#if trace.reads.length}
               <div class="ln-chain">
                 {#each trace.reads as read, r (r)}
                   <span class="ln-hop ln-hop-read">
                     <span class="ln-rel">{read.relation || '?'}</span><span class="ln-dot">.</span
                     ><span class="ln-col">{read.column}</span>
+                    {#if read.base}
+                      <!-- One step past the view, to where it is stored. -->
+                      <span class="ln-arrow" aria-hidden="true">→</span>
+                      <span class="ln-hop ln-hop-table">
+                        <span class="ln-rel">{read.base.relation}</span><span class="ln-dot">.</span
+                        ><span class="ln-col">{read.base.column}</span>
+                      </span>
+                    {:else if read.computed}
+                      <span class="ln-note-inline" use:tooltip={'Itself computed in another view: trace that view to go deeper.'}>computed</span>
+                    {/if}
                   </span>
                 {/each}
+              </div>
+            {/if}
+            {#if trace.computation}
+              <div class="ln-recover">
+                <Collapsible bind:open={recoverOpen[i]} chevron>
+                  {#snippet header()}<span class="ln-recover-title">How to recover it</span>{/snippet}
+                  <ul class="ln-steps">
+                    {#each trace.computation.steps as step, s (s)}
+                      <li>{step}</li>
+                    {/each}
+                  </ul>
+                  {#if trace.computation.baseExpression !== trace.computation.expression}
+                    <div class="ln-snip-label">On the tables</div>
+                    <div class="ln-expr">
+                      <code class="ln-expr-text">{trace.computation.baseExpression}</code>
+                      <CopyButton value={trace.computation.baseExpression} title="Copy the expression on the tables" toastSuccess="Expression copied." />
+                    </div>
+                  {/if}
+                  <div class="ln-snip-label">As a query, with the view's own FROM</div>
+                  <div class="ln-expr">
+                    <pre class="ln-expr-text ln-query">{trace.computation.query}</pre>
+                    <CopyButton value={trace.computation.query} title="Copy the query" toastSuccess="Query copied." />
+                  </div>
+                  <p class="ln-snip-note">
+                    Filters and grouping of the view are not copied — add them if they are part of what you want.
+                  </p>
+                </Collapsible>
               </div>
             {/if}
           {:else}
@@ -297,6 +364,49 @@
     line-height: 1.5;
   }
   .ln-stopped { color: var(--text-disabled); }
+
+  /* The expression of a computed column: code, copyable, wrapping rather than scrolling sideways. */
+  .ln-expr {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 2px 0 2px 14px;
+  }
+  .ln-expr-text {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 3px 8px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-code);
+    font-size: var(--font-size-2xs);
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .ln-where { margin: 0 0 2px 14px; font-size: var(--font-size-2xs); color: var(--text-disabled); }
+  .ln-note-inline { font-size: var(--font-size-2xs); color: var(--warning); cursor: help; }
+  .ln-recover { margin: 2px 0 2px 14px; }
+  .ln-recover-title { font-size: var(--font-size-2xs); color: var(--text-muted); }
+  .ln-steps {
+    margin: 4px 0 6px;
+    padding-left: 18px;
+    font-size: var(--font-size-2xs);
+    color: var(--text-muted);
+    line-height: 1.55;
+  }
+  .ln-snip-label {
+    margin: 6px 0 2px;
+    font-size: var(--font-size-3xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-disabled);
+  }
+  .ln-recover .ln-expr { margin-left: 0; }
+  .ln-query { white-space: pre; overflow-x: auto; }
+  .ln-snip-note { margin: 4px 0 2px; font-size: var(--font-size-3xs); color: var(--text-disabled); }
 
   .ln-foot {
     flex-shrink: 0;

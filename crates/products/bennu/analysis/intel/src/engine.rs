@@ -577,6 +577,16 @@ impl SemanticEngine {
         swapped
     }
 
+    /// Visit every project Java source — `(path, text)` — as the index last saw it, without copying
+    /// any. For a pass over the whole project that something other than the Java reference index has
+    /// to make (queries that name a renamed field).
+    pub fn for_each_java_source(&self, mut visit: impl FnMut(&str, &str)) {
+        let live = self.live();
+        for f in live.java_files.iter() {
+            visit(&f.path, &f.source);
+        }
+    }
+
     /// Plan a rename at `file`:`offset` → the new name. `None` when the caret isn't on a
     /// renameable identifier. `source` is the (possibly-unsaved) current buffer text.
     pub fn plan(
@@ -722,6 +732,42 @@ impl SemanticEngine {
     /// the index itself out (it lives behind a lock now, so a borrow of it can't outlive the guard).
     pub fn file_declaring(&self, binary: &str) -> Option<String> {
         self.live().index.file_declaring(binary).map(str::to_string)
+    }
+
+    /// The sources a ghost accessor for `site`'s interface is derived from: the classes that
+    /// implement it (read off the subtype map, from the live sources), or — when none does — the
+    /// project files that mention every property the interface's accessors name.
+    ///
+    /// The second set is only worth reading when it is small; a name as common as `id` would
+    /// otherwise parse half the project on a keystroke, for an answer that could not be certain.
+    pub fn interface_getter_candidates(
+        &self,
+        site: &crate::interface_getters::InterfaceSite,
+    ) -> crate::interface_getters::Candidates {
+        /// More survivors than this and the evidence is too common to point at one class.
+        const MAX_SCANNED: usize = 40;
+        use crate::interface_getters::Candidates;
+        let live = self.live();
+        let source_of = |file: &str| live.slots.get(file).map(|&i| live.java_files[i].source.clone());
+        let implementors: Vec<String> = live
+            .subtypes
+            .children(&site.binary_name())
+            .iter()
+            .filter_map(|binary| live.index.file_declaring(binary))
+            .filter_map(source_of)
+            .collect();
+        if !implementors.is_empty() {
+            return Candidates::Implementors(implementors);
+        }
+        let needles = site.needles();
+        let scanned: Vec<String> = live
+            .java_files
+            .iter()
+            .filter(|f| needles.iter().all(|(lower, upper)| f.source.contains(lower.as_str()) || f.source.contains(upper.as_str())))
+            .take(MAX_SCANNED + 1)
+            .map(|f| f.source.clone())
+            .collect();
+        Candidates::Scanned(if scanned.len() > MAX_SCANNED { Vec::new() } else { scanned })
     }
 
     /// Resolve the symbol at `file`:`offset` to its DECLARATION site (go-to-declaration).

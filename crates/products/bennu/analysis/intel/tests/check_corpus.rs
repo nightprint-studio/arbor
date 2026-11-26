@@ -40,6 +40,8 @@ const MODULES: &[CorpusModule] = &[
     CorpusModule { name: "java15", release: "15", major: 15, libs: &[] },
     CorpusModule { name: "java17", release: "17", major: 17, libs: &[] },
     CorpusModule { name: "java21", release: "21", major: 21, libs: &[] },
+    // Mistakes that exist only because of Lombok (a `with` call nobody asked for, a generated getter of the wrong type).
+    CorpusModule { name: "lombok8bad", release: "8", major: 8, libs: &[LOMBOK_JAR] },
 ];
 
 /// Lombok, as the jar Maven puts in `~/.m2`. Keep in step with `lombok.version` in `lombok8/pom.xml`.

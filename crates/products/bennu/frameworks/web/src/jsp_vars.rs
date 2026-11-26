@@ -20,7 +20,7 @@
 
 use std::path::Path;
 
-use crate::jsp::{attr_value, find_from, masked_regions, region_covering, tag_local_name};
+use crate::jsp::{attr_value, masked_regions, region_covering, tag_close, tag_local_name};
 
 /// A page-scoped variable **declaration** — a `var=` (or legacy `name=`/`id=`) attribute on
 /// a JSTL/Struts var-producing tag. The span points at the variable NAME value inside the
@@ -166,7 +166,7 @@ fn collect_decls(source: &str, masked: &[(usize, usize)], out: &mut Vec<JspVarDe
             i += 1;
             continue;
         }
-        let Some(close) = find_from(source, after, ">") else { break };
+        let Some(close) = tag_close(source, after) else { break };
         if let Some(local) = tag_local_name(source, after, close) {
             if let Some(attrs) = decl_var_attrs(&local) {
                 if let Some((name, vstart, vend)) = first_attr(source, after, close, attrs) {
@@ -667,6 +667,17 @@ mod tests {
         let idx = src.find("foo").unwrap();
         let (line, col) = line_col(src, idx);
         assert_eq!((line, col), (2, 5)); // `foo` starts at column 5 on line 2
+    }
+
+    #[test]
+    fn a_greater_than_inside_an_attribute_does_not_end_the_tag() {
+        // The regression: the tag was closed at the first `>`, so `var=` after a comparison
+        // was never seen.
+        let src = r#"<c:set value="${a > b}" var="big"/> <s:iterator value="rows > 0" var="r">x</s:iterator>"#;
+        let names: Vec<_> = parse_jsp_vars(src).decls.into_iter().map(|d| d.name).collect();
+        assert_eq!(names, ["big", "r"]);
+        // An unclosed quote still ends at the first `>`, as before.
+        assert_eq!(crate::jsp::tag_close("a=\"b > c", 0), Some(5));
     }
 
     #[test]

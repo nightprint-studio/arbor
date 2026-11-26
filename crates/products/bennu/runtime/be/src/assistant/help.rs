@@ -28,9 +28,17 @@ pub(super) struct Section {
     pub page: String,
     pub title: String,
     pub text: String,
+    /// The page's id in Bennu's docs panel (`refactoring`); absent for a page the panel does not show (Arbor's).
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 static INDEX: LazyLock<Vec<Section>> = LazyLock::new(|| serde_json::from_str(INDEX_JSON).unwrap_or_default());
+
+/// The same sections, for the short commands' questions (`come rinomino un metodo?`).
+pub(crate) fn doc_sections() -> Vec<bennu_commands::prelude::DocSection> {
+    INDEX.iter().map(|s| bennu_commands::prelude::DocSection { id: s.id.clone(), page: s.page.clone(), title: s.title.clone(), text: s.text.clone() }).collect()
+}
 
 /// Words too common to say anything about what is being asked, in the two languages the docs and the users
 /// write in.
@@ -106,7 +114,7 @@ mod tests {
     use super::*;
 
     fn s(page: &str, title: &str, text: &str) -> Section {
-        Section { page: page.into(), title: title.into(), text: text.into() }
+        Section { page: page.into(), title: title.into(), text: text.into(), id: None }
     }
 
     fn corpus() -> Vec<Section> {

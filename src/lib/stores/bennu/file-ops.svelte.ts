@@ -23,6 +23,7 @@
 
 import { deletePaths as ipcDelete, undelete as ipcUndelete } from '$lib/ipc/bennu/file-ops';
 import { projectStore } from './project.svelte';
+import { bennuIndexStore } from './index.svelte';
 import { toastStore } from '$lib/feedback/stores/toasts.svelte';
 
 /** One delete, as the undo stack remembers it. */
@@ -68,6 +69,7 @@ function createFileOpsStore() {
     stack = stack.slice(0, -1);
     try {
       const res = await ipcUndelete(entry.root, entry.change);
+      bennuIndexStore.noteIndexPatched();
       projectStore.refreshTree();
       if (res.restored.length === 0) {
         toastStore.show(`Nothing to restore for ${entry.label}`, 'warning');
@@ -107,6 +109,7 @@ function createFileOpsStore() {
       busy = true;
       try {
         const res = await ipcDelete(root, paths);
+        bennuIndexStore.noteIndexPatched();
         for (const f of res.deleted) projectStore.closeFile(f);
         projectStore.refreshTree();
 

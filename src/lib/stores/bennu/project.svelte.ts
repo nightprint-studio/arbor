@@ -40,12 +40,15 @@ import { applyByteEditsChecked } from '$lib/components/bennu/rename-apply';
 import { isJavaFile } from '$lib/components/bennu/file-kind';
 import { formatBuffer } from '$lib/ipc/bennu/format';
 import { bennuFormatStyleStore } from './format-style.svelte';
+import { javaKindStore } from './java-kinds.svelte';
 // Which files open as a preview instead of as text — one predicate, so the store (which
 // decides whether to read the file at all), `saveText` (which refuses to write one) and the
 // editor (which decides what to mount) cannot disagree about what has a buffer behind it.
 import { opensAsPreview } from '$lib/utils/preview-files';
 // Live re-index — kept in its own IPC file to avoid racing edits on index.ts.
 import { didChange as ipcDidChange } from '$lib/ipc/bennu/nav';
+// Told when the index changed under open files without a build (a new or deleted type).
+import { bennuIndexStore } from './index.svelte';
 // Local history — told about the one kind of change the editor cannot infer from its own
 // actions. Kept in its own IPC file, like the rest of the per-domain bennu surface.
 import { noteExternal as ipcNoteExternal } from '$lib/ipc/bennu/history';
@@ -63,6 +66,7 @@ import { bennuSettingsStore } from './settings.svelte';
 // Which tree rows are open, per project — written into each project's session (see
 // `snapshotSession`). A leaf store: it imports nothing back from here.
 import { treeExpansionStore } from './tree-expansion.svelte';
+import { bennuNavStore } from './nav-history.svelte';
 // Which files are open in which of the editor's two panes — a pure model; see its notes.
 import {
   activate as activateTab, activeOf, allTabs, close as closeTab, closeAll as closeAllTabs,
@@ -392,14 +396,19 @@ function createProjectStore() {
   /** Fire `bennu_did_change` for `path` with its current cached text, patching the
    *  BE index. Fire-and-forget: swallow errors (BE absent / not indexed yet) so a
    *  re-index never surfaces as a failure while typing. Skips demo paths. */
-  function reindexNow(path: string) {
+  function reindexNow(path: string, announce = false) {
     const t = reindexTimers.get(path);
     if (t !== undefined) { clearTimeout(t); reindexTimers.delete(path); }
     // MOCK — demo files have no backing project; never call the BE.
     if (isDemoPath(path)) return;
     const text = sources.get(path);
     if (text === undefined) return;
-    void ipcDidChange(path, text).catch(() => { /* BE absent / unowned — ignore */ });
+    void ipcDidChange(path, text)
+      // A NEW type reaches the index only now. Every open file that was validated a moment ago —
+      // the class that was just made to implement an interface this file declares — judged it
+      // against an index that did not have it, and nothing would re-check it until its next edit.
+      .then(() => { if (announce) bennuIndexStore.noteIndexPatched(); })
+      .catch(() => { /* BE absent / unowned — ignore */ });
   }
 
   /** Debounced re-index: reset `path`'s timer so a keystroke burst coalesces into
@@ -525,6 +534,7 @@ function createProjectStore() {
           ...toStored(panes),
           open_carets: caretsFor(openFilePaths),
           ...treeExpansionStore.snapshot(r),
+          ...bennuNavStore.snapshot(r),
         };
       }
       const s = sessions.get(r);
@@ -534,6 +544,7 @@ function createProjectStore() {
         ...stored,
         open_carets: caretsFor(stored.open_files),
         ...treeExpansionStore.snapshot(r),
+        ...bennuNavStore.snapshot(r),
       };
     });
     return composeSnapshot({ restoring, isDemo, activeRoot, live: projects, unopened, wantedRoot, canon: canonPath });
@@ -561,6 +572,8 @@ function createProjectStore() {
   const EXPANSION_PERSIST_MS = 800;
   // Which rows are open travels in the same session write as the tabs, through the same debounce.
   treeExpansionStore.onChange(() => persistWorkspace(EXPANSION_PERSIST_MS));
+  // Back / Forward stops go in the same write: a jump is one event, but a run of them is a burst.
+  bennuNavStore.onChange(() => persistWorkspace(EXPANSION_PERSIST_MS));
 
   /** Open a file as the active tab (loads source + encoding if needed), refusing binaries.
    *  The persistence-free core, shared by the public {@link openFile} (which persists after)
@@ -712,6 +725,7 @@ function createProjectStore() {
     // Before the tree load below, whose completion prunes against it. Replaces whatever was in
     // memory: the same project in another workspace remembers its own rows, like its own tabs.
     treeExpansionStore.seed(root, p);
+    bennuNavStore.seed(root, p);
     const paths = p.open_files.map(canonPath);
     const panesOfSession = fromStored({
       open_files: paths,
@@ -957,6 +971,9 @@ function createProjectStore() {
     // file with an empty string. Refused here rather than trusted not to happen: a stray Ctrl+S on
     // a preview tab would otherwise be silent data loss.
     if (opensAsPreview(path)) return false;
+    // Not known to the editor yet: a file this write creates, or one nobody opened. Either way the
+    // index may be learning of it only from this save.
+    const unseen = !sources.has(path);
     sources.set(path, text);
     // A write is an edit too — a rename splices its files through here, never through `setSource`.
     // Without this, the build's marks on a renamed file would outlive the rename that moved them.
@@ -994,7 +1011,9 @@ function createProjectStore() {
     // Now clean: record the saved snapshot, clear the dirty mark, and drop a pending autosave (this
     // write supersedes it). Best-effort: even if the disk write failed above, we don't loop-retry.
     markSaved(path, text);
-    reindexNow(path);
+    // The tree's icon follows what the file now declares (a new `@interface` is not a class).
+    if (isJavaFile(path)) javaKindStore.observe(path, text);
+    reindexNow(path, unseen && isJavaFile(path));
     // Refresh the Problems panel project-wide (silent, debounced) so cross-file effects of this
     // save appear without a manual "Validate".
     scheduleProblemsRefresh();
@@ -1162,6 +1181,19 @@ function createProjectStore() {
       const [fresh] = await ipcFileStamps([newPath]);
       if (fresh?.stamp) stamps.set(newPath, fresh.stamp);
     } catch { /* the guard simply stays off for this path until it is re-read */ }
+
+    // The index follows the file: the old path is dropped (`null` is a deletion) and the new one read.
+    // The backend moves bytes and tells nobody — without this a moved file was in the project and in no
+    // index until something happened to save it, and every lookup that went through the index said the
+    // type was gone.
+    if (!isDemoPath(path) && !isDemoPath(newPath)) {
+      // In that order, one after the other: a rename that only changes the case is one path on Windows, and
+      // a deletion landing after the addition would take the new entry with it.
+      void ipcDidChange(path, null)
+        .catch(() => { /* no BE / unowned — ignore */ })
+        .then(() => ipcDidChange(newPath, source))
+        .catch(() => { /* ditto */ });
+    }
 
     // Re-point the tab only if one was open: renaming from the tree must not open the file.
     // The tab keeps its pane and its place; only its name changes.

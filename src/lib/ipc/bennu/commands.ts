@@ -92,7 +92,25 @@ export interface CommandAnswer {
   why: CommandReason[];
 }
 
-export type CommandOutcome = CommandCode | CommandActions | CommandSilent | CommandAnswer;
+/** A section of the documentation that answers a question about the IDE. */
+export interface CommandDocHit {
+  /** What opens it in the docs panel: the page's id, or its title when the index does not know the id. */
+  page_id: string;
+  page: string;
+  title: string;
+  /** The lines of the section that say most about the question. */
+  snippet: string;
+  score: number;
+}
+
+/** A question about the IDE (`come rinomino un metodo?`): the sections that answer, best first; ↵ opens the one picked. */
+export interface CommandDocs {
+  kind: 'docs';
+  hits: CommandDocHit[];
+  why: CommandReason[];
+}
+
+export type CommandOutcome = CommandCode | CommandActions | CommandSilent | CommandAnswer | CommandDocs;
 
 export interface CommandReply {
   words: CommandWord[];

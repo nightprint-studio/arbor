@@ -91,6 +91,19 @@
     extensions?: Extension[];
     /** Extra completion sources, alongside the built-in link completion. */
     completionSources?: CompletionSource[];
+    /** Where to put the caret and the scroll when a document is (re)built — what `onViewState` handed
+     *  out when the same document was last shown. Read at mount, never after. */
+    initialView?: MarkdownViewSnapshot;
+    /** The view is being torn down (another document, or the editor going away): where the caret and
+     *  the scroll were, filed under the `docKey` that was showing. For a host that keeps a tab's place. */
+    onViewState?: (snapshot: MarkdownViewSnapshot, docKey: string) => void;
+  }
+
+  /** Where a markdown document was left: selection (document offsets) and scroll offset. */
+  interface MarkdownViewSnapshot {
+    anchor: number;
+    head: number;
+    scrollTop: number;
   }
 
   let {
@@ -109,6 +122,8 @@
     extensions,
     completionSources,
     onFormatState,
+    initialView,
+    onViewState,
   }: Props = $props();
 
   let hostEl = $state<HTMLDivElement | undefined>(undefined);
@@ -151,10 +166,14 @@
       lastFormat = next;
       onFormatState(next);
     };
+    mountedKey = key;
+    const restore = initialView;
+    const clamp = (n: number) => Math.max(0, Math.min(n, doc.length));
     view = new EditorView({
       parent: host,
       state: EditorState.create({
         doc,
+        selection: restore ? { anchor: clamp(restore.anchor), head: clamp(restore.head) } : undefined,
         extensions: [
           createMarkdownExtensions(
             {
@@ -199,6 +218,23 @@
       }),
     });
     if (view) reportFormat(view.state);
+    if (restore && restore.scrollTop > 0) {
+      // The live preview lays out lazily (estimated heights first), so the offset is applied once the
+      // first frames have measured it — and again a frame later, which is what makes it stick.
+      const v = view;
+      const apply = () => { if (view === v) v.scrollDOM.scrollTop = restore.scrollTop; };
+      requestAnimationFrame(() => { apply(); requestAnimationFrame(apply); });
+    }
+  }
+
+  /** The key of the document the live view belongs to — the one `onViewState` files its snapshot under. */
+  let mountedKey = '';
+
+  /** Hand the host where the live view was left, just before it goes away. */
+  function reportViewState() {
+    if (!view || !onViewState) return;
+    const sel = view.state.selection.main;
+    onViewState({ anchor: sel.anchor, head: sel.head, scrollTop: view.scrollDOM.scrollTop }, mountedKey);
   }
 
   // Rebuild on a new document, and only then. `text` and `readOnly` are read untracked: the
@@ -210,6 +246,7 @@
     if (!host) return;
     void key;
     untrack(() => {
+      reportViewState();
       view?.destroy();
       view = null;
       mount(host, text);
@@ -227,6 +264,7 @@
   });
 
   onMount(() => () => {
+    reportViewState();
     view?.destroy();
     view = null;
   });

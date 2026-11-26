@@ -147,7 +147,9 @@ pub fn check_file_in(
     timed(&mut out, "constant_switch_exhaustiveness_nodes", || crate::switching::switches::constant_switch_exhaustiveness_nodes(nodes, source));
     timed(&mut out, "duplicate_signatures_nodes", || crate::decls::duplicates::duplicate_signatures_nodes(nodes, source));
     timed(&mut out, "lombok_constructor_clash_nodes", || crate::decls::lombok_ctor::lombok_constructor_clash_nodes(nodes, source));
-    timed(&mut out, "redeclaration_errors_nodes", || crate::decls::redeclaration::redeclaration_errors_nodes(nodes, source));
+    timed(&mut out, "lombok_all_args_constructor_nodes", || crate::decls::lombok_all_args::lombok_all_args_constructor_nodes(nodes, source));
+    timed(&mut out, "lombok_misuse_nodes", || crate::decls::lombok_misuse::lombok_misuse_nodes(nodes, source));
+    timed(&mut out, "redeclaration_errors_nodes",|| crate::decls::redeclaration::redeclaration_errors_nodes(nodes, source));
     timed(&mut out, "final_reassignment_errors_nodes", || crate::flow::finals::final_reassignment_errors_nodes(nodes, source));
     timed(&mut out, "unreachable_code_nodes", || crate::flow::reachable::unreachable_code_nodes(nodes, source));
     timed(&mut out, "declaration_errors_nodes", || crate::decls::declarations::declaration_errors_nodes(nodes, source));
@@ -260,7 +262,7 @@ pub fn check_file_resolved(
     // member it landed in, that member is left unread, and the rest of the file is checked
     // normally. An error no member contains is the shape of the file not being understood, and
     // there `Quarantine::WholeFile` keeps the old behaviour. See `crate::engine::quarantine`.
-    let quarantine = crate::engine::quarantine::quarantine(root);
+    let quarantine = crate::engine::quarantine::quarantine(root, source);
     if quarantine == crate::engine::quarantine::Quarantine::WholeFile {
         if let Some(t) = t_total {
             log_profile(ctx, t.elapsed(), &times);

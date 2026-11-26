@@ -16,6 +16,8 @@
   import Input from '$lib/components/shared/ui/Input.svelte';
   import Select from '$lib/components/shared/ui/Select.svelte';
   import Toggle from '$lib/components/shared/ui/Toggle.svelte';
+  import SettingsSplit from '$lib/components/shared/ui/SettingsSplit.svelte';
+  import { highlightCode } from '$lib/utils/highlight';
   import { bennuSettingsStore } from '$lib/stores/bennu/settings.svelte';
 
   const s = bennuSettingsStore;
@@ -80,6 +82,7 @@
   </p>
 </div>
 
+<SettingsSplit>
 <div class="card">
   <div class="card-section-title"><FileStack size={12} /> Declarations</div>
   <FormRow label="Visibility" description="What a generated item is declared as — a type, its fields, and the functions in its impl.">
@@ -126,10 +129,13 @@
   </FormRow>
 </div>
 
+{#snippet preview()}
 <div class="card">
   <div class="card-section-title"><FileStack size={12} /> Preview</div>
-  <pre class="set-snippet" aria-label="Rust style preview">{snippet}</pre>
+  <pre class="set-snippet" aria-label="Rust style preview"><code>{@html highlightCode(snippet, 'rust')}</code></pre>
 </div>
+{/snippet}
+</SettingsSplit>
 
 <style>
   .pad { padding: 0 14px 12px; }

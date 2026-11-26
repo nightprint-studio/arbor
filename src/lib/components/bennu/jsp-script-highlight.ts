@@ -23,11 +23,11 @@
  */
 
 import type { LeafSpan } from '$lib/components/shared/ui/code-editor';
-import {
-  javascriptStream,
-  namespaceTokenClass,
-  streamTokenSpans,
-} from '$lib/components/shared/ui/code-editor';
+// From the modules that define them, not the barrel: the barrel re-exports the editor component, and a
+// module that pulls it in cannot be loaded by a test that has no Svelte compiler.
+import { javascriptStream } from '$lib/components/shared/ui/code-editor/js-mode';
+import { namespaceTokenClass } from '$lib/components/shared/ui/code-editor/namespace-palette';
+import { streamTokenSpans } from '$lib/components/shared/ui/code-editor/highlight';
 import type { StreamParser } from '@codemirror/language';
 
 /** The words EL and OGNL reserve. They are `el_identifier` nodes to the grammar — telling a

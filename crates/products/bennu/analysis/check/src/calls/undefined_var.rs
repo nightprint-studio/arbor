@@ -19,10 +19,12 @@
 //!   * it must be a genuine *value* reference — an `identifier` node in a primary-expression
 //!     position, NOT a declaration name, NOT a method-invocation `name`, NOT a `field_access`/scoped
 //!     suffix, NOT a type / annotation / label / case-label / import / package context;
-//!   * its nearest enclosing type must be the file's TOP-LEVEL class/enum, and its enclosing method a
-//!     direct member of it — NO intervening nested/anonymous/local `class_body` (it could declare or
-//!     inherit a field we don't model). A lambda IS crossed: its parameters and block locals are
-//!     scopes like any other and RESOLUTION 1 reads them. Any ambiguity → SKIP.
+//!   * it must sit in the file's TOP-LEVEL class/enum, possibly through nested / local / anonymous
+//!     classes: each one adds its own fields, enum constants and the fields of its supertypes
+//!     ([`nested_scope_names`]), and a class whose supertypes are not all indexed (or that Lombok
+//!     generates fields for) silences the name. A record, an annotation type or an enum constant's
+//!     body is not modelled → SKIP. A lambda IS crossed: its parameters and block locals are scopes
+//!     like any other and RESOLUTION 1 reads them. Any ambiguity → SKIP.
 //!
 //! RESOLUTION — only flagged when the name matches NONE of these AND the type hierarchy is fully known:
 //!   1. a local / parameter / for-var / catch-param / try-resource / pattern-var in any enclosing
@@ -59,10 +61,10 @@ use bennu_proto::prelude::Diagnostic;
 use tree_sitter::Node;
 
 use crate::support::scopes::{
-    is_value_position, resolves_as_local_lexically, scope_is_top_across_lambdas, single_top_level_type,
+    is_value_position, resolves_as_local_lexically, single_top_level_type, type_scopes_between,
 };
 
-use crate::support::nodes::{child_field_name, generated_names};
+use crate::support::nodes::{child_field_name, generated_names, GeneratedNames};
 use crate::support::resolve::{type_binary, type_binary_in_file_scope};
 use crate::support::walk::{for_each_supertype, hierarchy_fully_known};
 
@@ -202,6 +204,7 @@ pub fn undefined_var_errors_in(
     let bare_types_known = classpath_complete;
     let mut out = Vec::new();
     let mut bound_names: std::collections::HashMap<&str, bool> = std::collections::HashMap::new();
+    let mut nested_names: std::collections::HashMap<usize, Option<NestedNames>> = std::collections::HashMap::new();
     for &n in nodes {
         if n.kind() != "identifier" {
             continue;
@@ -214,9 +217,12 @@ pub fn undefined_var_errors_in(
         // A lambda may be crossed: it declares no fields and does not rebind `this`, and the names it
         // DOES bind — its parameters, its block's locals — are read by `resolves_as_local_lexically` exactly as
         // a method's are. Refusing it left every renamed parameter still used in a callback unjudged.
-        if !((receiver || is_value_position(n)) && scope_is_top_across_lambdas(n, top.node)) {
+        // A nested, local or anonymous class is crossed too, when what it adds can be read (see `nested_scope_names`):
+        // the method of a subclass is where most legacy code lives, and refusing it left every name in it unjudged.
+        if !(receiver || is_value_position(n)) {
             continue;
         }
+        let Some(scopes) = type_scopes_between(n, top.node) else { continue };
         let Ok(name) = n.utf8_text(bytes) else { continue };
         // RECEIVER gate: a head named like a type declared in this file IS one. An uppercase head is
         // conventionally a type, so it is judged only on a complete classpath — without one, a
@@ -246,6 +252,12 @@ pub fn undefined_var_errors_in(
         // that encloses it — lexically: a block's locals end with the block, which is what makes a
         // loop variable used after its loop a name that binds to nothing.
         if resolves_as_local_lexically(n, top.node, bytes) {
+            continue;
+        }
+        // RESOLUTION 2 again, for each nested type the reference sits in: its own fields, its enum constants and its
+        // supertypes' fields. A scope that cannot be read soundly (an unindexed supertype, a Lombok field generator)
+        // silences the name, like an unknown hierarchy does for the top-level type.
+        if !scopes.is_empty() && nested_scopes_bind(&scopes, &mut nested_names, name, bytes, symbols, resolver) {
             continue;
         }
         // RESOLUTIONS 2–6 depend on the NAME alone — the position was settled by 1 above — so each distinct name
@@ -321,10 +333,115 @@ fn has_child_of_kind(node: Node, kind: &str) -> bool {
     found
 }
 
+/// What a nested, local or anonymous type brings into scope beyond the top-level type's own names.
+struct NestedNames {
+    /// Its declared fields, its enum constants, and the fields of every supertype.
+    names: HashSet<String>,
+    /// What Lombok generates on it, for a logger the names cannot list.
+    generated: GeneratedNames,
+}
+
+/// Whether `name` binds to something one of the nested `scopes` (nearest first) declares or inherits — or whether
+/// one of them cannot be read, which silences the name just the same: absence cannot be asserted.
+fn nested_scopes_bind(
+    scopes: &[Node],
+    cache: &mut std::collections::HashMap<usize, Option<NestedNames>>,
+    name: &str,
+    bytes: &[u8],
+    symbols: &FileSymbols,
+    resolver: &dyn TypeResolver,
+) -> bool {
+    for scope in scopes {
+        let entry = cache.entry(scope.id()).or_insert_with(|| nested_scope_names(*scope, bytes, symbols, resolver));
+        match entry {
+            None => return true,
+            Some(nested) if nested.names.contains(name) || nested.generated.is_logger_name(name) => return true,
+            Some(_) => {}
+        }
+    }
+    false
+}
+
+/// The names `scope` — a named nested/local type's declaration, or an anonymous class's body — adds. `None` when
+/// they cannot all be read: a supertype nobody indexed or written in a shape this does not resolve (`a.b.C`), a
+/// generator that adds fields nobody can list. Never a guess: every doubt is `None`.
+fn nested_scope_names(scope: Node, bytes: &[u8], symbols: &FileSymbols, resolver: &dyn TypeResolver) -> Option<NestedNames> {
+    let mut names = HashSet::new();
+    let mut generated = GeneratedNames::default();
+    let supertypes: Vec<&str> = if scope.kind() == "class_body" {
+        // `new T(…) { … }`: T is the supertype; the fields are the body's.
+        let creation = bennu_java::prelude::parent_of(scope)?;
+        collect_fields_of_body(scope, bytes, &mut names);
+        vec![written_simple_name(creation.child_by_field_name("type")?, bytes)?]
+    } else {
+        generated = generated_names(scope, bytes);
+        if generated.values {
+            return None;
+        }
+        collect_source_fields(scope, bytes, &mut names);
+        collect_enum_constants(scope, bytes, &mut names);
+        // A record's components are its fields (and a compact constructor reads them as parameters).
+        if scope.kind() == "record_declaration" {
+            names.extend(crate::support::supertypes::record_components(scope, bytes));
+        }
+        declared_supertypes(scope, bytes)?
+    };
+    for simple in supertypes {
+        let binary = type_binary_in_file_scope(simple, symbols, resolver)?;
+        if !hierarchy_fully_known(resolver, &binary) {
+            return None;
+        }
+        for_each_supertype(resolver, &binary, &mut |_bn, cm| {
+            for field in &cm.fields {
+                names.insert(field.name.clone());
+            }
+        });
+    }
+    Some(NestedNames { names, generated })
+}
+
+/// The simple name a supertype is written with: `Base`, or `Base<T>`. `None` for a qualified or array form.
+fn written_simple_name<'a>(ty: Node, bytes: &'a [u8]) -> Option<&'a str> {
+    match ty.kind() {
+        "type_identifier" => ty.utf8_text(bytes).ok(),
+        "generic_type" => ty.named_child(0).filter(|c| c.kind() == "type_identifier").and_then(|c| c.utf8_text(bytes).ok()),
+        _ => None,
+    }
+}
+
+/// The supertypes a class / interface declaration names (`extends`, `implements`; not `permits`), by simple
+/// name — `None` when one is written in a shape [`written_simple_name`] does not read.
+fn declared_supertypes<'a>(decl: Node, bytes: &'a [u8]) -> Option<Vec<&'a str>> {
+    let mut out = Vec::new();
+    let mut c = decl.walk();
+    for clause in decl.named_children(&mut c) {
+        if !matches!(clause.kind(), "superclass" | "super_interfaces" | "extends_interfaces") {
+            continue;
+        }
+        let mut tc = clause.walk();
+        for ty in clause.named_children(&mut tc) {
+            if ty.kind() == "type_list" {
+                let mut lc = ty.walk();
+                for t in ty.named_children(&mut lc) {
+                    out.push(written_simple_name(t, bytes)?);
+                }
+            } else {
+                out.push(written_simple_name(ty, bytes)?);
+            }
+        }
+    }
+    Some(out)
+}
+
 /// Collect the field names declared directly in `top`'s body (`field_declaration` → declarator
 /// names, interface `constant_declaration`s too). Nested type bodies are not descended.
 fn collect_source_fields(top: Node, bytes: &[u8], out: &mut HashSet<String>) {
     let Some(body) = top.child_by_field_name("body") else { return };
+    collect_fields_of_body(body, bytes, out);
+}
+
+/// [`collect_source_fields`] for a body node handed over directly — an anonymous class's.
+fn collect_fields_of_body(body: Node, bytes: &[u8], out: &mut HashSet<String>) {
     let mut stack = vec![body];
     while let Some(n) = stack.pop() {
         let mut c = n.walk();
@@ -535,6 +652,30 @@ mod tests {
         let d = diags(body);
         assert_eq!(d.len(), 1, "{d:?}");
         assert!(d[0].contains(&format!("`{name}`")), "{d:?}");
+    }
+
+    // ── nested, local and anonymous classes ─────────────────────────────────────────────────────
+
+    /// A name written inside a nested class is judged against what that class adds as well: its own field, the
+    /// enclosing class's, an inherited one — and a name that is none of them is flagged.
+    #[test]
+    fn a_name_inside_a_nested_class_is_judged_against_that_class_too() {
+        assert!(diags("class Inner { int own; int f() { return own + count + base; } }").is_empty());
+        flags_only("class Inner { int own; int f() { return own + ghost; } }", "ghost");
+    }
+
+    /// An anonymous class sees the fields of the type it extends.
+    #[test]
+    fn a_name_inside_an_anonymous_class_is_judged_against_its_supertype() {
+        assert!(diags("Object o = new Helper() { int f() { return CONST; } };").is_empty());
+        flags_only("Object o = new Helper() { int f() { return ghost; } };", "ghost");
+    }
+
+    /// A supertype nobody indexed may declare any field: nothing is said about the class's names.
+    #[test]
+    fn a_nested_class_with_an_unknown_supertype_is_not_judged() {
+        assert!(diags("class Inner extends Mystery { int f() { return ghost; } }").is_empty());
+        assert!(diags("Object o = new Mystery() { int f() { return ghost; } };").is_empty());
     }
 
     #[test]
@@ -749,10 +890,12 @@ mod tests {
     }
 
     #[test]
-    fn identifier_in_nested_class_is_skipped() {
-        // A bare name inside a nested class body → SKIP (its scope isn't the top type's).
+    fn identifier_in_nested_class_is_judged_against_that_class() {
+        // A nested class with no supertype adds only its own fields: `mystery` is none of them → flagged.
         let src = "package com.acme;\nclass C extends Base { int count; class Inner { void n() { System.out.println(mystery); } } }";
-        assert!(diags_with(src, &resolver()).is_empty());
+        let d = diags_with(src, &resolver());
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].contains("`mystery`"), "{d:?}");
     }
 
     #[test]

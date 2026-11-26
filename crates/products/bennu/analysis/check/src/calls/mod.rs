@@ -12,5 +12,6 @@ pub mod pattern_scope;
 pub mod equals_mismatch;
 pub mod flat_map;
 pub mod members;
+pub mod stream_joining;
 pub mod undefined_var;
 pub mod unresolved_call;

@@ -52,6 +52,18 @@ pub struct PicusConfig {
     pub generation: PicusGenerationConfig,
     /// Result-grid fetch behaviour.
     pub queries: PicusQueryConfig,
+    /// How the SQL editors behave.
+    pub editor: PicusEditorConfig,
+}
+
+/// SQL editor behaviour.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PicusEditorConfig {
+    /// Also offer folds for multi-line subqueries and `WITH x AS ( … )` bodies. Off by default:
+    /// object definitions and blocks always fold, but a query with several nested selects turns
+    /// into a staircase of arrows.
+    pub fold_nested_queries: bool,
 }
 
 /// Encoding fallbacks. Detection itself is per file (BOM → valid UTF-8 with a
@@ -217,6 +229,17 @@ mod tests {
         assert!(back.writing.backup_before_write);
         assert!(back.generation.lowercase_postgres);
         assert_eq!(back.queries.row_limit(), DEFAULT_ROW_LIMIT);
+        assert!(!back.editor.fold_nested_queries, "nested folds are opt-in");
+    }
+
+    #[test]
+    fn the_editor_section_round_trips() {
+        let cfg: PicusConfig =
+            toml::from_str("[editor]\nfold_nested_queries = true\n").expect("deserialize");
+        assert!(cfg.editor.fold_nested_queries);
+        let back: PicusConfig =
+            toml::from_str(&toml::to_string_pretty(&cfg).expect("serialize")).expect("deserialize");
+        assert!(back.editor.fold_nested_queries);
     }
 
     #[test]

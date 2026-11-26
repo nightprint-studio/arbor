@@ -27,12 +27,26 @@ fn hint(text: impl Into<String>, kind: &str, detail: impl Into<String>) -> Hint 
 pub fn complete(decls: &Decls, scope: &Scope, text: &str) -> Vec<Hint> {
     let tokens = words::tokens(text);
     let ends_in_space = text.ends_with(char::is_whitespace);
-    let Some(prefix) = tokens.last().filter(|p| !ends_in_space && p.chars().count() >= 2).cloned() else { return Vec::new() };
+    // the word as typed, not as the tokens expand it (`tt` is being typed, not `tutti`)
+    let typed = text.split(|c: char| !c.is_alphanumeric()).last().unwrap_or("").to_lowercase();
+    let Some(prefix) = Some(typed).filter(|p| !ends_in_space && p.chars().count() >= 2 && !tokens.is_empty()) else { return Vec::new() };
     let said = &tokens[..tokens.len() - 1];
     let mut out: Vec<Hint> = Vec::new();
+    // every candidate, in the order the classes in play give; ranked at the end by how well it matches what is typed
     let push = |h: Hint, out: &mut Vec<Hint>| {
-        if h.text.starts_with(&prefix) && h.text != prefix && !out.iter().any(|x| x.text == h.text) {
+        if h.text != prefix && !out.iter().any(|x| x.text == h.text) && match_tier(&prefix, &h.text).is_some() {
             out.push(h);
+        }
+    };
+    // a constant offered by its name, by the Italian words for it (`bozza` for `DRAFT`) and by the value it carries (`xxx`)
+    let push_constant = |e: &crate::decl::Class, k: &str, out: &mut Vec<Hint>| {
+        let detail = format!("{}.{k}", e.name);
+        push(hint(k.to_lowercase().replace('_', ""), "value", detail.clone()), out);
+        for it in words::italian_for(&k.to_lowercase()) {
+            push(hint(it, "value", detail.clone()), out);
+        }
+        for v in e.values.get(k).into_iter().flatten().filter(|v| !v.contains(char::is_whitespace)) {
+            push(hint(v.to_lowercase(), "value", format!("{detail} = \"{v}\"")), out);
         }
     };
     // the classes in play, closest first: the element of a list at hand the command names (by its name, or by the call that
@@ -68,7 +82,7 @@ pub fn complete(decls: &Decls, scope: &Scope, text: &str) -> Vec<Hint> {
             for (name, ty) in decls.builder_setters(f).unwrap_or_default().into_iter().chain(decls.class(f).map(|x| x.fields.iter().map(|(t, n)| (n.clone(), t.clone())).collect::<Vec<_>>()).unwrap_or_default()) {
                 if let Some(e) = decls.class(&ty).filter(|e| e.is_enum()) {
                     for k in &e.constants {
-                        push(hint(k.to_lowercase().replace('_', ""), "value", format!("{}.{k}", e.name)), &mut out);
+                        push_constant(e, k, &mut out);
                     }
                 }
                 push(hint(name.to_lowercase(), "field", format!("{f}.{name}")), &mut out);
@@ -79,13 +93,17 @@ pub fn complete(decls: &Decls, scope: &Scope, text: &str) -> Vec<Hint> {
     for (t, n) in scope.vars.iter().chain(&scope.fields) {
         push(hint(n.to_lowercase(), "var", t.clone()), &mut out);
     }
-    for (v, _) in VERBS {
-        push(hint(*v, "verb", ""), &mut out);
+    // the verbs only for the first word: later a word is a subject, a field or a value
+    if said.is_empty() {
+        for (v, _) in VERBS {
+            push(hint(*v, "verb", ""), &mut out);
+        }
+        push(hint("tutte le", "verb", "= lista"), &mut out);
     }
     if out.is_empty() {
         for c in decls.all().filter(|c| c.is_enum()) {
             for k in &c.constants {
-                push(hint(k.to_lowercase().replace('_', ""), "value", format!("{}.{k}", c.name)), &mut out);
+                push_constant(c, k, &mut out);
             }
         }
     }
@@ -97,8 +115,25 @@ pub fn complete(decls: &Decls, scope: &Scope, text: &str) -> Vec<Hint> {
     for w in Catalog::bennu().family("stream").chain(Catalog::bennu().family("object")).flat_map(|e| e.words.iter()) {
         push(hint(w.clone(), "verb", ""), &mut out);
     }
+    // the ones starting with what is typed first, then a letter off; in each, the order of the classes in play
+    out.sort_by_key(|h| match_tier(&prefix, &h.text).unwrap_or(u8::MAX));
     out.truncate(8);
     out
+}
+
+/// How a hint matches the word being typed: `0` it starts with it, `1` it starts with it one letter off (`bzoz` → `bozza`,
+/// four letters typed at least). `None`: no match.
+fn match_tier(prefix: &str, text: &str) -> Option<u8> {
+    if text.starts_with(prefix) {
+        return Some(0);
+    }
+    let n = prefix.chars().count();
+    if n < 4 {
+        return None;
+    }
+    let head: String = text.chars().take(n).collect();
+    let head_longer: String = text.chars().take(n + 1).collect();
+    (crate::fuzzy::distance(prefix, &head) <= 1 || crate::fuzzy::distance(prefix, &head_longer) <= 1).then_some(1)
 }
 
 /// Commands that fit where the caret is, for a field with nothing typed yet.
@@ -141,7 +176,8 @@ pub fn suggest(decls: &Decls, scope: &Scope) -> Vec<Hint> {
         out.push(hint(format!("imposta … su {n}"), "command", t.clone()));
     }
     out.push(hint("apri …", "command", "un’azione dell’IDE"));
-    out.truncate(7);
+    out.truncate(6);
+    out.push(hint("come …", "command", "una domanda: risponde la documentazione"));
     out
 }
 
@@ -165,6 +201,32 @@ mod tests {
         assert!(complete(&sandbox(), &scope(), "lis").iter().any(|h| h.text == "lista" && h.kind == "verb"));
         assert!(complete(&sandbox(), &scope(), "lista messaggi ").is_empty(), "nothing is being typed");
     }
+
+    #[test]
+    fn a_constant_is_offered_by_its_italian_word_and_its_value() {
+        let h = complete(&sandbox(), &scope(), "lista messaggi boz");
+        assert!(h.iter().any(|h| h.text == "bozza" && h.detail == "MessageStatus.DRAFT"), "{h:?}");
+        let mut d = sandbox();
+        d.add_source("Tipo.java", "package demo;\npublic enum Tipo { AMMINISTRATIVA(\"XQZ\") }");
+        d.add_source("TipoFilter.java", "package demo;\nimport lombok.Builder;\n@Builder\npublic class TipoFilter { private Tipo tipologia; }");
+        d.add_source("PraticaService.java", "package demo;\npublic interface PraticaService { java.util.List<Pratica> list(TipoFilter f); }");
+        let here = "package demo;\npublic class Desk {\n    private final PraticaService praticaService;\n    void show() {\n        CARET\n    }\n}\n";
+        let sc = scope_at(&here.replace("CARET", ""), here.find("CARET").unwrap());
+        let h = complete(&d, &sc, "lista pratiche xq");
+        assert!(h.iter().any(|h| h.text == "xqz" && h.detail.contains("Tipo.AMMINISTRATIVA")), "{h:?}");
+    }
+
+    #[test]
+    fn a_word_one_letter_off_is_still_completed_after_the_exact_ones() {
+        let h = complete(&sandbox(), &scope(), "lista messaggi stauts");
+        assert!(h.iter().any(|h| h.text == "status"), "{h:?}");
+        assert!(complete(&sandbox(), &scope(), "lista messaggi stx").is_empty(), "three letters are never corrected");
+    }
+
+    #[test]
+    fn verbs_are_offered_only_for_the_first_word() {
+        assert!(complete(&sandbox(), &scope(), "tut").iter().any(|h| h.text == "tutte le"));
+        assert!(!complete(&sandbox(), &scope(), "lista messaggi co").iter().any(|h| h.kind == "verb" && h.text == "conta"));    }
 
     #[test]
     fn commands_that_fit_the_caret() {

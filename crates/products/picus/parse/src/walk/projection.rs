@@ -12,7 +12,9 @@
 use tree_sitter::Node;
 
 use crate::object::{fold, ObjectKind};
-use crate::projection::{ColumnSource, Cte, FromItem, FromSource, Projected, Projection};
+use crate::projection::{
+    ColumnUse, ColumnSource, ComputedKind, Cte, FromItem, FromSource, Projected, Projection,
+};
 
 use super::names::{object_ref, text_of};
 
@@ -57,6 +59,7 @@ fn core_into(core: Node, source: &str, out: &mut Projection) {
     let mut cursor = core.walk();
     for child in core.children(&mut cursor) {
         if child.kind() == "from_clause" {
+            out.from_text = text_of(child, source).trim().to_string();
             from_into(child, source, out);
         }
     }
@@ -102,7 +105,13 @@ fn projected(item: Node, source: &str) -> Projected {
         .find(|ch| alias.map(|a| a.id()) != Some(ch.id()));
 
     let Some(expr) = expr else {
-        return Projected::Computed { output: alias_name.unwrap_or_default(), reads: Vec::new() };
+        return Projected::Computed {
+            output: alias_name.unwrap_or_default(),
+            reads: Vec::new(),
+            expression: String::new(),
+            computation: ComputedKind::Other,
+            refs: Vec::new(),
+        };
     };
 
     if expr.kind() == "all_columns" {
@@ -127,7 +136,100 @@ fn projected(item: Node, source: &str) -> Projected {
     // item is reported as computed.
     let mut reads = Vec::new();
     collect_columns(expr, source, &mut reads);
-    Projected::Computed { output: alias_name.unwrap_or_default(), reads }
+    let mut refs = Vec::new();
+    collect_refs(expr, source, expr.start_byte(), &mut refs);
+    Projected::Computed {
+        output: alias_name.unwrap_or_default(),
+        reads,
+        expression: text_of(expr, source).trim().to_string(),
+        computation: kind_of(expr, source),
+        refs,
+    }
+}
+
+/// Every occurrence of a column inside `node`, with its byte range relative to `origin`. The same
+/// walk as [`collect_columns`] — subqueries and function names left out — minus the de-duplication.
+fn collect_refs(node: Node, source: &str, origin: usize, out: &mut Vec<ColumnUse>) {
+    if node.kind() == "subquery" {
+        return;
+    }
+    if node.kind() == "object_name" {
+        if let Some(reference) = column_source(node, source) {
+            out.push(ColumnUse {
+                source: reference,
+                start: node.start_byte() - origin,
+                end: node.end_byte() - origin,
+            });
+        }
+        return;
+    }
+    let callee = (node.kind() == "function_call")
+        .then(|| node.named_children(&mut node.walk()).find(|c| c.kind() == "object_name").map(|c| c.id()))
+        .flatten();
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if Some(child.id()) == callee {
+            continue;
+        }
+        collect_refs(child, source, origin, out);
+    }
+}
+
+/// Functions that fold many rows into one value.
+const AGGREGATES: &[&str] = &[
+    "COUNT", "SUM", "AVG", "MIN", "MAX", "LISTAGG", "STRING_AGG", "ARRAY_AGG", "XMLAGG", "GROUP_CONCAT",
+    "BOOL_AND", "BOOL_OR", "EVERY", "STDDEV", "VARIANCE", "MEDIAN", "JSON_AGG", "JSONB_AGG",
+];
+
+/// What kind of computation `expr` is, by its outermost shape.
+fn kind_of(expr: Node, source: &str) -> ComputedKind {
+    // Parentheses around the whole thing change nothing about what it is.
+    if expr.kind() == "parenthesized_expression" {
+        if let Some(inner) = expr.named_children(&mut expr.walk()).next() {
+            return kind_of(inner, source);
+        }
+    }
+    match expr.kind() {
+        "function_call" => {
+            let name = expr
+                .named_children(&mut expr.walk())
+                .find(|c| c.kind() == "object_name")
+                .map(|c| text_of(c, source).rsplit('.').next().unwrap_or_default().to_uppercase())
+                .unwrap_or_default();
+            let windowed = expr.named_children(&mut expr.walk()).any(|c| c.kind() == "over_clause");
+            if windowed {
+                ComputedKind::Window(name)
+            } else if AGGREGATES.contains(&name.as_str()) {
+                ComputedKind::Aggregate(name)
+            } else {
+                ComputedKind::Function(name)
+            }
+        }
+        "binary_expression" => {
+            // The operator is the one token between the operands that is not a node of its own.
+            let operator = expr
+                .children(&mut expr.walk())
+                .find(|c| !c.is_named())
+                .map(|c| text_of(c, source).to_uppercase())
+                .unwrap_or_default();
+            match operator.as_str() {
+                "||" => ComputedKind::Concatenation,
+                "+" | "-" | "*" | "/" | "%" | "**" | "^" => ComputedKind::Arithmetic,
+                _ => ComputedKind::Comparison,
+            }
+        }
+        "unary_expression" => ComputedKind::Arithmetic,
+        "is_expression" | "in_expression" | "between_expression" | "like_expression" | "exists_expression" => {
+            ComputedKind::Comparison
+        }
+        "case_expression" => ComputedKind::Case,
+        "cast_expression" | "postgres_cast_expression" => ComputedKind::Cast,
+        "subquery" => ComputedKind::Subquery,
+        "string_literal" | "number_literal" | "boolean_literal" | "null_literal" | "typed_literal" => {
+            ComputedKind::Constant
+        }
+        _ => ComputedKind::Other,
+    }
 }
 
 /// An `object_name` read as a column reference: trailing part the column, the one
@@ -347,7 +449,7 @@ mod tests {
     #[test]
     fn a_computed_item_reads_but_does_not_come_from() {
         let projection = p("SELECT a.inizio || '-' || b.fine AS periodo FROM a, b");
-        let Projected::Computed { output, reads } = &projection.items[0] else {
+        let Projected::Computed { output, reads, .. } = &projection.items[0] else {
             panic!("expected a computed item, got {:?}", projection.items[0]);
         };
         assert_eq!(output, "PERIODO");
@@ -412,6 +514,46 @@ mod tests {
             panic!("expected a computed item");
         };
         assert!(reads.is_empty(), "the subquery's own columns stay inside it");
+    }
+
+    fn computed(sql: &str) -> (String, ComputedKind, Vec<ColumnUse>) {
+        let projection = p(sql);
+        let Projected::Computed { expression, computation: kind, refs, .. } = projection.items[0].clone() else {
+            panic!("expected a computed item, got {:?}", projection.items[0]);
+        };
+        (expression, kind, refs)
+    }
+
+    #[test]
+    fn a_computed_item_keeps_its_text_and_says_what_kind_of_computation_it_is() {
+        use ComputedKind::*;
+        let kind = |sql: &str| computed(sql).1;
+        assert_eq!(kind("SELECT a.x || '-' || b.y AS v FROM a, b"), Concatenation);
+        assert_eq!(kind("SELECT a.x * 100 AS v FROM a"), Arithmetic);
+        assert_eq!(kind("SELECT upper(a.x) AS v FROM a"), Function("UPPER".into()));
+        assert_eq!(kind("SELECT sum(a.x) AS v FROM a"), Aggregate("SUM".into()));
+        assert_eq!(kind("SELECT row_number() OVER (ORDER BY a.x) AS v FROM a"), Window("ROW_NUMBER".into()));
+        assert_eq!(kind("SELECT CASE WHEN a.x > 1 THEN 'a' ELSE 'b' END AS v FROM a"), Case);
+        assert_eq!(kind("SELECT CAST(a.x AS varchar(10)) AS v FROM a"), Cast);
+        assert_eq!(kind("SELECT (SELECT max(z) FROM q) AS v FROM a"), Subquery);
+        assert_eq!(kind("SELECT 42 AS v FROM a"), Constant);
+        assert_eq!(kind("SELECT (a.x + 1) AS v FROM a"), Arithmetic, "parentheses around the whole do not change what it is");
+        assert_eq!(computed("SELECT  a.x || b.y  AS v FROM a, b").0, "a.x || b.y");
+    }
+
+    #[test]
+    fn every_occurrence_of_a_column_is_located_inside_the_expression() {
+        let (expression, _, refs) = computed("SELECT a.x || '/' || a.x || b.y AS v FROM a, b");
+        let texts: Vec<&str> = refs.iter().map(|r| &expression[r.start..r.end]).collect();
+        assert_eq!(texts, ["a.x", "a.x", "b.y"], "a column written twice is two places to rewrite");
+        assert_eq!(refs[2].source.column, "Y");
+    }
+
+    #[test]
+    fn the_from_clause_is_kept_as_written() {
+        let projection = p("SELECT a.x FROM tab_a a JOIN tab_b b ON b.id = a.id WHERE a.x > 1");
+        assert!(projection.from_text.starts_with("FROM tab_a a JOIN tab_b b ON b.id = a.id"), "{}", projection.from_text);
+        assert!(!projection.from_text.contains("WHERE"));
     }
 
     #[test]

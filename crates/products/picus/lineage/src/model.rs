@@ -21,6 +21,7 @@
 //! trail ends at a table-valued function"* is a different useful answer, and neither
 //! is *"we don't know"*.
 
+use picus_parse::prelude::ComputedKind;
 use serde::Serialize;
 
 /// One step of the journey a value made, outermost first.
@@ -66,13 +67,59 @@ pub enum Verdict {
 
 /// A column reference the trace could name but not follow — the ingredients of a
 /// computed value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Ingredient {
     /// The relation, when the reference could be attributed to one. Empty when the
     /// column was written bare and several sources could have carried it.
     pub relation: String,
     pub column: String,
+    /// The table column this ingredient is read from, when following it that far worked —
+    /// one step further than the trace itself goes, because "made of `V_TIPI.CENINT`" is
+    /// not yet a place anyone can write to.
+    pub base: Option<BaseColumn>,
+    /// The ingredient is itself computed (in another view): there is no table column
+    /// behind it, and asking about it is the next step.
+    pub computed: bool,
+}
+
+/// A column of a base table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseColumn {
+    pub relation: String,
+    pub column: String,
+}
+
+impl BaseColumn {
+    /// `TABLE.COLUMN`, how a query would write it.
+    pub fn qualified(&self) -> String {
+        format!("{}.{}", self.relation, self.column)
+    }
+}
+
+/// What a computed column is and what to do about it — the part of a derived trace that answers
+/// "how do I get this value back", where the ingredients alone only answer "what is it made of".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Computation {
+    /// The expression exactly as the view writes it.
+    pub expression: String,
+    pub kind: ComputedKind,
+    /// The view whose definition holds the expression. Empty when it is the traced statement
+    /// itself.
+    pub computed_in: String,
+    /// The expression with each ingredient written as the base table column it was followed to.
+    /// An ingredient that could not be followed keeps the name it has.
+    pub base_expression: String,
+    /// A statement that computes the value: the expression, with the `FROM` of the projection it
+    /// is written in. Run as is, it gives the same value — provided the filters of the view are
+    /// not what the reader is after, which is why they are not copied.
+    pub query: String,
+    /// The distinct base tables the ingredients come from.
+    pub tables: Vec<String>,
+    /// What to do, in order, in the reader's terms.
+    pub steps: Vec<String>,
 }
 
 /// Where one result column comes from.
@@ -95,6 +142,9 @@ pub struct Trace {
     /// Why the walk stopped, in the user's terms. Empty unless the verdict is
     /// [`Verdict::Unresolved`].
     pub stopped: String,
+    /// For [`Verdict::Derived`]: the expression, what kind it is and how to recover its work.
+    /// `None` on every other verdict, and on a derived one the SQL gave no expression for.
+    pub computation: Option<Computation>,
 }
 
 impl Trace {

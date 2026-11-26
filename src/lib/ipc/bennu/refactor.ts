@@ -268,3 +268,63 @@ export function safeDelete(
 ): Promise<SafeDeletePlan | null> {
   return bennu('bennu_safe_delete', { args: { file, source, offset } });
 }
+
+/** One row of the *Extract interface* dialog. */
+export interface InterfaceMethod {
+  /** `name(ParamType,…)` — stable within one source text, and what the plan is asked for. */
+  id: string;
+  /** The signature as the interface will carry it, on one line. */
+  signature: string;
+  /** `method` · `getter` · `component` (a record's, written as its accessor). */
+  kind: 'method' | 'getter' | 'component';
+  /** Whether the dialog starts with it ticked. */
+  selected: boolean;
+  /** Why it cannot be extracted; empty when it can. */
+  blocked: string;
+}
+
+/** What the *Extract interface* dialog opens on. */
+export interface InterfaceModel {
+  type_name: string;
+  /** `class` or `record`. */
+  kind: 'class' | 'record';
+  /** The type's package; empty for the default package. */
+  package: string;
+  /** `I<Name>`. */
+  default_name: string;
+  methods: InterfaceMethod[];
+  /** The folder a package is relative to; empty when it could not be worked out. */
+  source_root: string;
+  /** The project's packages, the type's own first. */
+  packages: string[];
+}
+
+/** The methods the class or record at the caret can give to an interface; `null` when the caret is
+ *  in neither. Wire: `bennu_extract_interface_model`. */
+export function extractInterfaceModel(
+  file: string,
+  source: string,
+  offset: number,
+): Promise<InterfaceModel | null> {
+  return bennu('bennu_extract_interface_model', { args: { file, source, offset } });
+}
+
+/** What the user chose in the *Extract interface* dialog. */
+export interface ExtractInterfaceChoice {
+  name: string;
+  package: string;
+  source_root: string;
+  /** Ids of the methods to extract. */
+  methods: string[];
+}
+
+/** The edits and the new file for an extraction — nothing is written; apply it like any refactoring
+ *  plan. Wire: `bennu_extract_interface_plan`. */
+export function extractInterfacePlan(
+  file: string,
+  source: string,
+  offset: number,
+  choice: ExtractInterfaceChoice,
+): Promise<RefactorPlan> {
+  return bennu('bennu_extract_interface_plan', { args: { file, source, offset, ...choice } });
+}

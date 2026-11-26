@@ -118,6 +118,11 @@ impl Got {
                 None => Got::Nothing,
             },
             Some(Outcome::Answer { title, .. }) => Got::Answer(title),
+            // a section of the manual: `action:docs:<page>` in the cases, as the editor opens it
+            Some(Outcome::Docs { hits, .. }) => match hits.first() {
+                Some(h) => Got::Action(format!("docs:{}", h.page_id), None),
+                None => Got::Nothing,
+            },
         }
     }
 

@@ -71,6 +71,21 @@ Two things are refused rather than generated: a `Sort` parameter next to a `Page
 already carries one, so the method would not compile) and `orphanRemoval` on a `@ManyToOne` (where
 it means "delete the parent", which is never what was meant).
 
+### The Projection modal
+
+Three modules answer what the modal asks, and it holds no JPA rule of its own.
+[`projection_sources`](src/projection_sources.rs) reads a query's columns (also from the `@Query(…)`
+it was pasted in), lists the queries **nearest first** — the opened repository's, then the entity's,
+then the project's — and the projection interfaces another can extend.
+[`projection_plan`](src/projection_plan.rs) turns the choices (interface / record / class, parents,
+properties, DTO, nesting) into files, an insertion, the edits that re-spell a query's aliases, the three
+preview tabs and the **checks**. [`projection_query`](src/projection_query.rs) is the reader of the
+select list both rest on; where it cannot name every column it says so instead of guessing.
+
+Two rules are worth knowing: Spring Data cannot build a class from a native result, so a record or class
+over a native query is written with a `<Name>Projection` interface and a `from(…)`; and a renamed column
+the query is not re-spelled for makes the interface **open** (`@Value`), which the checks say out loud.
+
 `attribute_ddl` is the one generator with a second view of its result — the `alter table` a field
 implies. A starting point, not a migration: no dialect is chosen and no back-fill is written for a
 `not null` added to a populated table. It exists because the field and the column are one decision

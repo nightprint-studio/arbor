@@ -17,7 +17,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODULES=(java8 java8isolated java8syntax java11 java15 java17 java21)
+MODULES=(java8 java8isolated java8syntax java11 java15 java17 java21 lombok8bad)
 # Realistic legal code without markers: javac must report nothing on them.
 CLEAN_MODULES=(clean8 clean8gaps clean21 lombok8 infer)
 LOG="$ROOT/target/mvn-refresh.log"

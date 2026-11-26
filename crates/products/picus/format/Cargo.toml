@@ -1,0 +1,21 @@
+[package]
+name         = "picus-format"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+description  = "The SQL formatter of Picus — a layout pass over the Tree-sitter tree of picus-parse that changes only the whitespace between tokens (and, when asked, the case of keywords), refuses any statement it cannot prove it left token-for-token identical, and hands back byte-range edits instead of a re-printed document."
+
+# `picus-parse` for the grammar and nothing else: the formatter drives Tree-sitter
+# itself because it needs the tree, which `ParsedFile` deliberately does not keep.
+# `serde` / `serde_json` for the style (it is a settings struct that crosses the IPC seam
+# and is layered global ← project by key).
+[dependencies]
+picus-parse = { path = "../parse" }
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+tree-sitter = "0.25"
+
+[lints.rust]
+missing_debug_implementations = "warn"

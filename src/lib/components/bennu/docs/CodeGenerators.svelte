@@ -96,14 +96,31 @@
 
 <h2>Web services: SOAP and CXF</h2>
 <p>
-  <strong>SOAP call</strong> — paste an envelope (and the WSDL, if you have it) and get the class that makes the
-  call. The Body gives the operation and its namespace, and every value in the request becomes an argument; the
-  WSDL gives the address, the <code>SOAPAction</code> and the service and port names. Variants: the JDK
+  <strong>SOAP call</strong> — three panes, in the order the questions come. The first says where the service is
+  described: the address of the running service, a pasted WSDL, or a pasted envelope. The second says what the
+  call is written with and how the answer is read. The third is the Java that results, a tab per file. The
+  operation gives the namespace and the <code>SOAPAction</code>, and every value in the request becomes an argument
+  (listed under <em>Arguments</em>); the WSDL gives the address and the service and port names. Variants: the JDK
   <code>HttpClient</code> with the envelope in a text block, Spring-WS <code>WebServiceTemplate</code>,
   <code>WebClient</code>, CXF <code>Dispatch</code> or a generated CXF port, and Apache HttpClient. SOAP 1.1 and
   1.2 are told apart by the envelope namespace (content type, action header), a WS-Security
   <code>UsernameToken</code> is optional, and the response is read by XPath, unmarshalled with JAXB, or returned
   as XML; a SOAP fault is thrown as an exception.
+</p>
+<p>
+  The WSDL can be <strong>fetched from the running service</strong> — give the address (usually followed by
+  <code>?wsdl</code>) and press <kbd>Enter</kbd> or <em>Fetch</em>. A WSDL that was read lists its operations, each with
+  its <code>SOAPAction</code> and the elements it takes and answers with; type to narrow the list, <kbd>↑</kbd> and
+  <kbd>↓</kbd> move through it, and the one picked writes the envelope, with a placeholder for every value, so nothing
+  has to be pasted. The address the service answered from becomes the endpoint, and SOAP 1.1 or 1.2 is a choice
+  beside it. With JAXB, an empty response type is the class the WSDL names for the
+  operation's response (or <code>&lt;Operation&gt;Response</code>), and <em>Write the model classes</em> adds the classes the
+  WSDL's types stand for: <code>@XmlRootElement</code> / <code>@XmlType</code> classes with <code>@XmlElement</code> fields
+  (lists for repeated elements, <code>XMLGregorianCalendar</code> for dates, <code>BigDecimal</code> for decimals), and an enum
+  for each enumeration. They are written the way the project writes such classes: <code>@Getter @Setter</code> when it
+  has Lombok, written-out accessors when it does not, <code>jakarta</code> or <code>javax</code> to match. Documents are
+  read as document/literal with the schema inline; a schema imported from another address is not followed — what
+  refers to it is typed <code>Object</code> and the output says so.
 </p>
 <p>
   <strong>CXF REST client → modern client</strong> — paste a JAX-RS interface or resource class

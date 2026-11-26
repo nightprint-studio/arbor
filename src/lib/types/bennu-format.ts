@@ -6,6 +6,12 @@
 
 /** Where a `{` goes relative to the construct that opens it. */
 export type BraceStyle = 'preserve' | 'same_line' | 'next_line';
+/** Braces around the one-statement body of an if / else / for / while. */
+export type BodyBraces = 'preserve' | 'add' | 'remove';
+/** Where the body of a control statement without braces sits. */
+export type BodyPlacement = 'preserve' | 'same_line' | 'next_line';
+/** A method whose body is one statement. */
+export type MethodBody = 'preserve' | 'inline' | 'expanded';
 /** What to do with the line breaks inside one kind of list or expression. */
 export type WrapPolicy = 'preserve' | 'never' | 'fill' | 'chop' | 'always';
 /** Where the annotations of a declaration sit relative to the declaration itself. */
@@ -26,12 +32,17 @@ export interface FormatStyle {
   max_blank_lines: number;
   blank_lines_after_header: number;
   blank_lines_before_member: number;
+  blank_lines_after_class_header: number;
+  blank_lines_after_static_fields: number;
   // Braces
   brace_type: BraceStyle;
   brace_method: BraceStyle;
   brace_block: BraceStyle;
   brace_continuation: BraceStyle;
   force_braces: boolean;
+  braces_single_statement: BodyBraces;
+  placement_single_statement: BodyPlacement;
+  method_single_statement: MethodBody;
   // Spacing (only when `normalize_spacing` is on)
   normalize_spacing: boolean;
   space_before_control_paren: boolean;

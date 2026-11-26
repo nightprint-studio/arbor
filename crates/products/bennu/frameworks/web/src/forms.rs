@@ -16,7 +16,7 @@
 use std::path::Path;
 
 use crate::jsp::{
-    attr_value, find_from, masked_regions, normalize_action_ref, region_covering, tag_local_name,
+    attr_value, masked_markup_regions, normalize_action_ref, region_covering, tag_close, tag_local_name,
     tag_prefix,
 };
 use crate::model::{FormControl, JspForm, JspFormField};
@@ -41,7 +41,7 @@ const FIELD_TAGS: &[&str] = &[
 /// new `<form>` opener while one is open closes the previous conservatively.
 pub fn parse_jsp_forms(source: &str) -> Vec<JspForm> {
     let bytes = source.as_bytes();
-    let masked = masked_regions(source);
+    let masked = masked_markup_regions(source);
     // Resolved once for the file: which prefixes this page bound to Struts decides whether
     // `<x:text>` is a text input or a resource lookup. See `jsp_ognl::STRUTS_CONTROL_TAGS`.
     let struts = crate::jsp_ognl::struts_tag_prefixes(source);
@@ -120,7 +120,7 @@ pub fn parse_jsp_forms_file(path: &Path) -> Vec<JspForm> {
 /// fields into the form that pulls it in.
 pub fn parse_jsp_fields(source: &str) -> Vec<JspFormField> {
     let bytes = source.as_bytes();
-    let masked = masked_regions(source);
+    let masked = masked_markup_regions(source);
     // Resolved once for the file: which prefixes this page bound to Struts decides whether
     // `<x:text>` is a text input or a resource lookup. See `jsp_ognl::STRUTS_CONTROL_TAGS`.
     let struts = crate::jsp_ognl::struts_tag_prefixes(source);
@@ -198,7 +198,7 @@ fn classify_tag(source: &str, open: usize, struts: &[String]) -> Option<Tag> {
 
     // Closing tag `</…>`: a `</…form>` ends the open form; a `</c:if>` etc. pops a condition.
     if bytes[after] == b'/' {
-        let close = find_from(source, after, ">")?;
+        let close = tag_close(source, after)?;
         let name = tag_local_name(source, after + 1, close)?; // skip the `/`
         if name == "form" {
             return Some(Tag::FormClose { tag_end: close + 1 });
@@ -213,7 +213,7 @@ fn classify_tag(source: &str, open: usize, struts: &[String]) -> Option<Tag> {
         return None;
     }
 
-    let close = find_from(source, after, ">")?;
+    let close = tag_close(source, after)?;
     let name = tag_local_name(source, after, close)?;
     // Self-closing (`<x/>`) has no body, so it opens no conditional / form scope.
     let self_closing = close > after && bytes[close - 1] == b'/';
@@ -308,7 +308,7 @@ fn nested_action_ref(source: &str, nested_open: usize, limit: usize) -> Option<S
     if nested_open >= bytes.len() || bytes[nested_open] != b'<' {
         return None;
     }
-    let nclose = find_from(source, nested_open, ">")?;
+    let nclose = tag_close(source, nested_open)?;
     if nclose >= limit {
         return None;
     }
@@ -504,6 +504,23 @@ mod tests {
         assert!(names.contains(&"real"), "names = {names:?}");
         assert!(!names.contains(&"commented"), "commented field leaked: {names:?}");
         assert!(!names.contains(&"scriptletish"), "scriptlet field leaked: {names:?}");
+    }
+
+    #[test]
+    fn a_field_commented_out_with_html_comment_is_not_a_field() {
+        // The regression: only `<%-- --%>` and scriptlets were skipped, so a field disabled the way
+        // markup is usually disabled was linted as a property the action does not have.
+        let src = r#"<form action="save.action">
+            <input type="hidden" name="classeA" value=""/>
+            <!-- <input type="hidden" name="obblAClassifica" value="false"/> -->
+            <input type="hidden" name="after"/>
+        </form>"#;
+        let names: Vec<String> = parse_jsp_fields(src).into_iter().map(|f| f.name).collect();
+        assert_eq!(names, ["classeA", "after"]);
+        let forms = parse_jsp_forms(src);
+        assert!(!forms[0].fields.iter().any(|f| f.name == "obblAClassifica"));
+        // A comment nobody closes ends where the page does, as it does in a browser.
+        assert!(parse_jsp_fields("<!-- <input name=\"x\">").is_empty());
     }
 
     #[test]

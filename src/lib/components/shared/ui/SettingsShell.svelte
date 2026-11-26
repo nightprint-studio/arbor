@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import type { IconifyIcon } from '@iconify/svelte';
   import type { IconComponent } from '$lib/types/icon';
 
   /** One entry in the settings sidebar nav. */
@@ -15,6 +16,18 @@
      * find by its colour than by reading four labels, and a page that stands for a setting is not.
      */
     iconColor?: string;
+    /**
+     * An Iconify icon object, drawn instead of {@link icon} — for a mark that is not a lucide glyph
+     * (a language's, a framework's): the logo, not a metaphor for it. Imported as an object, so it
+     * renders offline. A coloured mark (vscode-icons) keeps its own colours; a monochrome one
+     * (simple-icons) takes {@link iconColor}.
+     */
+    iconify?: IconifyIcon;
+    /**
+     * A small label drawn above this entry, inside its list — what separates the pages of a
+     * language from the frameworks under it. Only the text: the entries stay in one flat list.
+     */
+    heading?: string;
     /**
      * Pages that belong *under* this one — the tree an IDE's settings have.
      *
@@ -62,6 +75,7 @@
    */
   import type { Snippet } from 'svelte';
   import { ChevronDown, ChevronRight } from 'lucide-svelte';
+  import Iconify from '@iconify/svelte';
   import { fade } from 'svelte/transition';
   import SearchBar from './SearchBar.svelte';
   import { animStore } from '$lib/stores/animations.svelte';
@@ -259,6 +273,9 @@
          with children means — and the arrow is the way back. A button inside a button is invalid
          HTML, which is why the row's label is a sibling of the arrow rather than its parent, and
          the selected tint lives on the strip so it covers both. -->
+    {#if item.heading}
+      <div class="nav-heading" style:padding-left="{labelX(pad, anyBranch)}px">{item.heading}</div>
+    {/if}
     <div class="nav-row" style:padding-left="{pad}px"
          class:active={active === item.id} class:trail={trailIds.has(item.id) && !open}>
       {#if branch}
@@ -283,7 +300,9 @@
         aria-expanded={branch ? open : undefined}
         aria-keyshortcuts={item.hint}
       >
-        {#if Icon}<Icon size={depth === 0 ? 13 : 12} />{/if}
+        {#if item.iconify}
+          <span class="nav-mark" style:color={item.iconColor}><Iconify icon={item.iconify} width={depth === 0 ? 13 : 12} height={depth === 0 ? 13 : 12} /></span>
+        {:else if Icon}<Icon size={depth === 0 ? 13 : 12} color={item.iconColor} />{/if}
         {#if fullText && filtering && fts.labelMatchIds.has(item.id)}
           <span class="nav-label">{@html highlightLabel(item.label, fts.compiledQuery)}</span>
         {:else}
@@ -450,6 +469,11 @@
      the nav and made every second label wrap. */
   .nav-item .nav-label { flex: 1; min-width: 0; }
   :global(.nav-arrow) { opacity: 0.55; flex-shrink: 0; }
+  .nav-mark { display: inline-flex; flex-shrink: 0; }
+  .nav-heading {
+    font-size: var(--font-size-3xs); font-weight: 600; color: var(--text-disabled);
+    text-transform: uppercase; letter-spacing: 0.6px; padding: 8px 8px 2px 0;
+  }
   .nav-hint {
     flex-shrink: 0; font-family: var(--font-code); font-size: var(--font-size-2xs); font-weight: 400;
     color: var(--text-disabled);

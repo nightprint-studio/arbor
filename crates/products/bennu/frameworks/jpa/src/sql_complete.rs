@@ -50,7 +50,9 @@ fn tables(model: &JpaModel) -> Vec<Table<'_>> {
     model
         .entities
         .iter()
-        .filter(|e| e.kind == "entity")
+        // A subclass in a single-table hierarchy has no table: offering one named after it would be
+        // offering a name the database does not have.
+        .filter(|e| e.kind == "entity" && model.table_owner(e).0.fqcn == e.fqcn)
         .map(|e| {
             let explicit = !e.table.is_empty();
             let written = if explicit { e.table.clone() } else { snake_upper(&e.simple) };
@@ -309,4 +311,43 @@ mod tests {
     fn a_schema_qualifier_still_reaches_the_tables() {
         assert_eq!(at("select * from public.ORD|"), ["ORDINI"]);
     }
+}
+
+/// What a word of a native query stands for, so a go-to can land on it: a table or an alias → its entity;
+/// a column — `alias.COL`, or bare when a table of the query has it — → the field that owns it.
+///
+/// Columns are matched the way [`column_of`] names them (`@Column`, `@JoinColumn`, or the derived
+/// `SNAKE_UPPER`), case-insensitively as SQL is. The same scope as completion: `from` / `join` /
+/// `update` tables and their aliases.
+pub(crate) fn navigate<'a>(
+    model: &'a JpaModel,
+    text: &str,
+    qualifier: Option<&str>,
+    word: &str,
+) -> Option<(&'a Entity, Option<&'a EntityField>)> {
+    let tables = tables(model);
+    let in_scope = scope(&tables, text);
+    let column = |entity: &'a Entity| {
+        model.fields_of(entity).into_iter().find(|f| column_of(f).is_some_and(|(written, _, _)| written.eq_ignore_ascii_case(word)))
+    };
+    if let Some(q) = qualifier {
+        let at = in_scope.iter().find(|(a, _)| *a == q.to_lowercase()).map(|(_, at)| *at)?;
+        let entity = tables[at].entity;
+        return column(entity).map(|f| (entity, Some(f)));
+    }
+    if let Some((_, at)) = in_scope.iter().find(|(a, _)| *a == word.to_lowercase()) {
+        return Some((tables[*at].entity, None));
+    }
+    let mut seen: Vec<usize> = Vec::new();
+    for (_, at) in &in_scope {
+        if seen.contains(at) {
+            continue;
+        }
+        seen.push(*at);
+        let entity = tables[*at].entity;
+        if let Some(f) = column(entity) {
+            return Some((entity, Some(f)));
+        }
+    }
+    None
 }

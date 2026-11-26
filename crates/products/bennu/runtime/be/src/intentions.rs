@@ -436,6 +436,15 @@ fn java_file_offers(args: &IntentionsArgs) -> Vec<RankedOffer> {
         );
     }
 
+    // "Extract interface…": a dialog (which methods, which name, which package), on the class's or
+    // record's own members and header — never inside a method body, where it is not what the caret
+    // is about.
+    if crate::extract_interface::offered_at(source, offset) {
+        offers.push(
+            action_offer("extract-interface", "Extract interface…", offset).in_section(OfferCategory::Intention),
+        );
+    }
+
     // "Implement / override methods": offered only when there IS something to override, which is
     // why it asks rather than offering unconditionally. An Alt+Enter item that opens a dialog
     // saying "nothing here" is an item that teaches you to stop reading the menu.

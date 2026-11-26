@@ -163,7 +163,8 @@
 <p>
   Opening a table shows its rows, its structure — columns, primary key, foreign keys in
   <i>both</i> directions, indexes, triggers — and its DDL. Views carry their defining query
-  instead of constraints.
+  instead of constraints. The DDL is a read-only editor: <kbd>Ctrl</kbd>+<kbd>F</kbd> finds in it,
+  hovering a table or a view says what it is, and <kbd>Ctrl</kbd>+click on a name opens that object.
 </p>
 <p>
   A <b>sequence</b> is its properties and nothing else, because there is nothing else true
@@ -275,8 +276,15 @@
   than lumping them together:
 </p>
 <ul>
-  <li><b>Computed</b> — an expression, a function, a concatenation. It names what the value
-    is made of, and there is nothing to write back through.</li>
+  <li><b>Computed</b> — an expression, a function, a concatenation. It shows the expression as
+    the view writes it, what kind it is (concatenation, calculation, <code>CASE</code>, a function by
+    name, an aggregate, a window, a subquery, a constant), the view that holds it, and each ingredient
+    followed one step further — from the view's column to the table column it is read from. A
+    <b>How to recover it</b> section says what to do for that kind of value: which columns to write
+    for a concatenation, why an aggregate has nothing to write to, that a constant comes from no table.
+    It also gives the expression written over the tables and a query that computes it with the view's
+    own <code>FROM</code> (its filters and grouping are not copied). An ingredient that is itself
+    computed is marked, and tracing that view's column is the next step.</li>
   <li><b>One of several</b> — a <code>UNION</code> whose arms read different tables. The
     value <i>is</i> a real column, of one table for some rows and another for the rest;
     which one a given row came from is not in the result. Deliberately not called
@@ -485,9 +493,16 @@
 <p>
   So Picus asks for the <b>size</b> of those columns instead, and the cell shows it as a chip.
   Click it — or reach it with <kbd>Tab</kbd> and press <kbd>Enter</kbd> — and Picus reads that
-  one value: text as text, bytes as a hex dump with its ASCII column, and a
-  <b>Save to a file</b> that writes the real bytes rather than their encoding. Values past
-  4&nbsp;MB are truncated for reading and say so; saving still writes what was read.
+  one value: text as text, bytes as a hex dump with its ASCII column — or, when the bytes read
+  as text, as <b>Text</b> (UTF-8, falling back to windows-1252) with a switch back to the dump —
+  and a <b>Save to a file</b> that writes the real bytes rather than their encoding, plus a
+  <b>Save as text</b> when they are text. Values past 4&nbsp;MB are truncated for reading and
+  say so; saving still writes what was read.
+</p>
+<p>
+  When a result cannot be rewritten (two columns with the same name, say), a <code>bytea</code>
+  arrives printed as <code>\x…</code>. Picus recognises it and shows the same chip, opened from
+  the value already in the cell.
 </p>
 
 <h3>However you asked for it</h3>

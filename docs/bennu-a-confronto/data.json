@@ -2,12 +2,12 @@
   "meta": {
     "title": "Bennu a confronto",
     "fonts": "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap",
-    "eyebrow": "Ottava stesura · solo l'editor · 4 novembre 2026",
+    "eyebrow": "Decima stesura · solo l'editor · 24 novembre 2026",
     "h1": "Bennu a confronto",
-    "standfirst": "\n      Bennu contro IntelliJ IDEA Ultimate e Community, Eclipse, VS Code con il Java pack e NetBeans:\n      funzione per funzione, area per area, e sugli assi delle stesure precedenti. Rifatta quattro giorni dopo la settima, dopo giorni di lavoro intenso\n      — generatori di codice, Bevy, Node, un client HTTP, il formatter, le lingue nelle stringhe — e con un criterio in più: <b>conta solo ciò che è stabile</b>.\n      Compila, ha test che passano, oppure è già in uso da qualche giorno senza difetti segnalati. Quello che è stato scritto ma non ancora provato nell'app sta in una\n      sezione a parte, <a href=\"#inarrivo\">In arrivo</a>, e non entra nei punteggi. La regola vale nei due sensi: <b>un voto si muove solo se il repository, o il tuo uso, lo dimostra</b>.\n    ",
+    "standfirst": "\n      Bennu contro IntelliJ IDEA Ultimate e Community, Eclipse, VS Code con il Java pack e NetBeans:\n      funzione per funzione, area per area, e sugli assi delle stesure precedenti. Rifatta diciannove giorni dopo la nona (5 novembre), dopo quattordici commit\n      e altro lavoro non ancora committato — Patina, il collegamento al gioco Bevy, Imber con le pianificazioni, il controllo delle query contro le projection,\n      le impostazioni con l'anteprima, il formatter, il generatore SOAP — e con lo stesso criterio: <b>conta solo ciò che è stabile</b>.\n      Compila, ha test che passano, oppure è in uso senza difetti. <b>Questa stesura considera stabile anche il lavoro recente, su indicazione del maintainer</b>,\n      che lo ha dichiarato provato; la sezione <a href=\"#inarrivo\">In arrivo</a> tiene solo ciò che resta davvero fuori. La regola vale nei due sensi:\n      <b>un voto si muove solo se il repository, o il tuo uso, lo dimostra</b> — e stavolta salgono sei voti e un asse, tutti su indicazione del maintainer: <b>JPA e HQL</b>, <b>Lombok</b> e <b>Assistente AI</b> da 4 a 5, <b>Client HTTP</b> e <b>Modalità senza distrazioni</b> da 0 a 3, <b>Maturità</b> da 2 a 3, e <b>Funziona davvero</b> torna a 7.5.\n    ",
     "footer": [
-      "<b>Fonti e limiti.</b> <b>Criterio di stabilità di questa stesura:</b> un voto o un'etichetta «nuova» si dà solo a ciò che è dimostrato stabile — compila, ha test che passano (il maintainer dichiara il check del workspace e 1.039 test frontend verdi) e/o è già stato usato da qualche giorno senza difetti aperti. Il lavoro scritto ma mai provato nell'app reale, o aggiunto oggi, è in «In arrivo» e non pesa. I difetti che il maintainer tiene aperti (gli usi di <code>X.class</code> su classi di libreria, cinque test già rossi) non contano come stabili. <b>Questa stesura è stata fatta leggendo il codice, il <code>CHANGELOG</code> e la storia git: non ho lanciato niente (né cargo, né yarn, né l'app).</b> La colonna di Bennu è letta dal codice del ramo <code>feature/bennu</code> al 4 novembre (ultimo commit <code>df6fd932</code>, più il lavoro non ancora committato), dal\n      <code>CHANGELOG</code>, dai conteggi sul repository (<code>#[test]</code> e macro MCP contati nel sorgente, test frontend eseguiti), dalle misure registrate sui corpora e dalle parole del\n      maintainer sulla UI/UX e sul ghost text. Le assenze — Change Signature, Introduce Parameter, estrai interfaccia, Gradle, hot-swap delle\n      classi, coverage, bookmark, macro, informazioni dall'app Spring viva — sono state cercate nel sorgente. Le colonne degli altri IDE,\n      RustRover e Spring Tools compresi, vengono da conoscenza generale delle versioni rilasciate e non sono state riverificate su\n      un'installazione. Fanno eccezione la sezione «Assistente AI» (ricerca web del 29 ottobre, fonti per lo più secondarie) e la riga del ghost text: per IntelliJ la documentazione ufficiale\n      lo lega all'abbonamento Ultimate e altre fonti JetBrains lo dicono disponibile a tutti, quindi la colonna Community (1) è la lettura prudente, non una certezza. «?» vuol dire che non ho trovato\n      niente di affidabile. Le matrici non sono esaustive: l'assenza di una riga non è un giudizio.",
-      "Stesure precedenti: <code>docs/arbor-a-confronto.html</code> (2 settembre, tutta la suite), la scheda\n      «Bennu Against the Field» (9 settembre), la quarta stesura (11 settembre), la quinta (15 settembre), la sesta (20–29 ottobre) e la settima (31 ottobre), nella storia git del file. Gli aggiornamenti della sesta sono ancora in questa pagina, piegati.\n      Il confronto con Corvus non è stato rifatto. Imber dentro Corvus (assistente git, esecutore dei Plan, annulla, pianificazioni) è un'altra superficie e non è conteggiata qui."
+      "<b>Fonti e limiti.</b> <b>Criterio di stabilità di questa stesura:</b> un voto o un'etichetta «nuova» si dà solo a ciò che è dimostrato stabile — compila, ha test che passano e/o è in uso senza difetti aperti. <b>In questa stesura il maintainer ha dichiarato provato anche il lavoro recente</b> (controllo query↔projection, projection da query, named query, controlli Lombok, impostazioni con anteprima, storico di navigazione per progetto, formatter, generatore SOAP, Ctrl+/ nei text block, miglioramenti di Picus, modalità senza distrazioni, file <code>.http</code> con Hirundo, il tipo creato sotto un nome, Imber su progetti Rust e Patina), e per sua indicazione conta come stabile: lo scrivo come dichiarazione sua, non come prova mia. Resta fuori solo ciò di cui non ha detto niente (la sezione «In arrivo»). Il 5 novembre l'asse «Funziona davvero» era sceso a 7.0 per due difetti di base emersi usando Bennu; il maintainer dichiara che lo usa ogni giorno e che non si sono ripresentati come difetti aperti, quindi l'asse torna a 7.5 (dichiarazione sua). I difetti che il maintainer teneva aperti il 4 novembre (gli usi di <code>X.class</code> su classi di libreria, cinque test rossi) non ho modo di riverificarli; la riga Maturità sale a 3 per l'uso quotidiano e prolungato che il maintainer dichiara, non perché quei punti siano chiusi. <b>Questa stesura è stata fatta leggendo il codice, il <code>CHANGELOG</code> e la storia git: non ho lanciato niente (né cargo, né yarn, né vitest, né l'app); l'unico comando eseguito è lo script che rigenera questa pagina.</b> La colonna di Bennu è letta dal codice del ramo <code>feature/bennu</code> al 24 novembre (ultimo commit <code>15af0221</code>, del 16 novembre, più il lavoro non ancora committato nel working tree), dal\n      <code>CHANGELOG</code>, dai conteggi sul repository (<code>#[test]</code> e macro MCP contati nel sorgente, test frontend anch'essi contati nel sorgente, non eseguiti), dalle misure registrate sui corpora e dalle parole del\n      maintainer sulla UI/UX e sul ghost text. Le assenze — Change Signature, Introduce Parameter, estrai interfaccia, Gradle, hot-swap delle\n      classi, coverage, bookmark, macro, informazioni dall'app Spring viva — sono state cercate nel sorgente. Le colonne degli altri IDE,\n      RustRover e Spring Tools compresi, vengono da conoscenza generale delle versioni rilasciate e non sono state riverificate su\n      un'installazione. Fanno eccezione la sezione «Assistente AI» (ricerca web del 29 ottobre, fonti per lo più secondarie) e la riga del ghost text: per IntelliJ la documentazione ufficiale\n      lo lega all'abbonamento Ultimate e altre fonti JetBrains lo dicono disponibile a tutti, quindi la colonna Community (1) è la lettura prudente, non una certezza. «?» vuol dire che non ho trovato\n      niente di affidabile. Le matrici non sono esaustive: l'assenza di una riga non è un giudizio.",
+      "Stesure precedenti: <code>docs/arbor-a-confronto.html</code> (2 settembre, tutta la suite), la scheda\n      «Bennu Against the Field» (9 settembre), la quarta stesura (11 settembre), la quinta (15 settembre), la sesta (20–29 ottobre) la settima (31 ottobre), l'ottava (4 novembre) e la nona (5 novembre), nella storia git del file. Gli aggiornamenti della sesta sono ancora in questa pagina, piegati.\n      Il confronto con Corvus non è stato rifatto. Imber dentro Corvus (assistente git, esecutore dei Plan, annulla, pianificazioni) è un'altra superficie e non è conteggiata qui."
     ]
   },
   "tools": [
@@ -31,21 +31,21 @@
         },
         {
           "area": "Trova utilizzi e gerarchie",
-          "note": "Conteggi sopra ogni dichiarazione, compresi i getter e setter che Lombok genera; gli entry point dei framework non risultano mai «inutilizzati»; gerarchia di chiamate, di tipi e dei membri. Non verificato nel sorgente: il raggruppamento degli usi per tipo (lettura, scrittura, commento) di IntelliJ. Se lo usi e ti manca, la riga torna a 4.",
+          "note": "Conteggi sopra ogni dichiarazione, compresi i getter e setter che Lombok genera; gli entry point dei framework non risultano mai «inutilizzati»; gerarchia di chiamate, di tipi e dei membri. Non verificato nel sorgente: il raggruppamento degli usi per tipo (lettura, scrittura, commento) di IntelliJ. Se lo usi e ti manca, la riga torna a 4. Dal 5 novembre i getter e i setter di Lombok si trovano anche partendo da un campo in una sorgente di libreria; nessun test nuovo lo copre, quindi non è una prova per il voto.",
           "then": 5,
           "scores": {"bennu": 5, "iu": 5, "ice": 5, "ecl": 4, "vsc": 3, "nb": 3},
           "weight": {"legacy": 2, "boot": 2}
         },
         {
           "area": "Completion",
-          "note": "Tipo atteso con sottotipi e preselezione, postfix tipati e per versione, method reference, nome della dichiarazione, template tuoi. Manca la statement completion. Regolabile dalle impostazioni: affinità col nome del buco, abitudini del progetto, catene di getter, eccezioni dei catch. Dal 31 ottobre anche: dopo <code>new</code> il popup scrive parentesi, diamond e corpo anonimo; il tipo che il progetto crea sotto un nome (<code>val bao</code>), gli argomenti ripetuti con variabili diverse, e un argomento generico che segue la chiamata attorno. Provati dai test, ancora non dall'uso: per questo la riga resta a 5 e non sale. Il ghost text ha la sua riga.",
+          "note": "Tipo atteso con sottotipi e preselezione, postfix tipati e per versione, method reference, nome della dichiarazione, template tuoi. Manca la statement completion (scrivere un'intera istruzione dal contesto). Regolabile dalle impostazioni: affinità col nome del buco, abitudini del progetto, catene di getter, eccezioni dei catch. Dal 31 ottobre anche: dopo <code>new</code> il popup scrive parentesi, diamond e corpo anonimo; il tipo che il progetto crea sotto un nome (<code>val bao</code>), gli argomenti ripetuti con variabili diverse, e un argomento generico che segue la chiamata attorno. Il tipo creato sotto un nome è dichiarato testato dal maintainer (24 novembre); il resto è provato dai test, ancora non dall'uso. La riga è già a 5, il massimo. Il ghost text ha la sua riga. Cosa c'è e cosa non è ancora intelligente: i suggerimenti sono una cascata di regole e di conteggi (ciò che il progetto scrive di solito in quel punto, il tipo atteso, il nome, ciò che hai accettato altre volte) con un piccolo modello solo per riordinare gli argomenti; il CHANGELOG riporta una misura su un campione pubblico (variabile giusta per prima nel 64% dei casi contro il 52% senza il modello), non rifatta qui e non sul tuo codice. Non c'è un'unica classifica che confronti fra loro i candidati dei vari livelli, né una misura end-to-end di quanto spesso il primo suggerimento è quello giusto. Il 5 novembre la riga non cambia: c'è solo un test in più (completare dentro una chiamata da 300 argomenti resta sotto i 10 secondi).",
           "then": 5,
           "scores": {"bennu": 5, "iu": 5, "ice": 5, "ecl": 3, "vsc": 4, "nb": 3},
           "weight": {"legacy": 2, "boot": 3}
         },
         {
           "area": "Completamento di riga intera (ghost text)",
-          "note": "Il resto della riga in grigio, con Tab per accettarlo: un modello da 12,5 milioni di parametri che gira in locale (ONNX, adattato al tuo codice), sotto una cascata di livelli deterministici — argomenti abituali, cosa segue cosa, chiamate su una variabile, annotazioni, formattazione del progetto — e i controlli di Bennu che scartano ciò che inventa nomi o metodi. Impara da ciò che fai (tenuto, accorciato, riscritto) se lo accendi, e mostra cosa tiene in una finestra dove ogni riga si può togliere. Resta più debole dove la riga dipende da molto contesto, e in questi giorni ha avuto regressioni che il confronto non ha misurato. Per gli altri: IntelliJ Ultimate ha il suo completamento di riga intera in locale (documentazione ufficiale: solo con l'abbonamento Ultimate, e le fonti non concordano su Community). VS Code con il Java pack non ha niente del genere per Java — IntelliCode dà una lista ordinata, il completamento di riga intera è per altri linguaggi — e con Copilot sarebbe un altro prodotto, a pagamento e nel cloud: questa scheda confronta ciò che il pacchetto include.",
+          "note": "Il resto della riga in grigio, con Tab per accettarlo: un modello da 12,5 milioni di parametri che gira in locale (ONNX, adattato al tuo codice), sotto una cascata di livelli deterministici — argomenti abituali, cosa segue cosa, chiamate su una variabile, annotazioni, formattazione del progetto — e i controlli di Bennu che scartano ciò che inventa nomi o metodi. Impara da ciò che fai (tenuto, accorciato, riscritto) se lo accendi, e mostra cosa tiene in una finestra dove ogni riga si può togliere. Resta più debole dove la riga dipende da molto contesto, e in questi giorni ha avuto regressioni che il confronto non ha misurato. Per un livello il CHANGELOG riporta una misura su un campione pubblico (istruzione successiva esatta nel 58% dei casi in cui il ghost text parla); per il ghost text nel suo insieme, e sul tuo codice, non c'è niente. Per gli altri: IntelliJ Ultimate ha il suo completamento di riga intera in locale (documentazione ufficiale: solo con l'abbonamento Ultimate, e le fonti non concordano su Community). VS Code con il Java pack non ha niente del genere per Java — IntelliCode dà una lista ordinata, il completamento di riga intera è per altri linguaggi — e con Copilot sarebbe un altro prodotto, a pagamento e nel cloud: questa scheda confronta ciò che il pacchetto include.",
           "then": 3,
           "scores": {"bennu": 3, "iu": 4, "ice": 1, "ecl": 1, "vsc": 1, "nb": 1},
           "weight": {"legacy": 1, "boot": 2}
@@ -66,7 +66,7 @@
         },
         {
           "area": "Errori di compilazione mentre scrivi",
-          "note": "Bennu non compila e nel dubbio tace, ma le famiglie sono ormai quelle di javac per il Java di tutti i giorni: definite assignment, eccezioni checked, lambda, switch esaustivi, generics. Eclipse e VS Code girano su ECJ, NetBeans su javac.",
+          "note": "Bennu non compila e nel dubbio tace, ma le famiglie sono ormai quelle di javac per il Java di tutti i giorni: definite assignment, eccezioni checked, lambda, switch esaustivi, generics. Dal 5 novembre anche il method reference ambiguo passato a un metodo generico (<code>mapOrNull(boxed, Long::toString)</code>): provato contro javac nel corpus, con quattro varianti legali che non devono dare errore. Eclipse e VS Code girano su ECJ, NetBeans su javac. Resta 4 per parola del maintainer: ogni tanto trova errori che Bennu non segnala; non dovrebbe restare niente di grosso, ma è giusto non dare di più.",
           "then": 4,
           "scores": {"bennu": 4, "iu": 5, "ice": 5, "ecl": 5, "vsc": 5, "nb": 5},
           "weight": {"legacy": 2, "boot": 3}
@@ -80,7 +80,7 @@
         },
         {
           "area": "Iniezione di linguaggio nelle stringhe",
-          "note": "// language=sql e @Language: SQL e JPQL colorati, completati e (SQL) controllati sul database, anche nei text block. Niente JSON, regex o HTML nelle stringhe, e niente refactoring dentro la stringa. Le altre lingue nelle stringhe (regex, Lua, HTML, JS, CSS, JSON, XML, YAML, shell) e il Regex Tester sono nel sorgente dal 4 novembre, non provati: non contano (vedi «In arrivo»).",
+          "note": "// language=sql e @Language: SQL e JPQL colorati, completati e (SQL) controllati sul database, anche nei text block. Niente JSON, regex o HTML nelle stringhe, e niente refactoring dentro la stringa. Le altre lingue nelle stringhe (regex, Lua, HTML, JS, CSS, JSON, XML, YAML, shell) e il Regex Tester sono nel sorgente dal 4 novembre, non provati: non contano (vedi «In arrivo»). Dal 24 novembre Ctrl+/ dentro una query in un text block commenta con <code>--</code> e le named query sono colorate: ritocchi di SQL e JPQL, che non cambiano il voto.",
           "then": 3,
           "scores": {"bennu": 3, "iu": 5, "ice": 3, "ecl": 1, "vsc": 2, "nb": 2},
           "weight": {"legacy": 2, "boot": 2}
@@ -113,7 +113,7 @@
         },
         {
           "area": "Bean Validation e Jackson",
-          "note": "Vincoli che il motore non può validare, messaggi controllati sul bundle, @JsonCreator, forma JSON dei DTO, DTO Lab.",
+          "note": "Vincoli che il motore non può validare, messaggi controllati sul bundle, @JsonCreator, forma JSON dei DTO, DTO Lab. Un vincolo scritto dentro un argomento di tipo (<code>Map&lt;Integer, @PositiveOrZero Integer&gt;</code>) vale per quell'argomento e non per il campo: prima dava un errore su codice legale (test unitario nel crate jakarta).",
           "then": 4,
           "scores": {"bennu": 4, "iu": 3, "ice": 1, "ecl": 1, "vsc": 1, "nb": 2},
           "weight": {"legacy": 0.5, "boot": 2}
@@ -141,16 +141,16 @@
         },
         {
           "area": "JPA e HQL",
-          "note": "Entità, repository, derived query controllate, JPQL colorato e completato con i parametri controllati, gutter entità ↔ repository, generatori. I nomi di campo dentro una JPQL si controllano contro il modello dal 28 ottobre (scritto, non ancora provato: il voto non si muove finché non lo è); le native si controllano contro il database. Non ha il diagramma delle entità né una finestra Persistence.",
+          "note": "Entità, repository, derived query controllate, JPQL colorato e completato con i parametri controllati, gutter entità ↔ repository, generatori. I nomi di campo dentro una JPQL si controllano contro il modello; le native si controllano contro il database. Dal 24 novembre, dichiarato provato dal maintainer: una <code>@Query</code> è controllata contro la projection che restituisce (getter senza colonna, alias con altre maiuscole con la cura sulle virgolette, tipo incompatibile, colonna non letta, classe da una query nativa) con la modale «Check projections»; una projection nasce da una query e da una projection interface si genera il DTO con <code>from(…)</code>; le named query hanno colori, vai-a, usi e hover. <b>5 su indicazione del maintainer</b> (il lavoro recente è considerato stabile), e per la parità con IntelliJ Ultimate sulle funzioni che contano per un'app Spring Data: entità e repository navigabili nei due sensi, derived query e JPQL controllate contro il modello, native contro il database, e adesso la query controllata contro la projection che restituisce, la projection da query con il DTO generato, le named query. Restano assenti il diagramma delle entità e la finestra Persistence di IntelliJ: non servono a quel flusso, ma non ci sono.",
           "then": 4,
-          "scores": {"bennu": 4, "iu": 5, "ice": 1, "ecl": 4, "vsc": 1, "nb": 3},
+          "scores": {"bennu": 5, "iu": 5, "ice": 1, "ecl": 4, "vsc": 1, "nb": 3},
           "weight": {"legacy": 2, "boot": 3}
         },
         {
           "area": "Lombok",
-          "note": "Annotazioni lette per quello che generano; solo quelle che generano un nome lo coprono. IntelliJ lo include anche in Community.",
+          "note": "Annotazioni lette per quello che generano; solo quelle che generano un nome lo coprono. Dal 24 novembre sono errori anche <code>@With</code> e <code>@Builder</code> senza costruttore con tutti i campi, un'annotazione di classe su un'interfaccia e <code>@Getter(lazy = true)</code> su un campo non <code>private final</code> o senza inizializzatore: <b>5 su indicazione del maintainer</b> (lavoro recente considerato stabile): prima copriva i nomi che Lombok genera; ora segnala anche ciò che Lombok rifiuta e javac rifiuterebbe — <code>@With</code>/<code>@Builder</code> senza costruttore con tutti i campi, annotazioni di classe su un'interfaccia, <code>@Getter(lazy = true)</code> su un campo che non va — e quello che mancava per pareggiare IntelliJ, che lo include. Il confronto con il plugin di IntelliJ non è stato rifatto riga per riga. IntelliJ lo include anche in Community.",
           "then": 4,
-          "scores": {"bennu": 4, "iu": 5, "ice": 5, "ecl": 4, "vsc": 4, "nb": 3},
+          "scores": {"bennu": 5, "iu": 5, "ice": 5, "ecl": 4, "vsc": 4, "nb": 3},
           "weight": {"legacy": 1, "boot": 2}
         },
         {
@@ -196,7 +196,7 @@
         {
           "area": "Gradle, Ant, altri application server",
           "note": "Un progetto con <code>settings.gradle[.kts]</code> o <code>build.gradle[.kts]</code> si apre come uno Maven: finestra Gradle con i progetti, i plugin e i task letti dagli script, ogni task parte nella console di esecuzione, classpath risolto (45 test nel crate). Tomcat si avvia come configurazione di run, anche sotto debugger. Mancano Ant e gli altri application server, e i task sono letti dagli script, non dal Gradle in esecuzione: 2, non di più. Committato dal 31 ottobre, usato da pochi giorni.",
-          "then": 0,
+          "then": 2,
           "scores": {"bennu": 2, "iu": 5, "ice": 3, "ecl": 4, "vsc": 3, "nb": 5},
           "weight": {"legacy": 0, "boot": 2}
         },
@@ -237,7 +237,7 @@
         },
         {
           "area": "Database",
-          "note": "Con Picus installato, un prodotto fratello nello stesso workspace: connessione ricordata per progetto; entità e query native (anche la countQuery) confrontate con lo schema vivo, con l'errore del server in rosso nell'editor; MyBatis; colore, completion e abbreviazioni SQL; generazione di entità; completamento delle colonne in «Add attribute». Chi vuole la struttura, le query e i dati apre Picus: non c'è una console né un albero dello schema dentro Bennu. Non 5: IntelliJ li ha nella stessa finestra.",
+          "note": "Con Picus installato, un prodotto fratello nello stesso workspace: connessione ricordata per progetto; entità e query native (anche la countQuery) confrontate con lo schema vivo, con l'errore del server in rosso nell'editor; MyBatis; colore, completion e abbreviazioni SQL; generazione di entità; completamento delle colonne in «Add attribute». Chi vuole la struttura, le query e i dati apre Picus: non c'è una console né un albero dello schema dentro Bennu. Non 5: IntelliJ li ha nella stessa finestra. Dal 24 novembre, in Picus: i <code>bytea</code> non sono mascherati e si aprono in un visualizzatore testo/hex, il lineage capisce le colonne computed, il DDL ha ricerca, vai-a e hover, e una connessione aperta da Bennu è vista da una finestra Picus già aperta. Restano in Picus, non nella finestra del codice.",
           "then": 4,
           "scores": {"bennu": 4, "iu": 5, "ice": 0, "ecl": 3, "vsc": 3, "nb": 3},
           "weight": {"legacy": 1, "boot": 1}
@@ -263,7 +263,7 @@
         },
         {
           "area": "Ergonomia dell'editor",
-          "note": "Minimap, sticky scroll, inlay, code lens, barra Trova/Sostituisci, gutter delle modifiche, popup rifatto, tab che si trascinano mostrando dove cadono, selettore dei progetti con Ctrl+Tab rifatto, impostazioni ad albero a tre livelli. Niente bookmark.",
+          "note": "Minimap, sticky scroll, inlay, code lens, barra Trova/Sostituisci, gutter delle modifiche, popup rifatto, tab che si trascinano mostrando dove cadono, selettore dei progetti con Ctrl+Tab rifatto, impostazioni ad albero per linguaggio e framework, con i loghi e l'anteprima accanto alle opzioni, storico Ctrl+Alt+frecce per progetto che si ricorda fra i riavvii. Niente bookmark.",
           "then": 4,
           "scores": {"bennu": 4, "iu": 5, "ice": 5, "ecl": 3, "vsc": 5, "nb": 3},
           "weight": {"legacy": 1, "boot": 2}
@@ -277,7 +277,7 @@
         },
         {
           "area": "Template e generazione di codice",
-          "note": "Jinja in sette tipi con anteprima dal vivo e scelta per progetto; abbreviazioni e postfix tuoi. I live template di IntelliJ restano più ricchi.",
+          "note": "Jinja in sette tipi con anteprima dal vivo e scelta per progetto; abbreviazioni e postfix tuoi. Dal 24 novembre il formatter Java ha più opzioni (graffe sui corpi a una istruzione, metodi di una riga, righe vuote dopo l'intestazione e i campi static) e rileva lo stile da ternari, catene di stream, <code>extends</code>/<code>implements</code> e corpi a una istruzione; il generatore «SOAP call» prende il WSDL da un URL e scrive richiesta e classi JAXB nello stile del progetto. I live template di IntelliJ restano più ricchi: 4.",
           "then": 4,
           "scores": {"bennu": 4, "iu": 5, "ice": 5, "ecl": 4, "vsc": 3, "nb": 3},
           "weight": {"legacy": 1, "boot": 1}
@@ -375,9 +375,9 @@
         },
         {
           "area": "Modalità senza distrazioni",
-          "note": "Nascondere barre e pannelli per scrivere (Distraction Free, Zen). Assente in Bennu.",
+          "note": "Nascondere barre e pannelli per scrivere (Distraction Free, Zen). In Bennu c'è dal 5 novembre: Alt+Z nasconde barre, tool window, dock e barra di stato senza chiudere niente, e il puntatore su un bordo riporta la barra. <b>3 per dichiarazione del maintainer</b> (24 novembre): funziona, e questa stesura lo conta. Prudente perché non si ricorda al riavvio, non ha test, e non l'ho confrontata con le modalità di IntelliJ e VS Code (la colonna di VS Code, Zen, è a 5). Se ne emergono altri usi si rivede.",
           "then": 0,
-          "scores": {"bennu": 0, "iu": 4, "ice": 4, "ecl": 1, "vsc": 5, "nb": 2},
+          "scores": {"bennu": 3, "iu": 4, "ice": 4, "ecl": 1, "vsc": 5, "nb": 2},
           "weight": {"legacy": 0.5, "boot": 0.5}
         }
       ]
@@ -401,16 +401,16 @@
         },
         {
           "area": "Superficie per agenti AI",
-          "note": "54 tool MCP di Bennu (33 nella stesura precedente) con permessi per prodotto, percorso e azione; la suite ne espone 72, con Corvus (commit di ciò che è in stage, mai push) e Tyto, e autorizzazioni a tempo. I ventuno in più sono per la maggior parte nuovi di questi giorni (liste di endpoint, bean, entità, e il gioco Bevy) e non provati: il voto non si muove.",
+          "note": "75 tool MCP di Bennu (54 nella nona) con permessi per prodotto, percorso e azione; la suite ne espone 93, con Corvus (commit di ciò che è in stage, mai push) e Tyto, e autorizzazioni a tempo. I ventuno in più sono nuovi di novembre (il gioco Bevy sui due protocolli, i tool di Imber per i test, i comandi, i programmi) e non sono fra le cose che il maintainer ha dichiarato provate: il voto non si muove.",
           "then": 4,
           "scores": {"bennu": 4, "iu": 4, "ice": 3, "ecl": 1, "vsc": 5, "nb": 1},
           "weight": {"legacy": 1, "boot": 1}
         },
         {
           "area": "Client HTTP e prove di API",
-          "note": "File .http con variabili ed esecuzione dal gutter. Bennu ha il pannello degli endpoint, non un client. Il supporto ai .http (parser, ▶ nel gutter, file d'ambiente compatibili con IntelliJ) e il client Hirundo su cui gira sono nel sorgente dal 4 novembre, mai provati nell'app: restano a 0 finché non reggono (vedi «In arrivo»).",
+          "note": "File <code>.http</code> con variabili ed esecuzione dal gutter. In Bennu: il parser, il ▶ nel gutter, i file d'ambiente compatibili con IntelliJ, «Nuovo › File HTTP» e il client Hirundo su cui gira (un prodotto a parte, circa 8.000 righe e 177 test contati nel sorgente). <b>3 per dichiarazione del maintainer</b>, che l'ha provato con qualche test: da 0, perché ora c'è e regge. Non 4 o 5: IntelliJ Ultimate (5) e VS Code (4) hanno un client maturo, e qui l'uso è di pochi test.",
           "then": 0,
-          "scores": {"bennu": 0, "iu": 5, "ice": 0, "ecl": 1, "vsc": 4, "nb": 1},
+          "scores": {"bennu": 3, "iu": 5, "ice": 0, "ecl": 1, "vsc": 4, "nb": 1},
           "weight": {"legacy": 0.5, "boot": 2}
         },
         {
@@ -429,9 +429,9 @@
         },
         {
           "area": "Assistente AI nell'editor",
-          "note": "Imber: agente con gli strumenti di Bennu (indice, rename, build, test, debug, servizi), sotto-agenti, copia isolata, tetto di spesa. La completion mentre scrivi è la riga «Completamento di riga intera»; Imber parla solo con i modelli di Anthropic. Dettaglio nella sezione «Assistente AI».",
+          "note": "Imber: agente con gli strumenti di Bennu (indice, rename, build, test, debug, servizi), sotto-agenti, copia isolata, tetto di spesa. La completion mentre scrivi è la riga «Completamento di riga intera»; Imber parla solo con i modelli di Anthropic. Dettaglio nella sezione «Assistente AI». Dal 4 novembre Imber ha anche pianificazioni in sola lettura con limiti di spesa, la finestra Review con diff colorati, programmi e script del progetto chiamabili con approvazione, strumenti per un gioco collegato e per i language server, notifiche di sistema e un indicatore dei crediti nel titolo. <b>5 per dichiarazione del maintainer</b>, che l'ha testata ed estesa parecchio su progetti Rust e Patina. Lì Imber lavora con gli stessi strumenti che ha su Java: simboli, dichiarazioni, usi, implementazioni, rename e problemi di un file <code>.ptn</code> dallo stesso motore dell'editor (e dei <code>.wgsl</code> senza <code>wgsl-analyzer</code>); controlla se il progetto compila (anche per un target come wasm) e lo costruisce per profilo e target elencando gli artefatti; fa girare i test con <code>cargo test</code> o nextest e senza compilare tutto il workspace; avvia un binario o un esempio con <code>cargo_run</code> e aspetta il codice d'uscita; sa dire per ogni linguaggio a quali domande il suo motore risponde. <b>Limiti che restano, e che la dichiarazione non cancella:</b> parla solo con i modelli di Anthropic (l'indicatore dei crediti legge più fornitori, ma il modello è uno); dei refactoring di Bennu vede rename, aggiungi parametro e la ricerca e sostituzione strutturale — sposta, estrai e inline restano fuori —; la completion mentre scrive non passa da lui; e il confronto con AI Assistant e Junie è quello della ricerca web del 29 ottobre, non una prova mia. Per questo il 5 è un giudizio del maintainer, non un dato che ho misurato.",
           "then": 4,
-          "scores": {"bennu": 4, "iu": 5, "ice": 4, "ecl": 3, "vsc": 5, "nb": 1},
+          "scores": {"bennu": 5, "iu": 5, "ice": 4, "ecl": 3, "vsc": 5, "nb": 1},
           "weight": {"legacy": 1, "boot": 2}
         },
         {
@@ -450,9 +450,9 @@
         },
         {
           "area": "Maturità",
-          "note": "12.514 test Rust dichiarati (<code>#[test]</code> contati nel sorgente: non eseguiti da chi scrive la pagina) e 1.039 frontend, tutti verdi secondo il maintainer (119 file); il check del workspace compila, sempre secondo lui. Due corpora misurati il 31 ottobre; un utente solo, che però lo usa ogni giorno. Cinque test già rossi prima (<code>flc_profile</code>, <code>entities</code>, <code>tree_watch</code>, <code>postfix</code>, <code>add_parameter</code>) restano rossi e tengono la riga a 2, insieme al difetto aperto sugli usi di <code>X.class</code> in una classe di libreria, non riprodotto.",
+          "note": "13.461 test Rust dichiarati (<code>#[test]</code> contati nel sorgente: non eseguiti da chi scrive la pagina; 9.831 nei crate di Bennu) e 1.404 casi di test frontend in 159 file, contati allo stesso modo; il maintainer dichiara che il lavoro recente compila e ha test verdi nel worktree di prova. Due corpora misurati il 31 ottobre. <b>Da 2 a 3 per dichiarazione del maintainer</b>: lo usa parecchio, ogni giorno e per giorni di fila, e questo pesa più del conteggio dei test. La scala della scheda è a punti interi, da 0 a 5: 2.5 non esiste, quindi 3. Non 4: cinque test dichiarati rossi il 4 novembre (<code>flc_profile</code>, <code>entities</code>, <code>tree_watch</code>, <code>postfix</code>, <code>add_parameter</code>) e il difetto sugli usi di <code>X.class</code> in una classe di libreria non sono stati ricontrollati, e l'utente è uno solo.",
           "then": 2,
-          "scores": {"bennu": 2, "iu": 5, "ice": 5, "ecl": 4, "vsc": 4, "nb": 3},
+          "scores": {"bennu": 3, "iu": 5, "ice": 5, "ecl": 4, "vsc": 4, "nb": 3},
           "weight": {"legacy": 2, "boot": 2}
         }
       ]
@@ -465,8 +465,10 @@
       "title": "In breve",
       "kicker": "tre righe",
       "blocks": [
-{"t":"callout","tone":"green","html":"\n      <b>Aggiornamento del 4 novembre: un voto si muove, e quasi tutto il lavoro nuovo aspetta di essere stabile.</b>\n      <p>Dal 31 ottobre i commit sono sei e il sorgente è cresciuto di decine di migliaia di righe: generatori di codice, il client Bevy, i pacchetti Node, un client HTTP con i file <code>.http</code>, il formatter configurabile, le lingue dentro le stringhe, il Regex Tester, la conversione di encoding, la ricerca strutturale rifatta. Questa stesura segue una regola in più: <b>si dà credito solo a ciò che è stabile</b>. Il resto è elencato nella sezione <a href=\"#inarrivo\">In arrivo</a> con il perché non pesa.</p>\n      <ul>\n        <li><b>Totale {{total:bennu}} su {{max}}, il {{pct:bennu}}%</b>, contro 194 su 295 (66%): sale di due punti, tutti da una riga.</li>\n        <li><b>Gradle, Ant, altri application server: 0 → 2.</b> Un progetto Gradle si apre, ha la sua finestra con progetti, plugin e task, i task partono nella console, il classpath si risolve (crate <code>build/gradle</code>, 45 test, <code>BennuGradlePanel.svelte</code>, <code>runtime/be/src/gradle.rs</code>); Tomcat si avvia come configurazione di run. Committato dal 31 ottobre e in uso da pochi giorni: 2, non 3 — i task sono letti dagli script e non dal Gradle vero, e mancano Ant e gli altri server. IntelliJ Community resta a 3, Ultimate a 5.</li>\n        <li><b>Non si muove nient'altro.</b> Né l'iniezione di linguaggio nelle stringhe, né il client HTTP, né la sicurezza delle dipendenze Node, né i generatori, né il formatter: tutto è dell'ultimo commit (4 novembre) o ancora non committato, mai provato nell'app. Gli assi non si muovono; <b>Funziona davvero</b> resta 7.5 e la UI/UX 8.5, perché il maintainer non ha dato un giudizio nuovo.</li>\n        <li><b>Completion resta 5, ma è il voto meno protetto.</b> Il messaggio del commit del 2 novembre parla di «prove» sul completamento «non ancora stabili», e le correzioni alle method reference sono di oggi. Non ho una regressione dimostrata, quindi non lo abbasso; se l'uso ne mostra una, scende.</li>\n        <li><b>Maturità resta 2.</b> Il codice è cresciuto (12.514 <code>#[test]</code> in tutto, 8.996 nei crate di Bennu, contro 8.402; 1.039 test frontend verdi secondo il maintainer), ma cinque test già rossi restano rossi e un difetto sugli usi di <code>X.class</code> su classi di libreria non è riprodotto.</li>\n        <li><b>Le etichette «nuova» della settima stesura sono tolte.</b> L'unica «nuova» di questa stesura marca le voci di «In arrivo», che non hanno un voto.</li>\n        <li><b>Come è stata fatta:</b> leggendo il <code>CHANGELOG</code>, la storia git e il sorgente (conteggio dei test, dei tool MCP, delle cartelle). Niente è stato lanciato: né build, né test, né l'app. Le colonne degli altri IDE non sono cambiate.</li>\n      </ul>\n    "},
-{"t":"details","cls":"past","summary":"L'aggiornamento della stesura precedente (31 ottobre), com'era","blocks":[
+{"t":"callout","tone":"green","html":"\n      <b>Aggiornamento del 24 novembre: sei voti e un asse salgono, tutti su indicazione del maintainer, e il resto del lavoro recente — dichiarato provato dal maintainer — entra nelle note e nelle matrici.</b>\n      <p>Dalla nona stesura (5 novembre) i commit sono quattordici (l'ultimo, <code>15af0221</code>, è del 16 novembre) e nel working tree c'è altro lavoro non committato. Il criterio di stabilità è lo stesso; cambia cosa il maintainer ha provato: il lavoro dell'elenco qui sotto è, per sua indicazione, <b>testato</b>, e questa stesura lo conta come stabile. È una dichiarazione sua; io non ho lanciato niente.</p>\n      <ul>\n        <li><b>Totale {{total:bennu}} su {{max}}, il {{pct:bennu}}%</b>, contro 196 su 295 (66%) della nona: salgono sei righe, dieci punti, tutte per dichiarazione del maintainer. <b>JPA e HQL</b> e <b>Lombok</b> da 4 a 5 (query controllate contro la projection, projection da query, DTO, named query, errori Lombok; per JPA restano assenti il diagramma delle entità e la finestra Persistence). <b>Assistente AI</b> da 4 a 5 (Imber testata ed estesa su progetti Rust e Patina; restano un solo fornitore di modelli e il confronto con AI Assistant e Junie non rifatto). <b>Client HTTP e prove di API</b> da 0 a 3 (file <code>.http</code> e Hirundo, provati con qualche test). <b>Modalità senza distrazioni</b> da 0 a 3 (Alt+Z funziona, ma non si ricorda al riavvio e non ha test). <b>Maturità</b> da 2 a 3 (uso quotidiano e prolungato; la scala è a punti interi, quindi non 2.5). Le altre righe toccate — Ergonomia dell'editor, Template e generazione di codice, Database, Iniezione di linguaggio — non salgono: le spiego in «Cosa è salito».</li>\n        <li><b>JPA e query, con l'etichetta «24 nov» nelle matrici.</b> Una <code>@Query</code> è controllata contro la projection che restituisce (getter senza colonna, alias con altre maiuscole con la cura sulle virgolette, tipo incompatibile, colonna non letta, classe da una query nativa), con la modale «Check projections» e un solo Apply; Alt+Enter su una projection interface aggiunge un DTO record o classe con <code>from(…)</code>; una projection nasce anche da una query (UNION compresa, colonne NULL tipizzate dall'altro ramo); le named query (<code>@Query(name=…)</code>, <code>@NamedQuery</code>, <code>@NamedNativeQuery</code>) hanno colori, vai-a, usi e hover.</li>\n        <li><b>Lombok.</b> <code>@With</code> e <code>@Builder</code> senza costruttore con tutti i campi, un'annotazione di classe su un'interfaccia e <code>@Getter(lazy = true)</code> su un campo che non va bene sono errori, come per javac.</li>\n        <li><b>Editor e impostazioni.</b> Le impostazioni di Bennu sono ad albero per linguaggio e framework, con i loghi, e l'anteprima sta accanto alle opzioni (Editor, Editor aids, Code Style Java e Rust; quella dell'Editor è un mini-editor colorato); lo storico Ctrl+Alt+frecce è per progetto e si ricorda fra i riavvii; Ctrl+/ dentro una query in un text block commenta con <code>--</code>.</li>\n        <li><b>Formatter Java e generatore «SOAP call».</b> Il formatter ha opzioni nuove (graffe sui corpi a una istruzione, posizione del corpo senza graffe, metodi di una riga, righe vuote dopo l'intestazione della classe e dopo i campi static) e rileva lo stile anche da ternari, catene di stream, <code>extends</code>/<code>implements</code> e corpi a una istruzione; il generatore SOAP prende il WSDL da un URL, scrive la richiesta dal WSDL e le classi modello JAXB nello stile del progetto (corretto il caso del tipo di risposta vuoto). Non hanno una riga propria: «Template e generazione di codice» resta 4.</li>\n        <li><b>Picus</b> (prodotto accanto): i <code>bytea</code> non sono più mascherati e si aprono in un visualizzatore testo/hex, il Check del lineage capisce le colonne computed, il DDL ha ricerca, vai-a e hover, e una connessione aperta da Bennu è vista da una finestra Picus già aperta. Tocca la nota di «Database», che resta 4.</li>\n        <li><b>«In arrivo» perde il formatter, la parte SOAP dei generatori, la modalità senza distrazioni e il supporto ai <code>.http</code> con Hirundo</b>; il resto (gli altri generatori, le lingue nelle stringhe e il Regex Tester, Node, encoding, ricerca strutturale, modale JPA) il maintainer non l'ha citato, e resta fuori dai voti.</li>\n        <li><b>«Assistente AI» sale da 4 a 5</b> per dichiarazione del maintainer, che ha testato ed esteso Imber su progetti Rust e Patina. I limiti restano scritti nella nota: un solo fornitore di modelli, refactoring dell'agente ridotti a rename, aggiungi parametro e ricerca strutturale, nessuna completion nell'agente.</li>\n        <li><b>Maturità sale da 2 a 3.</b> Il codice è cresciuto — 69 crate di Bennu (66), 9.831 <code>#[test]</code> nei crate di Bennu (8.996) e 13.461 in tutto (12.514), 1.404 casi di test frontend in 159 file (1.039 in 119), 75 tool MCP di Bennu (54) e 93 nella suite (72) — ma a muovere la riga è l'uso quotidiano e prolungato che il maintainer dichiara. Non ho ricontrollato i cinque test rossi e il difetto sugli usi di <code>X.class</code>. I conteggi sono fatti nel sorgente, non eseguiti.</li>\n        <li><b>«Funziona davvero» torna a 7.5</b> (era sceso a 7.0 il 5 novembre per due difetti nel validatore): il maintainer lo usa ogni giorno e quei difetti non si sono ripresentati come difetti aperti. <b>Completion resta 5, il ghost text 3, «Errori di compilazione» 4</b> (il maintainer trova ogni tanto errori non segnalati: giusto non dare di più). Gli altri assi non cambiano. Fra il 4 e il 16 novembre il changelog elenca anche una lunga serie di lavoro non nell'elenco del maintainer (Patina, il gioco Bevy sul canale <code>dev</code> di fulcrum, le pianificazioni e i limiti di Imber, l'indicatore dei crediti, i comandi brevi su Alt+Shift+K, nuovi errori Java in record, enum e classi anonime): lo cito ma non sposta niente.</li>\n        <li><b>Come è stata fatta:</b> leggendo il <code>CHANGELOG</code>, la storia git e il sorgente (conteggio di crate, test, tool MCP, pagine di documentazione). Niente è stato lanciato — né cargo, né yarn, né vitest, né l'app —; solo lo script che rigenera questa pagina.</li>\n      </ul>\n    "},
+{"t":"details","cls":"past","summary":"Gli aggiornamenti delle stesure precedenti (5 novembre, 4 novembre e 31 ottobre), com'erano","blocks":[
+{"t":"callout","tone":"green","html":"\n      <b>Aggiornamento del 5 novembre: nessuna riga sale, un asse scende, e il lavoro nuovo è soprattutto correzioni.</b>\n      <p>Dal commit di ieri sera ce n'è uno solo (<code>d6f82a06</code>, 5 novembre, 14:09; il working tree di Bennu è pulito): tre correzioni alla validazione, una al Find Usages di Lombok, la console di esecuzione che viaggia a lotti, e un giro di rifiniture all'interfaccia — modalità senza distrazioni, barra del markdown con un solo selettore di tabelle, tooltip copiabili. Il completamento non ha funzioni nuove, ed è l'unica cosa che il maintainer vuole ancora più intelligente: la scheda dice cosa c'è e cosa manca.</p>\n      <ul>\n        <li><b>Totale 196 su 295, il 66%</b>, invariato. Nessun voto di riga si muove: ciò che ha una prova (i tre fix di validazione) cade in righe già al loro tetto o già misurate, e ciò che è nuovo e visibile (la modalità senza distrazioni) è del giorno stesso e non è stato usato.</li>\n        <li><b>Funziona davvero scende da 7.5 a 7.0.</b> La condizione scritta nell'asse il 4 novembre si è avverata: usando Bennu sono emersi due difetti nelle basi della validazione — una tabella di centinaia di <code>Map.entry(…)</code> la bloccava (un minuto per 300 voci: il controllo rileggeva l'intero elenco degli argomenti a ogni chiamata) e un vincolo su un argomento di tipo (<code>Map&lt;Integer, @PositiveOrZero Integer&gt;</code>) era giudicato contro il campo e segnalato su codice legale — più un method reference ambiguo che non veniva segnalato (un falso negativo, che per il contratto del validatore pesa meno). Sono corretti, ciascuno con un test, ma sono emersi dall'uso: l'asse segue quello. Torna a 7.5 con qualche giorno senza difetti simili.</li>\n        <li><b>Errori di compilazione resta 4,</b> con una famiglia in più provata contro javac: <code>mapOrNull(boxed, Long::toString)</code> è un errore per javac (il <code>toString(long)</code> statico e il <code>toString()</code> d'istanza vanno bene entrambi). Il corpus ha il caso sbagliato (<code>MrefBad.java</code>, riga 61, nel file <code>expected.txt</code> generato da javac) e quattro varianti legali che non devono dare errore (<code>MrefOk.java</code>): un falso positivo lì fa fallire il test.</li>\n        <li><b>La modalità senza distrazioni esiste</b> (<kbd>Alt</kbd>+<kbd>Z</kbd>: nasconde barre, tool window, dock e barra di stato senza chiudere niente; il puntatore su un bordo riporta la barra), ma è del 5 novembre, senza test e mai usata per giorni: sta in «<a href=\"#inarrivo\">In arrivo</a>» e la riga resta 0.</li>\n        <li><b>Completion resta 5, ghost text 3.</b> Niente di nuovo da provare: ma il CHANGELOG riporta due misure su un campione pubblico (variabile giusta al primo posto nel 64% dei casi contro il 52% senza il modello, per gli argomenti; istruzione successiva esatta nel 58% dei casi in cui il ghost text parla) e nessuna sul ghost text nel suo insieme, né sul tuo codice. Cosa manca per renderlo più intelligente è nella scheda, in «Cosa non è salito» e nei prossimi passi.</li>\n        <li><b>Maturità resta 2.</b> I test Rust contati sono 12.522 (8 in più di ieri, 6 nei crate di Bennu); i cinque già rossi restano rossi e il difetto sugli usi di <code>X.class</code> non è riprodotto. I test frontend non sono stati ricontati né rieseguiti.</li>\n        <li><b>Come è stata fatta:</b> leggendo il <code>CHANGELOG</code>, il diff del commit e i test che porta. Niente è stato lanciato: né build, né test, né l'app. Le colonne degli altri IDE non sono cambiate.</li>\n      </ul>\n    "},
+{"t":"callout","tone":"green","html":"\n      <b>Aggiornamento del 4 novembre: un voto si muove, e quasi tutto il lavoro nuovo aspetta di essere stabile.</b>\n      <p>Dal 31 ottobre i commit sono sei e il sorgente è cresciuto di decine di migliaia di righe: generatori di codice, il client Bevy, i pacchetti Node, un client HTTP con i file <code>.http</code>, il formatter configurabile, le lingue dentro le stringhe, il Regex Tester, la conversione di encoding, la ricerca strutturale rifatta. Questa stesura segue una regola in più: <b>si dà credito solo a ciò che è stabile</b>. Il resto è elencato nella sezione <a href=\"#inarrivo\">In arrivo</a> con il perché non pesa.</p>\n      <ul>\n        <li><b>Totale 196 su 295, il 66%</b>, contro 194 su 295 (66%): sale di due punti, tutti da una riga.</li>\n        <li><b>Gradle, Ant, altri application server: 0 → 2.</b> Un progetto Gradle si apre, ha la sua finestra con progetti, plugin e task, i task partono nella console, il classpath si risolve (crate <code>build/gradle</code>, 45 test, <code>BennuGradlePanel.svelte</code>, <code>runtime/be/src/gradle.rs</code>); Tomcat si avvia come configurazione di run. Committato dal 31 ottobre e in uso da pochi giorni: 2, non 3 — i task sono letti dagli script e non dal Gradle vero, e mancano Ant e gli altri server. IntelliJ Community resta a 3, Ultimate a 5.</li>\n        <li><b>Non si muove nient'altro.</b> Né l'iniezione di linguaggio nelle stringhe, né il client HTTP, né la sicurezza delle dipendenze Node, né i generatori, né il formatter: tutto è dell'ultimo commit (4 novembre) o ancora non committato, mai provato nell'app. Gli assi non si muovono; <b>Funziona davvero</b> resta 7.5 e la UI/UX 8.5, perché il maintainer non ha dato un giudizio nuovo.</li>\n        <li><b>Completion resta 5, ma è il voto meno protetto.</b> Il messaggio del commit del 2 novembre parla di «prove» sul completamento «non ancora stabili», e le correzioni alle method reference sono del 4 novembre. Non ho una regressione dimostrata, quindi non lo abbasso; se l'uso ne mostra una, scende.</li>\n        <li><b>Maturità resta 2.</b> Il codice è cresciuto (12.514 <code>#[test]</code> in tutto, 8.996 nei crate di Bennu, contro 8.402; 1.039 test frontend verdi secondo il maintainer), ma cinque test già rossi restano rossi e un difetto sugli usi di <code>X.class</code> su classi di libreria non è riprodotto.</li>\n        <li><b>Le etichette «nuova» della settima stesura sono tolte.</b> L'unica «nuova» di questa stesura marca le voci di «In arrivo», che non hanno un voto.</li>\n        <li><b>Come è stata fatta:</b> leggendo il <code>CHANGELOG</code>, la storia git e il sorgente (conteggio dei test, dei tool MCP, delle cartelle). Niente è stato lanciato: né build, né test, né l'app. Le colonne degli altri IDE non sono cambiate.</li>\n      </ul>\n    "},
         {
           "t": "callout",
           "tone": "green",
@@ -522,7 +524,7 @@
       "blocks": [
         {
           "t": "p",
-          "html": "La base di confronto per gli assi resta la quinta stesura del 15 settembre, con la stessa scala e le stesse righe. Per le righe della scheda il riferimento è la settima stesura (31 ottobre): dove una cella dice «era» è il voto di allora, e «nuova» marca solo ciò che è entrato in questa stesura. Da questa stesura vale anche un criterio di stabilità: un voto sale solo per ciò che compila, ha test che passano e/o è in uso da qualche giorno senza difetti aperti; il resto sta in «In arrivo» e non pesa."
+          "html": "La base di confronto per gli assi resta la quinta stesura del 15 settembre, con la stessa scala e le stesse righe. Per le righe della scheda il riferimento è la nona stesura (5 novembre): dove una cella dice «era» è il voto di allora, e «nuova» marca solo ciò che è entrato in questa stesura. Da questa stesura vale anche un criterio di stabilità: un voto sale solo per ciò che compila, ha test che passano e/o è in uso da qualche giorno senza difetti aperti; il resto sta in «In arrivo» e non pesa. In questa stesura il maintainer ha dichiarato provato anche il lavoro recente (elenco in «In breve»), e per sua indicazione conta come stabile: la regola non cambia, cambia che cosa è stato provato."
         },
         {
           "t": "list",
@@ -541,9 +543,9 @@
           "rows": [
             {
               "cells": [
-                "Il codice del ramo <code>feature/bennu</code> al 4 novembre: l'ultimo commit (<code>df6fd932</code>, di oggi) e il lavoro <b>non ancora committato</b>",
+                "Il codice del ramo <code>feature/bennu</code> al 24 novembre: l'ultimo commit (<code>15af0221</code>, del 16 novembre) e il lavoro <b>non ancora committato</b>",
                 "Se una funzione c'è: handler, componenti, test",
-                "Se funziona nell'uso: ciò che è del 4 novembre non è stato provato nell'app. Compilazione e test li dichiara il maintainer; io non ho lanciato niente"
+                "Se funziona nell'uso: per il lavoro recente vale la dichiarazione del maintainer, che lo dà per provato. Compilazione e test li dichiara lui; io non ho lanciato niente"
               ]
             },
             {
@@ -584,16 +586,16 @@
           "t": "facts",
           "items": [
             {
-              "b": "55 → 66",
-              "small": "crate di Bennu, contati con <code>Cargo.toml</code> (nuovi dal 31 ottobre: generatori, Node, Gradle, client Bevy)"
+              "b": "55 → 69",
+              "small": "crate di Bennu, contati con <code>Cargo.toml</code> (66 il 4 novembre; nuovi dal 31 ottobre: generatori, Node, Gradle, client Bevy, il collegamento al gioco)"
             },
-            {"b": "6.110 → 8.996", "small": "funzioni <code>#[test]</code> nei crate di Bennu, contate nel sorgente e non eseguite da chi scrive (8.402 il 31 ottobre)"},
+            {"b": "6.110 → 9.831", "small": "funzioni <code>#[test]</code> nei crate di Bennu, contate nel sorgente e non eseguite da chi scrive (8.996 il 4 novembre, 9.046 il 5)"},
             {
-              "b": "123 → 1.039",
-              "small": "test frontend, in 119 file <code>.test.ts</code>; tutti verdi secondo il maintainer, non rieseguiti qui (665 il 31 ottobre, in 78 file)"
+              "b": "123 → 1.404",
+              "small": "casi di test frontend (<code>it</code> e <code>test</code>) in 159 file <code>.test.ts</code>, contati nel sorgente e non eseguiti: non è lo stesso numero dei 1.039 verdi che il maintainer dichiarava il 4 novembre (lo stesso conteggio dava allora 952)"
             },
-            {"b": "57 → 74", "small": "pagine di documentazione in-app di Bennu (file <code>.svelte</code> della sua cartella docs)"},
-            {"b": "32 → 54", "small": "tool MCP di Bennu (33 il 31 ottobre); la suite ne espone 72, con Corvus (10) e Tyto (8) — contati dalle macro, con lo stesso metodo per tutti"},
+            {"b": "57 → 75", "small": "pagine di documentazione in-app di Bennu (file <code>.svelte</code> della sua cartella docs; 74 il 4 novembre)"},
+            {"b": "32 → 75", "small": "tool MCP di Bennu (54 il 4 novembre); la suite ne espone 93, con Corvus (10) e Tyto (8) — contati dalle macro, con lo stesso metodo per tutti"},
             {
               "b": "non ricontato",
               "small": "righe aggiunte dal 15 settembre: il lavoro di questi giorni è in gran parte non committato, e un conteggio sui commit lo mancherebbe"
@@ -603,7 +605,7 @@
         {
           "t": "callout",
           "tone": "green",
-          "html": "\n      <b>Cosa è arrivato, per famiglia.</b>\n      <p><b>Dal 29 ottobre:</b> il ghost text locale e i livelli che imparano dal progetto, il popup dopo <code>new</code>, il selettore dei progetti, le impostazioni ad albero, il monitor dei processi. <b>Git dentro l'editor</b> (gutter, blame, cronologia di file e selezione, Changes, ramo, albero e tab colorati),\n        con Corvus come motore e nessun repository da aprire là. <b>Errori di compilazione</b>: due voci di\n        <code>CHANGELOG</code> elencano le famiglie nuove, più la correzione di molti falsi negativi dentro le lambda.\n        <b>Ambiente di esecuzione</b>: editor delle variabili per ogni run configuration, scelta della shell per script e terminale,\n        una sola impostazione per la rete di Maven, breakpoint nelle sorgenti delle librerie, file <code>.env</code> compresi.\n        <b>Editor</b>: barra Trova/Sostituisci, import static, cartelle senza <code>pom.xml</code> o <code>Cargo.toml</code> aperte\n        come progetti solo editor, template Angular colorati. <b>Sicurezza</b>: vulnerabilità note delle dipendenze nel pom, opt-in.\n        <b>Agenti</b>: Corvus e Tyto espongono tool MCP, con autorizzazioni a tempo.</p>\n    "
+          "html": "\n      <b>Cosa è arrivato, per famiglia.</b>\n      <p><b>Dal 29 ottobre:</b> il ghost text locale e i livelli che imparano dal progetto, il popup dopo <code>new</code>, il selettore dei progetti, le impostazioni ad albero, il monitor dei processi. <b>Git dentro l'editor</b> (gutter, blame, cronologia di file e selezione, Changes, ramo, albero e tab colorati),\n        con Corvus come motore e nessun repository da aprire là. <b>Errori di compilazione</b>: due voci di\n        <code>CHANGELOG</code> elencano le famiglie nuove, più la correzione di molti falsi negativi dentro le lambda.\n        <b>Ambiente di esecuzione</b>: editor delle variabili per ogni run configuration, scelta della shell per script e terminale,\n        una sola impostazione per la rete di Maven, breakpoint nelle sorgenti delle librerie, file <code>.env</code> compresi.\n        <b>Editor</b>: barra Trova/Sostituisci, import static, cartelle senza <code>pom.xml</code> o <code>Cargo.toml</code> aperte\n        come progetti solo editor, template Angular colorati. <b>Sicurezza</b>: vulnerabilità note delle dipendenze nel pom, opt-in.\n        <b>Agenti</b>: Corvus e Tyto espongono tool MCP, con autorizzazioni a tempo.</p>\n      <p><b>Dal 4 novembre:</b> Patina (<code>.ptn</code>) alla pari con Java, il collegamento al gioco Bevy sui due protocolli, Imber con pianificazioni, review e limiti di spesa, Merula e Sitta sui widget e sul backend di Corvus, i comandi brevi nell'editor, molti nuovi errori Java (record, enum, classi anonime, <code>flatMap</code>, <code>joining</code>). Di tutto questo, per la scheda, conta ciò che il maintainer ha dichiarato provato: le query e le projection, i controlli Lombok, le impostazioni, il formatter, il generatore SOAP, Picus.</p>\n    "
         }
       ]
     },
@@ -615,7 +617,7 @@
       "blocks": [
         {
           "t": "p",
-          "html": "Stessa scala e stesse colonne del 15 settembre. Sotto il voto di Bennu c'è il confronto con la stesura del 29 ottobre; il grafico, più sotto, mostra invece il percorso dal 15 settembre. Le colonne degli altri\n      IDE non sono state rimesse in discussione: nessuno ha cambiato abbastanza in cinque settimane da spostare un voto\n      senza una prova che qui non c'è. In questa stesura un solo asse si muove: «Funziona davvero», da 7.0 a 7.5, per giudizio del maintainer. Gli altri cinque restano dove sono."
+          "html": "Stessa scala e stesse colonne del 15 settembre. Sotto il voto di Bennu c'è il confronto con la stesura del 29 ottobre; il grafico, più sotto, mostra invece il percorso dal 15 settembre. Le colonne degli altri\n      IDE non sono state rimesse in discussione: nessuno ha cambiato abbastanza in cinque settimane da spostare un voto\n      senza una prova che qui non c'è. In questa stesura un solo asse si muove, in su: «Funziona davvero», da 7.0 a 7.5, per dichiarazione del maintainer. Gli altri cinque restano dove sono."
         },
         {
           "t": "table",
@@ -697,8 +699,8 @@
         },
         {
           "t": "chart",
-          "aria": "Bennu, voti in decimi dal 15 settembre al 4 novembre",
-          "title": "Bennu, 15 settembre → 4 novembre",
+          "aria": "Bennu, voti in decimi dal 15 settembre al 24 novembre",
+          "title": "Bennu, 15 settembre → 24 novembre",
           "from": "15 settembre",
           "to": "oggi",
           "rows": [
@@ -712,7 +714,7 @@
         {"t": "h3", "html": "Perché ogni asse si è mosso, o no"},
         {
           "t": "p",
-          "html": "In questa stesura nessun asse si muove rispetto alla settima (31 ottobre): il maintainer non ha dato un giudizio nuovo, e il lavoro di questi giorni non è ancora stabile abbastanza da spostarne uno. Le spiegazioni qui sotto sono quelle della settima stesura, riletta: nessun fatto di novembre le cambia."
+          "html": "In questa stesura un asse si muove rispetto alla nona (5 novembre): «Funziona davvero» torna da 7.0 a 7.5. Gli altri cinque no: il lavoro di novembre — pur contato come stabile per indicazione del maintainer — non toglie nessuna delle assenze che tengono giù i tre assi di funzione (Change Signature, bookmark, hot-swap, coverage…). Le spiegazioni degli altri cinque sono quelle della settima stesura, riletta, salvo i conteggi corretti."
         },
         {
           "t": "axes",
@@ -721,7 +723,7 @@
               "title": "Feature · stack legacy",
               "delta": "9.0 = 9.0",
               "tone": "flat",
-              "html": "<p>Nessun movimento: in questi due giorni il lavoro non ha toccato lo stack legacy.</p><p><b>Non 9.5:</b> le righe su Jakarta EE e sul multi-modulo sono scritte e non misurate su un'applicazione vera, e l'unico confronto che conta — il tuo monolite — non è stato rifatto.</p>"
+              "html": "<p>Nessun movimento: il lavoro recente tocca Lombok, JPA e le named query, righe che salgono entrambe da 4 a 5; l'asse resta dov'è, perché lo muove il giudizio del maintainer e non la somma delle righe.</p><p><b>Non 9.5:</b> le righe su Jakarta EE e sul multi-modulo sono scritte e non misurate su un'applicazione vera, e l'unico confronto che conta — il tuo monolite — non è stato rifatto.</p>"
             },
             {
               "title": "Feature · Java generalista",
@@ -739,19 +741,19 @@
               "title": "Estensibilità",
               "delta": "8.5 = 8.5",
               "tone": "flat",
-              "html": "<p>Nessun punto di estensione nuovo. I tool MCP della suite sono 49, con Bennu a 33 (nella stesura precedente 45 e 32).</p><p><b>Non 9:</b> l'ecosistema dei plugin resta quello di un maintainer solo.</p>"
+              "html": "<p>Nessun punto di estensione nuovo. I tool MCP della suite sono 93, con Bennu a 75 (nella nona stesura 72 e 54).</p><p><b>Non 9:</b> l'ecosistema dei plugin resta quello di un maintainer solo.</p>"
             },
             {
               "title": "Funziona davvero",
               "delta": "7.0 → 7.5",
               "tone": "up",
-              "html": "<p><b>Il giudizio del maintainer, con la riserva scritta.</b> «Quello che deve fare lo fa»: lo usa ogni giorno come IDE, e i difetti che emergono sono nel tuning del completamento, dell'apprendimento e dell'assistente, che sono cose in lavorazione, non nelle basi. Questa pagina accetta le sue parole come prova d'uso, com'è scritto nel metodo.</p><p><b>Contro:</b> in questi due giorni, usandolo, sono comunque emersi difetti reali — il controllo dei nomi inventati che taceva quando il suggerimento si fermava prima del <code>;</code>; l'azzeramento di ciò che Bennu ha imparato, che lasciava intatte tre tabelle; il popup dopo <code>new</code> senza parentesi per i nomi che esistono due volte; il ghost text che in certi punti suggerisce peggio di prima. Tutti nel codice del completamento scritto negli ultimi giorni e corretti. <b>Non 8:</b> finché i difetti emergono ogni giorno, anche se piccoli. <b>Scende a 7.0</b> se uno emerge nelle basi (un errore di validazione, un rename, una navigazione che sbaglia).</p>"
+              "html": "<p><b>La riserva del 4 novembre si è avverata il 5 novembre, e l'asse è tornato a 7.5 il 24.</b> Era a 7.5 per giudizio del maintainer («quello che deve fare lo fa») e scriveva: scende a 7.0 se uno emerge nelle basi (un errore di validazione, un rename, una navigazione che sbaglia). Il CHANGELOG del 5 novembre ne registra due, entrambi emersi usando Bennu e entrambi nel validatore: una classe con una tabella di centinaia di <code>Map.entry(…)</code> bloccava la validazione (un minuto per 300 voci: il controllo di ogni chiamata rileggeva l'intero elenco degli argomenti per vedere se <code>Map</code> fosse una variabile locale, tempo quadratico — una tabella di costanti è il Java dei progetti legacy), e un vincolo scritto dentro un argomento di tipo (<code>Map&lt;Integer, @PositiveOrZero Integer&gt;</code>) era giudicato contro il campo e riportato come «non applicabile a Map» su codice legale. Un terzo, il method reference ambiguo passato a un metodo generico, non veniva segnalato.</p><p><b>A favore:</b> corretti nello stesso giorno, ciascuno con il suo test (quello della tabella da 300 voci ha una soglia di 10 secondi: prende il quadratico, non una regressione lieve), il caso di javac è nel corpus, e i difetti sono nel codice del validatore scritto di recente più che nel nucleo del rename o della navigazione. <b>Contro:</b> il criterio che questa pagina si è data è che un difetto di base emerso usando sposta l'asse. <b>Il 24 novembre</b> il maintainer dichiara che lo usa ogni giorno e che i due difetti del validatore non si sono ripresentati come difetti aperti: l'asse torna a 7.5, per dichiarazione sua.</p>"
             },
             {
               "title": "Peso e avvio",
               "delta": "9.5 = 9.5",
               "tone": "flat",
-              "html": "<p>Con il modello acceso il backend, che a riposo stava sui 300–400 MB, saliva oltre 1 GB dopo pochi suggerimenti: misurato dal maintainer nel monitor dei processi. La causa era la memoria che il motore del modello tratteneva (circa 580 MB a banco, 270 dopo la correzione). Corretto a banco, <b>non ancora verificato nell'app</b>.</p><p><b>Riserva:</b> se nell'app il backend resta oltre gli 800 MB dopo qualche ora di suggerimenti, l'asse scende a 9.0. <b>Da rimisurare:</b> il numero di riferimento risale a 39 crate; oggi i crate di Bennu sono 62.</p>"
+              "html": "<p>Con il modello acceso il backend, che a riposo stava sui 300–400 MB, saliva oltre 1 GB dopo pochi suggerimenti: misurato dal maintainer nel monitor dei processi. La causa era la memoria che il motore del modello tratteneva (circa 580 MB a banco, 270 dopo la correzione). Corretto a banco, <b>non ancora verificato nell'app</b>.</p><p><b>Riserva:</b> se nell'app il backend resta oltre gli 800 MB dopo qualche ora di suggerimenti, l'asse scende a 9.0. <b>Da rimisurare:</b> il numero di riferimento risale a 39 crate; oggi i crate di Bennu sono 69.</p>"
             }
           ]
         },
@@ -813,12 +815,12 @@
       "blocks": [
         {
           "t": "p",
-          "html": "Le 56 aree della stesura precedente, con «Coverage e profiling» divisa in due, più due righe nuove: il completamento di riga intera (il ghost text) e il monitor dei processi e della memoria.\n      Sotto il voto di Bennu trovi quello della stesura del 31 ottobre quando è cambiato; «nuova» marcherebbe una riga che allora non c'era — in questa stesura nessuna riga entra, perché il lavoro nuovo non è ancora stabile (vedi «In arrivo»)."
+          "html": "Le 56 aree della stesura precedente, con «Coverage e profiling» divisa in due, più due righe nuove: il completamento di riga intera (il ghost text) e il monitor dei processi e della memoria.\n      Sotto il voto di Bennu trovi quello della nona stesura (5 novembre) quando è cambiato; «nuova» marcherebbe una riga che allora non c'era — in questa stesura nessuna riga entra: il lavoro recente dichiarato provato dal maintainer rientra nelle note delle righe che già esistono, e fa salire sei voti."
         },
         {
           "t": "callout",
           "tone": "blue",
-          "html": "\n      <b>Da 194 su 295 (66%) a {{total:bennu}} su {{max}} ({{pct:bennu}}%).</b>\n      <p>Un solo voto sale: <b>Gradle, Ant, altri application server</b> da 0 a 2, due punti. Le 35 righe del 15 settembre passano da 135 a 137 su 175 (78%): è la prima volta che una di loro cambia dalla quinta stesura, e cambia per una funzione che nel frattempo è stata costruita e committata. Le altre righe non si muovono, comprese quelle che il lavoro di novembre sfiora (iniezione nelle stringhe, client HTTP, sicurezza delle dipendenze, generazione di codice, Rust): vale la regola della stabilità.</p>\n    "
+          "html": "\n      <b>Da 196 su 295 (66%, nona stesura) a {{total:bennu}} su {{max}} ({{pct:bennu}}%): salgono sei voti, dieci punti.</b>\n      <p>Tutti per dichiarazione del maintainer. <b>JPA e HQL</b>, <b>Lombok</b> e <b>Assistente AI</b>, da 4 a 5: per le prime due il lavoro recente (query controllate contro la projection, projection da query, DTO, named query, errori Lombok) colma ciò che le teneva a 4; per Imber, testata ed estesa su progetti Rust e Patina, i limiti restano scritti nella nota. <b>Client HTTP e prove di API</b>, da 0 a 3: i file <code>.http</code> e Hirundo, provati con qualche test. <b>Modalità senza distrazioni</b>, da 0 a 3: esiste dal 5 novembre e il maintainer dice che funziona. <b>Maturità</b>, da 2 a 3: l'uso è quotidiano e prolungato. Le 35 righe del 15 settembre passano da 137 a 139 su 175 (79%): ne fanno parte Lombok e Maturità; le altre righe che salgono sono entrate dopo. Le altre righe toccate dal lavoro recente (Ergonomia dell'editor, Template, Database, Iniezione di linguaggio) restano dove sono, con la nota riscritta.</p>\n    "
         },
         {
           "t": "legend",
@@ -827,7 +829,7 @@
         {"t": "board", "caption": "Totali, subtotali e percentuali sono calcolati dalla pagina sulle righe che vedi, non scritti a mano."},
         {
           "t": "callout",
-          "html": "\n      <b>Senza pesi: sulle 35 righe di allora Bennu supera IntelliJ Community di quindici punti; su tutta la scheda è a due punti sotto.</b>\n      <p>Sulle righe di allora, 137 contro 122; su tutta la scheda, {{total:bennu}} contro {{total:ice}}. Community continua a prendere i suoi punti sul Java di tutti i giorni: refactoring,\n        debugger, coverage, Gradle — e sulle righe che Bennu non ha, dove ha spesso 3, 4 o 5 (segnalibri, split, sincronizzazione, client HTTP). Bennu li prende dove Community ha zero — Struts e JSP,\n        Jakarta EE, i controlli sui framework, gli encoding, il database, il profiler. Sul ghost text Community ha 1: la documentazione di JetBrains lo lega all'abbonamento Ultimate,\n        e le fonti non concordano. Aggiungere righe che mancano <em>deve</em> abbassare il totale; la sezione successiva pesa le righe, perché due strumenti con totali vicini e poche righe in comune dicono poco.</p>\n    "
+          "html": "\n      <b>Senza pesi: sulle 35 righe di allora Bennu supera IntelliJ Community di diciassette punti; su tutta la scheda lo supera di otto.</b>\n      <p>Sulle righe di allora, 139 contro 122; su tutta la scheda, {{total:bennu}} contro {{total:ice}}. Community continua a prendere i suoi punti sul Java di tutti i giorni: refactoring,\n        debugger, coverage, Gradle — e sulle righe che Bennu non ha, dove ha spesso 3, 4 o 5 (segnalibri, split, sincronizzazione). Bennu li prende dove Community ha zero — Struts e JSP,\n        Jakarta EE, i controlli sui framework, gli encoding, il database, il profiler. Sul ghost text Community ha 1: la documentazione di JetBrains lo lega all'abbonamento Ultimate,\n        e le fonti non concordano. Aggiungere righe che mancano <em>deve</em> abbassare il totale; la sezione successiva pesa le righe, perché due strumenti con totali vicini e poche righe in comune dicono poco.</p>\n    "
         }
       ]
     },
@@ -861,7 +863,7 @@
         {
           "t": "callout",
           "tone": "blue",
-          "html": "\n      <b>Cosa dicono.</b>\n      <p>Per il monolite legacy Bennu resta secondo, ma si avvicina: {{legacy:bennu}}% contro l'{{legacy:iu}}% di Ultimate e il {{legacy:ice}}% di Community (nella settima stesura, uguali: Gradle non pesa nel monolite). Per il servizio Spring Boot è secondo, al 70%, appena sopra Community (68%) e dietro Ultimate (90%); il punto in più viene da Gradle, che nel servizio nuovo pesa 2 (la stesura precedente lo dava al 69%). Il salto viene dalle righe riviste — la procedura guidata pesa 2 nel servizio nuovo, il percorso della chiave e l'SQL nei log 1 — e dal ghost text, che\n        ha peso 2 lì; l'abbassamento dei segnalibri a peso 0 toglie una riga a zero dal conto di tutti.</p>\n      <p>Il dato utile è lo stesso di allora: le funzioni sui framework non spostano più la distanza da Ultimate, perché su\n        quelle Bennu è già davanti. La spostano le righe generaliste a zero o a tre — Change Signature, debugger, coverage —\n        e il tempo.</p>\n    "
+          "html": "\n      <b>Cosa dicono.</b>\n      <p>Per il monolite legacy Bennu resta secondo: {{legacy:bennu}}% contro l'{{legacy:iu}}% di Ultimate e il {{legacy:ice}}% di Community (era 76% nella nona: salgono JPA e HQL, che pesa 2 nel monolite, Lombok 1, Assistente AI 1, Maturità 2, la modalità senza distrazioni 0,5 e il client HTTP 0,5). Per il servizio Spring Boot è secondo, al {{boot:bennu}}% (70% nella nona), sopra Community ({{boot:ice}}%) e dietro Ultimate ({{boot:iu}}%): le stesse righe pesano nel servizio 3, 2, 2, 2, 0,5 e 2. Il salto viene dalle righe riviste — la procedura guidata pesa 2 nel servizio nuovo, il percorso della chiave e l'SQL nei log 1 — e dal ghost text, che\n        ha peso 2 lì; l'abbassamento dei segnalibri a peso 0 toglie una riga a zero dal conto di tutti.</p>\n      <p>Il dato utile è lo stesso di allora: le funzioni sui framework non spostano più la distanza da Ultimate, perché su\n        quelle Bennu è già davanti. La spostano le righe generaliste a zero o a tre — Change Signature, debugger, coverage —\n        e il tempo.</p>\n    "
         }
       ]
     },
@@ -873,7 +875,7 @@
       "blocks": [
         {
           "t": "p",
-          "html": "Le matrici del 15 settembre, aggiornate. In questa stesura nessuna riga delle matrici entra: ciò che è nuovo è in «In arrivo». Le etichette della settima stesura sono state tolte."
+          "html": "Le matrici del 15 settembre, aggiornate. Le righe nate dal lavoro recente, che il maintainer ha dichiarato provato, portano l'etichetta «24 nov»; le altre colonne di quelle righe sono «?» perché non le ho riverificate. Ciò che non ha detto di aver provato è in «In arrivo»."
         },
         {
           "t": "legend",
@@ -930,14 +932,10 @@
             },
             {
               "f": "Il popup dopo <code>new</code> scrive parentesi, diamond e corpo anonimo",
-              "why": "<code>new ArrayList</code> → <code>ArrayList&lt;&gt;()</code>, un'interfaccia → <code>Nome() {}</code>; anche per un nome che esiste due volte (quello del JDK e quello di una libreria), se i due si scrivono allo stesso modo. Provato dai test sul JDK vero; il maintainer lo ha segnalato mancante prima della correzione, e la build di oggi non è ancora stata usata.",
+              "why": "<code>new ArrayList</code> → <code>ArrayList&lt;&gt;()</code>, un'interfaccia → <code>Nome() {}</code>; anche per un nome che esiste due volte (quello del JDK e quello di una libreria), se i due si scrivono allo stesso modo. Provato dai test sul JDK vero; il maintainer lo ha segnalato mancante prima della correzione, e la build del 4 novembre non è ancora stata usata a lungo.",
               "v": "pyyy"
             },
-            {
-              "f": "Il tipo che il progetto crea sotto un nome",
-              "why": "Scritto <code>val bao</code>, il ghost text disegna <code> = new ByteArrayOutputStream();</code> se il progetto lo fa quasi sempre; dopo <code>new</code> il popup mette quel tipo in cima anche con la sola <code>B</code>. Un tipo che compare con due nomi alla pari non viene proposto.",
-              "v": "pppn"
-            },
+            {"f":"Il tipo che il progetto crea sotto un nome","why":"Scritto <code>val bao</code>, il ghost text disegna <code> = new ByteArrayOutputStream();</code> se il progetto lo fa quasi sempre; dopo <code>new</code> il popup mette quel tipo in cima anche con la sola <code>B</code>. Un tipo che compare con due nomi alla pari non viene proposto. Dichiarato testato dal maintainer (24 novembre): per questo ✓; il limite dei due nomi alla pari resta.","v":"yppn"},
             {
               "f": "Argomenti che il progetto ripete, anche con variabili di nome diverso",
               "why": "Una chiamata annidata come <code>new Factory().crea(variabile)</code>, scritta in dieci punti con dieci variabili, conta come un solo modello e si riempie con la variabile più vicina del tipo giusto. Se l'argomento è un tipo generico, il tipo segue la chiamata che lo contiene.",
@@ -989,6 +987,7 @@
               "why": "Un <code>@RequiredArgsConstructor</code> zittiva tutta la classe; ora solo le annotazioni che generano davvero quel nome.",
               "v": "yypp"
             },
+            {"f":"Annotazioni che Lombok rifiuta: <code>@With</code> e <code>@Builder</code> senza costruttore con tutti i campi, un'annotazione di classe su un'interfaccia, <code>@Getter(lazy = true)</code> su un campo che non va bene","why":"<code>@With @NoArgsConstructor</code> compila nell'editor e fallisce in javac; <code>@AllArgsConstructor</code>, <code>@Value</code>, <code>@Data</code> o un costruttore scritto a mano lo zittiscono.","v":"yyqq","tag":"24 nov"},
             {"f": "Ereditarietà, override di final, covarianza del return", "v": "yyyy"},
             {
               "f": "Eccezioni checked, catch morto, multi-catch, try-with-resources",
@@ -1001,18 +1000,10 @@
               "v": "yyyy"
             },
             {"f": "Generics: arità dei type-argument, erasure clash", "v": "yyyy"},
-            {
-              "f": "Generics: bound violati, PECS, overload ambiguo",
-              "why": "Un argomento che non rispetta i bound di un metodo generico del progetto (<code>&lt;T extends Number&gt;</code>), un receiver con wildcard (<code>List&lt;? extends Number&gt;.add(1)</code>), l'invarianza (<code>List&lt;Integer&gt;</code> dove si aspetta <code>List&lt;Number&gt;</code>), gli argomenti di tipo espliciti fuori dai bound. Mancano l'overload ambiguo e il resto dell'inferenza: nel dubbio tace.",
-              "v": "pyyy"
-            },
+            {"f":"Generics: bound violati, PECS, overload ambiguo","why":"Bound violati di un metodo generico del progetto (<code>&lt;T extends Number&gt;</code>), receiver con wildcard (<code>List&lt;? extends Number&gt;.add(1)</code>), invarianza, argomenti di tipo espliciti fuori dai bound, e l'<b>overload ambiguo</b> (<code>calls/arguments/ambiguity.rs</code>: segnalato solo quando è dimostrabile; casi in <code>OverloadBad.java</code> con l'errore atteso <code>ref.ambiguous</code> generato da javac, e 63 test unitari nel modulo degli argomenti; non rieseguiti da me). Non c'è l'inferenza completa di javac: nel dubbio Bennu tace, quindi qualche errore di inferenza gli sfugge.","v":"yyyy"},
             {"f": "Lambda: arità contro la SAM, effectively-final, cattura", "v": "yyyy"},
             {"f": "Membro privato o variabile locale che niente legge", "v": "yyyy"},
-            {
-              "f": "Switch a pattern: esaustività e dominance (Java 17–21)",
-              "why": "Esaustività su enum e su gerarchie sealed, anche quando il tipo del selettore non è sul classpath, e un enum usato come etichetta di uno switch su <code>Integer</code> o <code>String</code>. La dominance è controllata fra pattern dello stesso tipo e dopo <code>Object</code>, e un guard costante <code>false</code> è segnalato; la dominance fra sottotipi (<code>CharSequence</code> prima di <code>String</code>) no, perché serve la gerarchia.",
-              "v": "pyyy"
-            },
+            {"f":"Switch a pattern: esaustività e dominance (Java 17–21)","why":"Esaustività su enum e su gerarchie sealed, anche quando il tipo del selettore non è sul classpath; un enum usato come etichetta di uno switch su <code>Integer</code> o <code>String</code>; la dominance fra pattern dello stesso tipo, dopo <code>Object</code> e <b>fra sottotipi</b> (<code>CharSequence</code> prima di <code>String</code>, con il controllo sulla gerarchia: <code>pattern_dominance_in</code> in <code>switching/pattern_labels.rs</code>); un guard costante <code>false</code>. Il caso <code>CharSequence</code>/<code>String</code> è nel corpus <code>SwitchPatternBad.java</code> con l'errore atteso <code>pattern.dominated</code> generato da javac, insieme ai test di sealed in <code>enum_switch.rs</code>; non rieseguiti da me. La dominance fra sottotipi tace se una gerarchia non è del tutto nota.","v":"yyyy"},
             {
               "f": "Dataflow: definite assignment, NPE, condizione sempre vera",
               "why": "Il definite assignment ora è nel <code>CHANGELOG</code> per locali e campi, anche in lambda e inizializzatori. NPE e condizioni sempre vere restano assenti, ed è il motivo del ◐.",
@@ -1213,7 +1204,10 @@
               "f": "Il confronto entità ↔ tabella non giudica un campo con <code>@Convert</code>, un embedded, la colonna di un join",
               "why": "E elenca le colonne che nessun campo mappa, anche su entità con relazioni; tace quando un embedded o un join dal nome ignoto potrebbe possederle.",
               "v": "yynp"
-            }
+            },
+            {"f":"Una <code>@Query</code> controllata contro la projection che restituisce: getter senza colonna, alias con altre maiuscole, tipo incompatibile, colonna non letta, classe da una query nativa","why":"L'alias con altre maiuscole ha una cura su Alt+Enter che mette le virgolette (anche nelle native). «Check projections», nella barra del repository, mostra tutto il confronto con un solo Apply.","v":"yqqq","tag":"24 nov"},
+            {"f":"Projection da una query (UNION compresa, colonne NULL tipizzate dall'altro ramo) e DTO record o classe con <code>from(…)</code> da una projection interface","why":"Si sceglie una query che il progetto ha già (una <code>@Query</code>, una named query) o se ne incolla una; ogni colonna diventa un getter, col nome dell'alias e il tipo del campo dell'entità che legge.","v":"yqqq","tag":"24 nov"},
+            {"f":"Named query: <code>@Query(name=…)</code>, <code>@NamedQuery</code>, <code>@NamedNativeQuery</code>, <code>orm.xml</code> e <code>jpa-named-queries.properties</code>","why":"Il nome è sottolineato e Ctrl+clic apre la definizione; su una definizione elenca dove il nome è usato; l'hover mostra la query. Colori e controlli anche in file con testo accentato.","v":"yqqq","tag":"24 nov"}
           ]
         },
         {"t": "h3", "html": "File di configurazione degli strumenti"},
@@ -1359,11 +1353,14 @@
             {"f": "Word, font, immagini, markdown, HTML in anteprima", "v": "yppp"},
             {"f": "Colori per <code>.bat</code>/<code>.cmd</code>, Dockerfile, fence nel markdown, Jinja", "v": "yyyp"},
             {"f": "Icone dei file per contenuto: l'elemento radice di un XML, non il nome", "v": "ypnn"},
-            {"f": "Impostazioni ad albero, Project Configuration separata, ispezioni con severità per progetto", "v": "yypy"},
+            {"f": "Impostazioni ad albero per linguaggio e framework, con loghi e anteprima accanto alle opzioni; Project Configuration separata, ispezioni con severità per progetto", "v": "yypy"},
+            {"f":"Back / Forward (Ctrl+Alt+←/→) per progetto, ricordato fra i riavvii e senza salti fra progetti","v":"yqqq","tag":"24 nov"},
+            {"f":"Formatter Java con opzioni (graffe sui corpi a una istruzione, metodi di una riga, righe vuote) e stile rilevato dal progetto","why":"IntelliJ ed Eclipse hanno il loro formatter. Quello di Bennu ha le opzioni elencate e ne rileva lo stile dal progetto: anche ternari, catene di stream, <code>extends</code>/<code>implements</code>, corpi a una istruzione e le righe vuote sotto l'intestazione della classe.","v":"yyqy","tag":"24 nov"},
+            {"f":"Generatore «SOAP call»: WSDL da un URL, richiesta scritta dal WSDL, classi modello JAXB nello stile del progetto","why":"IntelliJ ed Eclipse generano le classi da un WSDL. Quello di Bennu è più personalizzabile (varianti di client, WSDL da URL, richiesta scritta dal WSDL, classi modello JAXB nello stile del progetto, il caso del tipo di risposta vuoto corretto), ma quello degli altri è più stabile.","v":"yyqy","tag":"24 nov"},
             {"f": "Monitor dei processi con la memoria per progetto; progetti inattivi rilasciati", "v": "yppp"},
             {"f": "Command palette: nuove voci per template, albero, progetto; scorciatoie aggiunte", "v": "yyyp"},
             {
-              "f": "Superficie MCP nativa: 32 tool di Bennu, 45 in tutta la suite, con permessi per prodotto, percorso e azione e autorizzazioni a tempo",
+              "f": "Superficie MCP nativa: 75 tool di Bennu, 93 in tutta la suite, con permessi per prodotto, percorso e azione e autorizzazioni a tempo",
               "why": "Corvus legge stato, storia e blame e committa ciò che è in stage — mai push né amend; Tyto registra video. Un'autorizzazione sostituisce la conferma, mai un rifiuto, e vive solo in memoria.",
               "v": "ypyn"
             },
@@ -1402,11 +1399,7 @@
               "why": "Maven, Gradle, Spring Boot (da Initializr), Quarkus, applicazione web, Rust e Node. L'archetype Maven vero e proprio non c'è.",
               "v": "pyyy"
             },
-            {
-              "f": "Client HTTP: file <code>.http</code> con variabili, esecuzione dal gutter",
-              "why": "Bennu ha il pannello degli endpoint, non un client.",
-              "v": "nyyn"
-            },
+            {"f":"Client HTTP: file <code>.http</code> con variabili, esecuzione dal gutter","why":"In Bennu: parser, ▶ nel gutter, file d'ambiente compatibili con IntelliJ e il client Hirundo; provato dal maintainer con qualche test, quindi ◐.","v":"pyyn"},
             {"f": "Docker e Kubernetes: compose, immagini, container, cluster", "why": "Bennu colora il Dockerfile e nient'altro.", "v": "nyyp"},
             {"f": "Sviluppo remoto: SSH, dev container, WSL", "v": "nyyp"},
             {
@@ -1435,7 +1428,7 @@
               "why": "In Bennu per il codice non c'è; in Picus, accanto, una scheda di query è un blocco appunti che si ricorda fra le sessioni.",
               "v": "pypn"
             },
-            {"f": "Modalità senza distrazioni (Distraction Free, Zen)", "v": "nyyn"},
+            {"f": "Modalità senza distrazioni (Distraction Free, Zen)", "v": "pyyn"},
             {
               "f": "Raggruppamento degli usi per tipo (lettura, scrittura, commento, stringa)",
               "why": "Non trovato nel sorgente; se lo usi e ti manca, «Trova utilizzi» torna a 4.",
@@ -1502,7 +1495,10 @@
               "v": "yppnn"
             },
             {"f": "Scelta del modello", "v": "pyypn"},
-            {"f": "Risparmio di token: file già letti ridotti a una riga o a un diff, risultati lunghi a riassunto", "v": "yqqnn"}
+            {"f": "Risparmio di token: file già letti ridotti a una riga o a un diff, risultati lunghi a riassunto", "v": "yqqnn"},
+            {"f":"Pianificazioni: un prompt a un'ora o a ripetizione, in sola lettura, con tetti di spesa per esecuzione e per giorno","why":"Una pianificazione legge e cerca nel progetto e lascia le modifiche proposte nella sua conversazione; non cambia niente, non lancia comandi, non fa domande. Gira solo con Arbor aperto.","v":"yqqqq","tag":"24 nov"},
+            {"f":"Finestra di revisione delle modifiche proposte, con diff colorati per linguaggio","v":"yqqqq","tag":"24 nov"},
+            {"f":"Programmi e script del progetto chiamabili per nome, con approvazione (una volta, per conversazione, mai) e tempo massimo","why":"Senza shell: argomenti fissi e variabili, e Imber riceve codice d'uscita e output.","v":"yqqqq","tag":"24 nov"}
           ]
         },
         {
@@ -1513,7 +1509,7 @@
         {
           "t": "callout",
           "tone": "blue",
-          "html": "\n      <b>Dove Imber è davanti, e dove è dietro.</b>\n      <p><b>Davanti</b> dove conta l'editor: lavora con l'indice di Bennu e non con il grep, quindi su Java (e su Struts, Spring, MyBatis) vede cose che un agente generico non vede; il costo è tenuto sotto\n        controllo da cima a fondo, con la cache del prompt, i risultati riassunti e un tetto in euro; e le sue regole di permesso sono quelle del prodotto, non un dialogo che si clicca per inerzia.\n        <b>Dietro</b> in tre punti: la completion mentre scrivi non passa dall'assistente (è il ghost text locale, un'altra cosa, con la sua riga); un solo fornitore di modelli; e di tutto il refactoring che Bennu sa fare l'agente ne vede due (rename e aggiungi parametro) — sposta,\n        estrai, inline restano fuori dalla sua portata, quindi un lavoro strutturale grosso torna a essere fatto con edit di testo.</p>\n    "
+          "html": "\n      <b>Dove Imber è davanti, e dove è dietro.</b>\n      <p><b>Davanti</b> dove conta l'editor: lavora con l'indice di Bennu e non con il grep, quindi su Java (e su Struts, Spring, MyBatis) vede cose che un agente generico non vede; il costo è tenuto sotto\n        controllo da cima a fondo, con la cache del prompt, i risultati riassunti e un tetto in euro; e le sue regole di permesso sono quelle del prodotto, non un dialogo che si clicca per inerzia.\n        <b>Dietro</b> in tre punti: la completion mentre scrivi non passa dall'assistente (è il ghost text locale, un'altra cosa, con la sua riga); un solo fornitore di modelli; e di tutto il refactoring che Bennu sa fare l'agente ne vede due (rename e aggiungi parametro) — sposta,\n        estrai, inline restano fuori dalla sua portata, quindi un lavoro strutturale grosso torna a essere fatto con edit di testo. Dal 4 novembre Imber ha guadagnato pianificazioni in sola lettura, la finestra Review, programmi chiamabili con approvazione, notifiche e un indicatore dei crediti: sono funzioni in più, e i tre punti dietro sono gli stessi. Nella scheda la riga è a 5, per dichiarazione del maintainer che ha testato Imber su progetti Rust e Patina: i tre punti dietro restano scritti qui e non vengono nascosti dal voto.</p>\n    "
         }
       ]
     },
@@ -1544,7 +1540,7 @@
         },
         {
           "t": "callout",
-          "html": "\n      <b>Dove Bennu è davanti, e dove no.</b>\n      <p>Davanti solo sul gioco: il pannello dei componenti di Bevy non ha un equivalente negli altri due. Alla pari sulle\n        funzioni che passano da rust-analyzer. Il client Bevy Remote ha avuto aggiunte di oggi (schermo, input, statistiche, console, il derive per il gioco): sono in «In arrivo» e non cambiano questo confronto finché non sono usate. Dietro sulla coverage, che manca come per Java. È un confronto più corto di\n        quelli Java perché l'intelligenza di fondo è la stessa in tutte e tre le colonne: ciò che cambia è il contorno.</p>\n    "
+          "html": "\n      <b>Dove Bennu è davanti, e dove no.</b>\n      <p>Davanti solo sul gioco: il pannello dei componenti di Bevy non ha un equivalente negli altri due. Alla pari sulle\n        funzioni che passano da rust-analyzer. Il client Bevy Remote ha avuto aggiunte il 4 novembre (schermo, input, statistiche, console, il derive per il gioco): sono in «In arrivo» e non cambiano questo confronto finché non sono usate. Dietro sulla coverage, che manca come per Java. È un confronto più corto di\n        quelli Java perché l'intelligenza di fondo è la stessa in tutte e tre le colonne: ciò che cambia è il contorno.</p>\n    "
         }
       ]
     },
@@ -1569,7 +1565,7 @@
             {"f": "Pannello degli endpoint, offline", "v": "yyp"},
             {"f": "Proxy aggirati, transazioni tenute aperte, dichiarazioni dei bean sbagliate", "v": "ypp"},
             {"f": "Informazioni dall'applicazione in esecuzione: bean, mapping, ambiente, via actuator", "v": "nyy"},
-            {"f": "Dashboard delle applicazioni Boot: avvia, ferma, riavvia", "v": "pyy"}
+            {"f":"Dashboard delle applicazioni Boot: avvia, ferma, riavvia","why":"Il maintainer dice che è fatta molto bene. Dal codice: avvio con ▷, <code>Stop</code> e <code>Rerun</code> (che riavvia solo quella run) in <code>BennuRunActions.svelte</code>, più run in parallelo ciascuna nel suo tab, configurazione Spring Boot con i profili attivi. I tre gesti che la riga nomina ci sono, per questo ✓. Un limite reale resta, e non è nella riga: non esiste una lista a parte di tutte le applicazioni Boot del progetto con stato e porta, come il Boot Dashboard di Spring Tools; ho trovato solo i tab delle run.","v":"yyy"}
           ]
         },
         {
@@ -1579,426 +1575,9 @@
         }
       ]
     },
-    {"id":"inarrivo","nav":"In arrivo","title":"In arrivo, non ancora stabile","kicker":"scritto, non provato: non conta","blocks":[{"t":"p","html":"Questa sezione elenca ciò che è entrato nel repository dal 31 ottobre e che <b>non pesa</b> in nessun voto. Il criterio: un lavoro conta quando compila, ha test che passano e/o è in uso da qualche giorno senza difetti aperti. Qui c'è invece ciò che è stato scritto e non provato nell'app (o aggiunto oggi), e ciò che il maintainer ha indicato come non ancora stabile. L'etichetta «nuova» marca quello che è entrato in questa stesura; nessuna di queste voci ha un punteggio."},{"t":"table","head":[["Cosa","Dove vive, cosa c'è nel codice","Perché non pesa, e quale riga toccherebbe"]],"rows":[{"cells":["<b>Supporto ai file <code>.http</code> e client Hirundo</b> <span class=\"tag new\">nuova</span>","Hirundo è un prodotto a parte (<code>crates/products/hirundo</code>, circa 8.000 righe e 177 test); in Bennu ci sono il parser, il ▶ nel gutter, i file d'ambiente compatibili con IntelliJ e «Nuovo › File HTTP» (<code>src/lib/components/bennu/http</code>).","Commit di oggi (<code>df6fd932</code>), mai provato nell'app; il maintainer lo cita fra le cose da non contare. La riga «Client HTTP» resta 0."]},{"cells":["<b>Formatter Java configurabile</b> <span class=\"tag new\">nuova</span>","Pagina di impostazioni con anteprima, stile da <code>.editorconfig</code> o rilevato dal progetto, per progetto: <code>editing/intentions/src/format</code> (145 test) e <code>format-options.ts</code> con il suo test.","Commit di oggi, non provato. Non ha una riga in scheda: sarebbe un'aggiunta a «Template e generazione di codice», che resta 4."]},{"cells":["<b>Generatori di codice</b> <span class=\"tag new\">nuova</span>","Un crate (<code>editing/generate</code>, 181 test) e una modale per generatore con anteprima e un solo undo: sicurezza Spring, convertitori Hibernate e Jackson, client HTTP (RestClient, WebClient, JDK, Apache), mapper DTO, builder, value member, scheletro di test, comando Tauri, scheletro Bevy, client HTTP Rust (reqwest, ureq), ratatui, SOAP → Java e CXF REST → client.","Commit di oggi. I test passano secondo il maintainer, ma nessun generatore è stato usato su codice vero. Se reggono, «Template e generazione di codice» è la riga che si muove."]},{"cells":["<b>Lingue nelle stringhe e Regex Tester</b> <span class=\"tag new\">nuova</span>","<code>// language=</code> per regex, Lua, HTML, JavaScript, CSS, JSON, XML, YAML e shell; una modale per provare una regex con un motore proprio compatibile con Java, scritto in TypeScript (<code>src/lib/components/bennu/regex</code>: motore, spiegazione, libreria).","Commit di oggi, non provato. «Iniezione di linguaggio nelle stringhe» resta 3."]},{"cells":["<b>Client Bevy Remote: albero, schermo, input, statistiche</b> <span class=\"tag new\">nuova</span>","Albero di entità, risorse e stati, dettaglio in basso, screenshot con clic, input registrabile, console; il crate <code>bennu/bevy-remote</code> (43 test) e il derive <code>bevy-remote-derive</code>; i tool <code>brp_*</code> dell'agente.","Il pannello Bevy esisteva già; le aggiunte sono di oggi. La sezione «Rust e Bevy» non cambia; i tool MCP in più non spostano «Superficie per agenti AI»."]},{"cells":["<b>Dipendenze Node e vulnerabilità npm</b> <span class=\"tag new\">nuova</span>","Pannello di npm, pnpm, Yarn e workspace con la versione del lockfile, release più nuove e OSV; finestra Node con gli script (crate <code>build/npm</code>, 36 test).","Commit di oggi, non provato. «Sicurezza delle dipendenze» resta 3: sarebbe l'estensione di una riga che oggi vale per Maven."]},{"cells":["<b>Conversione e reinterpretazione dell'encoding</b> <span class=\"tag new\">nuova</span>","Riscrivere un file, una cartella o il progetto in un altro encoding (UTF-8 con o senza BOM, UTF-16, Cp1252, ISO-8859), con backup e annulla: <code>runtime/be/src/encoding_convert.rs</code>.","Commit di oggi. «Encoding legacy» è già 5, il massimo della scala: non c'è dove salire."]},{"cells":["<b>Ricerca e sostituzione strutturale, rifatta</b> <span class=\"tag new\">nuova</span>","Modale con modelli, ricerche salvate e recenti, campo colorato con completamento (<code>src/lib/components/bennu/ssr</code>, 73 test nel crate <code>editing/ssr</code>).","Il frontend della modale non è ancora committato. Non ha una riga in scheda."]},{"cells":["<b>Modale dei metodi di query JPA, rifatta</b> <span class=\"tag new\">nuova</span>","Find, count, exists e delete scelti all'apertura, nome del metodo in tempo reale, interruttori su una riga.","Non committata, appena scritta. «JPA e HQL» resta 4."]},{"cells":["<b>Ritocchi dell'editor</b> <span class=\"tag new\">nuova</span>","Cursore con stile, spessore e lampeggio nelle impostazioni; <code>TODO</code> e <code>FIXME</code> colorati nei commenti; barra di formattazione nel markdown, condivisa con Garrulus; tornare a dove eri quando cambi progetto; sessione che sopravvive a un riavvio; cronologia di undo su disco.","Per la maggior parte non committati (<code>caret.ts</code>, <code>comment-markers</code>, <code>session-snapshot.ts</code> non sono nel repository). «Ergonomia dell'editor» resta 4."]},{"cells":["<b>Correzioni a go-to, librerie e dipendenze</b> <span class=\"tag new\">nuova</span>","Sorgenti scaricati fuori da Bennu e layout di Gradle, «N usi» nei file di libreria, dipendenze Maven riallineate dopo l'install di un modulo fratello, method reference nel completamento (<code>method_reference.rs</code>, <code>tests/method_reference_completion.rs</code>).","In parte nel working tree, non provate. Il maintainer tiene aperto un difetto: gli usi di <code>X.class</code> su classi di libreria non si riproducono. Non alzano niente e non abbassano niente."]},{"cells":["<b>Aggiungi parametro in qualunque punto dell'elenco</b> <span class=\"tag new\">nuova</span>","Il cursore può stare su modificatori, tipo, nome o elenco, e il parametro va prima, in mezzo o in fondo (<code>add_parameter.rs</code>, in modifica).","Il test <code>add_parameter</code> è fra i rossi segnalati dal maintainer. «Cambiare la firma di un metodo» resta 2."]},{"cells":["<b>Misure di prestazioni, opt-in</b> <span class=\"tag new\">nuova</span>","<code>runtime/be/src/perf.rs</code> e <code>perf.ts</code>.","Non tracciati da git, non provati."]},{"cells":["<b>Strumenti MCP e skill di Imber; Imber in Corvus</b> <span class=\"tag new\">nuova</span>","Tool di lettura di endpoint, bean, entità, job e chiavi di configurazione; skill di Imber; in Corvus l'assistente git, l'esecutore dei Plan, annulla e pianificazioni.","Imber dentro Corvus è un altro prodotto e non è conteggiato qui. I tool MCP sono contati (54 per Bennu) ma «Superficie per agenti AI» resta 4."]}]},{"t":"callout","tone":"blue","html":"\n      <b>Cosa lo farebbe contare.</b> Per ciascuna voce, qualche giorno di uso senza un difetto aperto: allora la riga corrispondente si rivede con il codice a fianco, e il voto sale solo se c'è un dato (un test che gira, una misura) oltre alla lettura. I conteggi di test accanto alle voci (177, 181, 145, 73, 43, 36) sono <code>#[test]</code> contati nel sorgente, non eseguiti da chi scrive la pagina.\n    "}]},
-    {
-      "id": "salito",
-      "nav": "Cosa è salito",
-      "title": "Cosa è salito",
-      "kicker": "riga per riga, con la prova",
-      "blocks": [
-{"t":"p","html":"In questa stesura sale una riga sola. Il resto del lavoro dal 31 ottobre è in «In arrivo» e non pesa. Ogni voto ha un posto nel repository dove andare a guardarlo; se una prova non regge, la riga scende."},
-{"t":"table","head":[["Riga","Movimento","La prova"]],"rows":[{"cells":["<b>Gradle, Ant, altri application server</b>",{"h":"0 → 2","cls":"n2"},"Il crate <code>crates/products/bennu/build/gradle</code> (modello del progetto, script, task, catalog delle versioni; 45 test), <code>runtime/be/src/gradle.rs</code> e <code>gradle_classpath.rs</code> sul backend, <code>BennuGradlePanel.svelte</code> e <code>BennuGradleModuleSection.svelte</code> nel frontend; commit <code>f839f73e</code> (31 ottobre) e <code>bf96910e</code> (2 novembre). Tomcat come configurazione di run: <code>build/tomcat</code>, commit del 2 e 3 novembre. <b>Non 3:</b> i task sono letti dagli script e non dal Gradle in esecuzione, mancano Ant e gli altri application server, e l'uso è di pochi giorni."]}]},
-{"t":"details","cls":"past","summary":"Le salite della stesura precedente (31 ottobre), com'erano","blocks":[
-        {
-          "t": "p",
-          "html": "In questa stesura salgono sei righe già in scheda e un asse, per giudizio del maintainer con il codice a fianco, ed entrano quattro righe che prima non si contavano. Ognuna ha un posto nel repository dove andare a guardarla; se una prova non regge, la riga scende."
-        },
-        {
-          "t": "table",
-          "head": [["Riga", "Movimento", "La prova"]],
-          "rows": [
-            {
-              "cells": [
-                "<b>Completamento di riga intera (ghost text)</b>",
-                {"h": "nuova · 3", "cls": "n2"},
-                "Il crate <code>crates/products/bennu/editing/flc</code> (modello ONNX, intestazione dei tipi, vincoli) e i livelli in <code>runtime/be/src/flc_*.rs</code>; <code>editing/learn</code> per l'apprendimento dalle correzioni; la finestra <code>BennuLearnedModal.svelte</code>. I 125 test <code>flc_</code> di <code>bennu-be</code> passano. <b>Non 4:</b> il maintainer segnala punti in cui oggi suggerisce peggio (parametri, un <code>if</code> con l'eccezione), e non c'è una misura che separi il modello dai livelli deterministici nell'uso reale."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Monitor dei processi e della memoria</b>",
-                {"h": "nuova · 5", "cls": "n2"},
-                "<code>ProcessMonitorModal.svelte</code> con <code>utils/memory-categories.ts</code> (e il suo test), <code>src-tauri/src/ipc/platform/processes.rs</code>, <code>runtime/be/src/memory_report.rs</code> e <code>flc_memory.rs</code>. 5 perché la scala è «il migliore del gruppo»: VS Code ha il Process Explorer, IntelliJ un indicatore di memoria, ma nessuno dei due spiega la memoria per progetto. È una stima, non una misura: la riga dice quanto manca al totale."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Profiling</b>",
-                {"h": "nuova · 4", "cls": "n2"},
-                "Le voci del <code>CHANGELOG</code> su <em>Profiler</em> (Flight Recorder, Node <code>--cpu-prof</code>, <code>samply</code> per Rust), <em>Who allocates</em> (i byte credited ai tuoi metodi, non a <code>Arrays.copyOf</code>), <em>The profiler sees waiting</em>, il bottone accanto a Debug (<kbd>Shift</kbd>+<kbd>F11</kbd>), i filtri per package, e i tool dell'agente <code>profile_start</code>, <code>profile_stop</code> e il confronto fra registrazioni. Era dentro «Coverage e profiling» a 0. Non 5: un thread dump non l'ho trovato."
-              ]
-            },
-            {
-              "cells": ["<b>Coverage</b>", {"h": "nuova · 0", "cls": "n2"}, "Il resto di «Coverage e profiling»: nessuna lettura di <code>jacoco.xml</code> nel sorgente."]
-            },
-            {
-              "cells": [
-                "<b>Nuovo progetto da procedura guidata</b>",
-                {"h": "0 → 4", "cls": "n2"},
-                "Il modulo <code>runtime/be/src/new_project/</code> e la sua finestra: generatori per Maven e Gradle (<code>maven_gradle.rs</code>), Spring Boot da Initializr (<code>spring.rs</code>), Quarkus, applicazione web, Rust e Node; una cartella d'appoggio e un solo rename. La scheda lo dava per assente. Non 5: nessun archetype Maven vero e proprio."
-              ]
-            },
-            {
-              "cells": [
-                "<b>File scratch</b>",
-                {"h": "0 → 2", "cls": "n2"},
-                "<code>picusScratchStore</code> in <code>stores/picus/scratch.svelte.ts</code>: una scheda di query nella finestra di Picus è un blocco appunti che si ricorda. Per il codice e il testo, in Bennu, non c'è."
-              ]
-            },
-            {
-              "cells": [
-                "<b>JPA e HQL</b>",
-                {"h": "3 → 4", "cls": "n2"},
-                "Entità, repository, derived query e JPQL controllati (con i nomi di campo contro il modello), gutter entità ↔ repository, generatori, e il confronto entità ↔ tabelle con Picus. Il maintainer lo usa e lo trova completo; IntelliJ ha anche funzioni che qui non servono."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Percorso della chiave in YAML e .properties</b>",
-                {"h": "4 → 5", "cls": "n2"},
-                "La barra di stato con tutti i livelli, cliccabili, e le chiavi colorate per radice; in più gli usi e il completamento delle chiavi (Spring). Pari a IntelliJ sul percorso, davanti sul colore."
-              ]
-            },
-            {
-              "cells": [
-                "<b>SQL nei log di esecuzione</b>",
-                {"h": "4 → 5", "cls": "n2"},
-                "Una riga di Hibernate <code>show_sql</code> o di MyBatis colorata e copiabile con un avviso. Gli altri mostrano il testo piatto: 5 è «il migliore del gruppo»."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Assistente AI nell'editor</b>",
-                {"h": "3 → 4", "cls": "n2"},
-                "Imber lavora con l'indice di Bennu, sotto-agenti, copia isolata, tetto di spesa; ora la completion mentre scrivi esiste, nel ghost text locale. La colonna di JetBrains somma completamento, chat e agente (AI Assistant e Junie): per questo Imber, che è l'agente, non la pareggia ancora. Mancano un contesto comune, un prompt iniziale per ogni chat e la modalità pianificazione."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Funziona davvero</b> (asse)",
-                {"h": "7.0 → 7.5", "cls": "n2"},
-                "Il giudizio del maintainer, con la riserva scritta nell'asse: scende a 7.0 se un difetto emerge nelle basi."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Completion</b>",
-                {"h": "5 → 5", "cls": "n2"},
-                "Invariata. Il popup dopo <code>new</code> (12 test sul JDK vero), il tipo creato sotto un nome (5 test), gli argomenti come modelli e il tipo generico seguito dalla chiamata esterna sono provati dai test, non dall'uso."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Peso e avvio</b>",
-                {"h": "5 → 5", "cls": "n2"},
-                "Il modello del ghost text, che teneva circa 580 MB dopo pochi suggerimenti, ora ne tiene circa 270: misurato a banco con un test di sei suggerimenti, non ancora nell'app. Un solo indice del JDK condiviso per progetti sullo stesso JDK."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Superficie per agenti AI</b>",
-                {"h": "4 → 4", "cls": "n2"},
-                "33 tool MCP di Bennu e 49 nella suite, contati dalle macro (nella stesura precedente 32 e 45)."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Maturità</b>",
-                {"h": "2 → 2", "cls": "n2"},
-                "11.262 <code>#[test]</code> Rust nel sorgente, 665 test frontend eseguiti. Cinque test già rotti prima (tre in <code>bennu-be</code>, due in <code>bennu-intel</code>) restano rotti."
-              ]
-            }
-          ]
-        }
-        ]},
-{
-          "t": "details",
-          "cls": "past",
-          "summary": "Le salite della stesura precedente (15 settembre → 29 ottobre), com'erano",
-          "blocks": [
-            {
-              "t": "table",
-              "head": [["Riga", "Movimento", "La prova"]],
-              "rows": [
-                {
-                  "cells": [
-                    "<b>Errori di compilazione</b>",
-                    {"h": "3 → 4", "cls": "n2"},
-                    "Il codice in <code>crates/products/bennu/analysis/check/src/</code> (con <code>switching/</code> per gli switch) e le quattro voci del <code>CHANGELOG</code> che elencano le famiglie: <em>many more Java compile errors</em>, <em>nearly everything javac rejects</em>, <em>errors it used to let through</em>, <em>wrong argument types on many more calls</em>. Non 5: le famiglie nuove non sono misurate su Commons Lang e h2, e il dataflow resta ◐."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Local history</b>",
-                    {"h": "4 → 5", "cls": "n2"},
-                    "La voce <em>Local History for a selection</em> nel <code>CHANGELOG</code> e <code>BennuLocalHistoryModal.svelte</code>. IntelliJ ha la stessa funzione: la riga passa dal quasi al pari."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Ergonomia dell'editor</b>",
-                    {"h": "3 → 4", "cls": "n2"},
-                    "Il gutter delle modifiche (voce <em>Change markers</em>, con <code>change_markers_by_path</code> sul backend di Corvus), la barra Trova/Sostituisci, il menu del tasto destro raggruppato. Non 5: multi-caret e bookmark mancano."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Sicurezza delle dipendenze</b>",
-                    {"h": "nuova · 3", "cls": "n2"},
-                    "La voce <em>Known vulnerabilities as warnings in a pom</em>. Non 4: è opt-in e vale solo per le dipendenze a versione fissata."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>MyBatis</b>",
-                    {"h": "3 → 4 → 5", "cls": "n2"},
-                    "26 ottobre, a 4: le voci del <code>CHANGELOG</code> su Ctrl+B / Ctrl+clic dal mapper, gli usi di un <code>resultMap</code> o <code>sql</code>, XML e SQL colorati. 28 ottobre, a 5: gli statement controllati contro il database (<code>mybatis_sql.rs</code>, <code>mybatis_check.rs</code>), un valore per ogni <code>${…}</code>, completion di tabelle e colonne nel testo dello statement — e il maintainer li ha provati. <b>5 perché la scala è relativa</b> («il migliore del gruppo», con il resto del gruppo a 1 o 2); in assoluto è un 4, e la nota della riga lo scrive."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Database</b>",
-                    {"h": "3 → 4", "cls": "n2"},
-                    "<code>BennuPicusPanel.svelte</code> e le schede, <code>picus.svelte.ts</code>, <code>bennu_persistence_model</code>, <code>bennu_native_sql_sites</code> sul backend, la connessione ricordata per progetto nella configurazione di Bennu. Provato dal maintainer il 28 ottobre. Non 5: la struttura, le query e i dati stanno in Picus, non nella stessa finestra del codice."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Trova utilizzi e gerarchie</b>",
-                    {"h": "4 → 5", "cls": "n2"},
-                    "Le matrici di dettaglio hanno tutte e tre le funzioni a ✓ da prima, e il conteggio sopra le dichiarazioni somma ora i getter e i setter di Lombok (<code>usage_marks.rs</code>). <b>Riserva:</b> il raggruppamento degli usi per tipo di IntelliJ non è nel sorgente; se serve, la riga torna a 4."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Editor affiancati</b>",
-                    {"h": "0 → 3", "cls": "n2"},
-                    "<code>BennuEditorSplit.svelte</code> e il modello dei pannelli in <code>stores/bennu/editor-panes.ts</code>, con i suoi test: un file in un pannello solo, il secondo pannello che esiste finché ha tab, la divisione che si chiude da sé. Non 4: solo verticale e un file per pannello; i tab si ricordano al riavvio, il divisore no."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Cursori multipli</b>",
-                    {"h": "nuova · 3", "cls": "n2"},
-                    "<code>multi-caret</code> in <code>shared/ui/code-editor/multi-cursor.ts</code> e il suo test: abilitato per tutti gli editor, con completion ed Emmet che tacciono con più cursori."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Cambiare la firma di un metodo</b>",
-                    {"h": "nuova · 2", "cls": "n2"},
-                    "<code>analysis/intel/src/add_parameter.rs</code> con i suoi test e la cura sull'errore di numero di argomenti. Pesata 2: solo l'aggiunta, non la rimozione né il riordino."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Link e pattern nei log</b>",
-                    {"h": "nuova · 4", "cls": "n2"},
-                    "<code>crates/foundation/logscan</code> (<code>layout.rs</code>) e <code>runtime/be/src/log_pattern.rs</code>: il pattern letto dalla configurazione del progetto."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Terminale integrato</b>",
-                    {"h": "nuova · 4", "cls": "n2"},
-                    "<code>BennuTerminalView.svelte</code>, già nel dock: la riga mancava dalla scheda, non da Bennu."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Righe nuove</b>",
-                    {"h": "+9 aree", "cls": "n2"},
-                    "Nove righe aggiunte più tardi il 28 ottobre: tre dove Bennu ha qualcosa (cursori multipli, log, terminale), una a metà (firma dei metodi) e cinque dove non ha niente (segnalibri, macro, contesti, scratch, senza distrazioni). I voti degli altri IDE vengono da conoscenza generale delle versioni rilasciate, come per le altre."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Righe nuove del mattino</b>",
-                    {"h": "+11 aree", "cls": "n2"},
-                    "Dodici righe che il confronto non aveva (undici dopo che la collaborazione dal vivo è stata tolta in serata), sette delle quali con Bennu a 0 o 1 (split, nuovo progetto, client HTTP, Docker, sviluppo remoto, assistente AI, sincronizzazione). I voti degli altri IDE vengono da conoscenza generale e non sono stati riverificati su un'installazione; chi lo conosce meglio può correggerli nel sorgente della pagina."
-                  ]
-                },
-                {
-                  "cells": [
-                    "<b>Assi</b>",
-                    {"h": "+0.5 × 2", "cls": "n2"},
-                    "UI/UX: gutter, blame, cronologia, Changes con il diff accanto, barra Trova/Sostituisci. «Funziona davvero» da 6.5 a 7.0, con la riserva scritta nell'asse. Gli altri quattro assi non si muovono."
-                  ]
-                }
-              ]
-            },
-            {"t": "h3", "html": "Correzioni alle stesure precedenti, nei due sensi"},
-            {
-              "t": "callout",
-              "html": "\n      <ul>\n        <li><b>Il conteggio dei crate — a sfavore del confronto, non di Bennu.</b> La quinta stesura diceva 54 contro i 48 dell'11 settembre, e\n          non registrava come li aveva contati. Con <code>Cargo.toml</code> sono 55 oggi e 55 al commit del 15 settembre: la crescita\n          di quelle settimane non è confrontabile, e questa stesura smette di vantarla.</li>\n        <li><b>Il lotto «non compilato» — chiuso.</b> La quinta stesura teneva «funziona davvero» a 6.5 anche perché il lotto del 15\n          settembre non era compilato. Lo è, e committato: quella ragione cade. Resta l'altra, i difetti di base che continuano ad\n          emergere usando, e il lavoro del 20 ottobre, ora committato, è nella stessa condizione di allora.</li>\n        <li><b>Il ✗ del gutter delle modifiche — vero allora, falso oggi.</b> La quinta stesura lo elencava fra le assenze che tenevano la UI/UX\n          a 8. È arrivato, e ha tolto una delle tre.</li>\n      </ul>\n    "
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "fermo",
-      "nav": "Cosa no",
-      "title": "Cosa non è salito",
-      "kicker": "e cosa lo farebbe salire",
-      "blocks": [
-        {
-          "t": "table",
-          "head": [["Riga o asse", "Oggi", "Cosa servirebbe"]],
-          "rows": [
-{"cells":["<b>Tutto il lavoro di «In arrivo»</b>",{"h":"invariato","cls":"n2"},"Qualche giorno di uso senza difetti aperti, e per i generatori, il client HTTP, il formatter e le lingue nelle stringhe almeno un caso reale riuscito a mano per ciascuno. Poi si riguarda la riga: «Client HTTP e prove di API» (0), «Iniezione di linguaggio» (3), «Template e generazione di codice» (4), «Sicurezza delle dipendenze» (3)."]},
-{"cells":["<b>Completion</b> (scheda)",{"h":"5","cls":"n2"},"Una settimana senza correzioni al completamento. Oggi è il voto meno protetto della scheda: il commit del 2 novembre chiama «non ancora stabili» le prove sul completamento, e le method reference sono state corrette oggi."]},
-{"cells":["<b>Maturità</b> (scheda)",{"h":"2","cls":"n2"},"Cinque test già rossi da sistemare (<code>flc_profile</code>, <code>entities</code>, <code>tree_watch</code>, <code>postfix</code>, <code>add_parameter</code>) e il difetto sugli usi di <code>X.class</code> in una classe di libreria da riprodurre. Il numero di test sale (12.514, 1.039 frontend), ma più codice scritto in una settimana non è più maturità."]},
-            {
-              "cells": [
-                "<b>Completamento di riga intera</b> (scheda)",
-                {"h": "3", "cls": "n2"},
-                "Una misura sul tuo codice che separi il modello dai livelli deterministici e dica cosa fa l'apprendimento dalle correzioni: gli stessi file tenuti fuori, con e senza. Poi i punti che oggi peggiorano — parametri con chiamate annidate, il tipo dell'eccezione dopo un <code>if</code> — con un caso scritto per ciascuno. Con una misura e due settimane senza regressioni segnalate, il 4."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Monitor dei processi e della memoria</b> (scheda)",
-                {"h": "5", "cls": "n2"},
-                "Misurare, non stimare: un conteggio dell'allocatore al posto del cammino sulle strutture, così la riga «non spiegato» diventa piccola. Oggi la stima lascia fuori l'allocatore e i buffer del sistema."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Funziona davvero</b>",
-                {"h": "7.5", "cls": "n2"},
-                "Per l'8: due settimane in cui nessun difetto emerge, né nelle basi né nel completamento. Per scendere: un difetto nelle basi, come una validazione sbagliata, un rename che rompe, una navigazione che atterra altrove."
-              ]
-            },
-            {
-              "cells": [
-                "<b>UI/UX</b>",
-                {"h": "8.5", "cls": "n2"},
-                "Bookmark, e il diff come vista affiancata nell'editor invece che in un pannello. Il multi-caret e i due editor affiancati ci sono dal 28 ottobre. E lo stesso popup in Merula e Studio, che hanno ancora la copia vecchia."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Refactoring</b> (scheda)",
-                {"h": "4", "cls": "n2"},
-                "Il resto di Change Signature (rimozione, riordino, cambio di tipo), Introduce Parameter, estrai interfaccia e superclasse. Aggiungi parametro c'è dal 28 ottobre; le altre non sono nel sorgente."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Errori di compilazione</b>",
-                {"h": "4", "cls": "n2"},
-                "Riportare a zero i falsi positivi su Commons Lang (oggi 49 su codice che compila, soprattutto i tipi annotazione passati come <code>Annotation</code> e due forme di overload e di bound). Con zero su Commons Lang (e su Commons Collections, dove già è zero), il 5 è difendibile: restano le mancanze minori che il maintainer segnala, e le differenze fra versioni del compilatore. Il dataflow completo resta fuori per principio."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Database</b> (scheda)",
-                {"h": "4", "cls": "n2"},
-                "Per il 5: un collegamento «Apri in Picus» dalla finestra Database (il passo piccolo); poi una console di query e i risultati dentro Bennu, l'albero dello schema, da <code>@Table</code> alle righe, da uno statement MyBatis all'esecuzione con i parametri; il controllo dei nomi di campo dentro una JPQL contro il modello; gli enum nella generazione di entità; le query scritte come <code>\"…\" + \"…\"</code>. Provato su Postgres; Cloud SQL con IAM e Oracle (che non ha ancora un driver) no."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Gradle, Ant, altri server</b>",
-                {"h": "2", "cls": "n2"},
-                "Oggi 2. Per il 3: i task e il classpath dal Gradle vero (Tooling API) e non dagli script, i test e il debug lanciati da Gradle. Ant e gli altri application server non servono al target legacy; Tomcat c'è."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Coverage</b>",
-                {"h": "0", "cls": "n2"},
-                "La coverage letta da <code>jacoco.xml</code> nel gutter: la tool window Maven riconosce già il plugin, manca leggere il report. Vale anche per Rust."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Debugger</b>",
-                {"h": "3", "cls": "n2"},
-                "Hot-swap delle classi (<code>RedefineClasses</code> è nel protocollo JDWP, non nel crate), eval di espressioni Java, attach remoto."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Spring, informazioni dall'app viva</b>",
-                {"h": "4", "cls": "n2"},
-                "Una connessione all'actuator di un'applicazione che gira: bean, mapping, ambiente. Oggi c'è il metadata, non la connessione."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Tastiera e command palette</b>",
-                {"h": "4", "cls": "n2"},
-                "Voci e scorciatoie aggiunte, ma alcune modali non rispettano ancora la regola di progetto — focus via attributo, Ctrl+Enter non ovunque."
-              ]
-            },
-            {
-              "cells": [
-                "<b>Ecosistema plugin</b>",
-                {"h": "1", "cls": "n2"},
-                "Autori di plugin che non siano il maintainer. I template di codice aprono una porta laterale, non sostituiscono un marketplace."
-              ]
-            }
-          ]
-        },
-        {"t": "h3", "html": "Difetti aperti, con il loro numero"},
-        {
-          "t": "callout",
-          "html": "\n      <ul>\n        <li><b>Tutto ciò che è nato dal 31 ottobre è non provato nell'app.</b> Generatori, client HTTP e file <code>.http</code>, formatter, lingue nelle stringhe, Regex Tester, Node, encoding, ricerca strutturale, la modale JPA, il cursore, TODO/FIXME, il ripristino al cambio progetto, la barra markdown: compilano e hanno test (il maintainer dichiara il check del workspace e 1.039 test frontend verdi), ma nessuno è stato usato abbastanza da essere detto stabile. Perciò non hanno un voto.</li>\n        <li><b>Difetti noti e aperti:</b> gli usi di <code>X.class</code> su classi di libreria non si riproducono; cinque test (<code>flc_profile</code>, <code>entities</code>, <code>tree_watch</code>, <code>postfix</code>, <code>add_parameter</code>) sono rossi già prima del lavoro di novembre, secondo il maintainer.</li>\n        <li><b>La tornata di completamento di questi giorni non è stata usata.</b> Il popup dopo <code>new</code> (anche per i nomi doppi), gli argomenti come modelli con variabili, il tipo generico che segue la chiamata attorno, il tipo creato sotto un nome e il controllo dei nomi inventati senza il <code>;</code> sono stati scritti e provati con test sintetici; la build che li contiene è di oggi. Se un caso del maintainer non torna, la riga scende.</li>\n        <li><b>Il ghost text ha regressioni segnalate e non misurate.</b> Parametri con chiamate annidate e un <code>if</code> con l'eccezione, in punti in cui prima funzionava. Non c'è un confronto con e senza apprendimento dalle correzioni, che è la prima cosa da sospettare: la calibrazione abbassa la confidenza di ciò che raramente tieni.</li>\n        <li><b>L'azzeramento di ciò che Bennu ha imparato lasciava intatte tre tabelle</b> (cosa segue cosa, chiamate su una variabile, layout) e non rileggeva il progetto: corretto in questa stesura, non ancora riverificato nell'app.</li>\n        <li><b>Il modello da 270 MB è una misura a banco.</b> Sei suggerimenti sul modello da solo, non il backend con un progetto aperto per ore.</li>\n        <li><b>Il lavoro Bennu ↔ Picus è provato dal maintainer, non dai test.</b> Il 28 ottobre lo ha usato su un database suo; i test scritti per il rendering dei mapper,\n          l'estrazione delle query, le derived query con <code>_</code> e i file di credenziali Google non sono stati lanciati da chi scrive la pagina. Il login IAM di Google per Cloud SQL\n          non è stato provato. Il confronto entità ↔ tabella taceva già sui campi convertiti, embedded e sulle colonne dei join; sui nomi di join di default resta una stima.</li>\n        <li><b>Difetti emersi il 28 ottobre usando, tutti corretti:</b> «no usages» su un campo di una classe Lombok; una derived query con <code>_</code> (<code>findById_Codice</code>) segnalata come errata;\n          una lista di query che validava il testo di prima di una modifica; uno statement MyBatis che risultava valido senza essere stato chiesto al server; il quadratino bianco e la scrollbar doppia\n          dell'editor; l'anteprima della scrollbar con i colori sbagliati sui pom.</li>\n        <li><b>Il conteggio dei riferimenti sul backend è fatto, non provato.</b> Chiudere Picus non spegne più il suo backend finché una finestra lo usa, e chiudere l'ultima lo spegne. La finestra che lo prende in prestito è registrata per etichetta: un prodotto aperto come tab nel contenitore tiene il backend finché il contenitore resta aperto.</li>\n        <li><b>Il lavoro del 20 ottobre è committato, ma senza una verifica di questa pagina.</b> Il pannello Changes riscritto sul visualizzatore dei diff di Corvus, il\n          visualizzatore spostato in <code>shared/internal/diff/</code> (cinque componenti, quattro file che li importano),\n          il nuovo handler <code>get_workdir_file_diff</code> in Corvus, <code>git_repo_root_by_path</code> al posto di\n          <code>fs_repo_root</code> di Sitta, il job «Indexing project» a ogni re-index. Il rischio principale era un import mancato dopo lo spostamento dei file; il commit c'è e lo usi, ma i test non sono stati rieseguiti qui.</li>\n        <li><b>Misura sui corpora, rifatta il 31 ottobre: non è a zero.</b> Sul codice che compila, ogni errore stampato è un falso positivo. <b>Commons Lang: 49</b> (46 <code>argument-type</code>, uno ciascuno <code>final-assignment</code>, <code>override-overrides-nothing</code> e <code>syntax-error</code>);\n          <b>Commons Collections: 0</b>. Quasi tutti i 49 sono in due forme: un tipo annotazione passato dove si aspetta <code>Annotation</code> (ogni <code>@interface</code> lo è, e il controllo non lo sa), e un overload\n          giudicato ambiguo o fuori dai bound dove javac lo accetta. Le correzioni sono arrivate lo stesso giorno: <b>dopo, Commons Lang e Commons Collections sono a 0</b> (le cause: i tipi annotazione che implementano <code>Annotation</code>, gli overload <code>private</code> contati come candidati, <code>int[]</code> preso per <code>Object[]</code>, i bound di un tipo variabile). La condizione scritta per il 5 è quindi soddisfatta sul corpus di riferimento; il voto resta 4 finché il maintainer non lo conferma, perché Spring Framework, provato dopo, dà ancora migliaia di segnalazioni (la separazione per modulo non c'è nei progetti Gradle) e non è stato ancora affrontato.\n          <b>Guava: 6.089</b>, ma non è confrontabile: l'albero contiene le due varianti (<code>guava</code> e <code>android</code>) con le stesse classi due volte, e le sue dipendenze non si risolvono; lo strumento lo dice, e le due cifre non vanno sommate. Il corpus di riferimento della pagina resta Commons Lang, con h2.</li>\n        <li><b>Difetti di base corretti nelle ultime settimane:</b> errori non segnalati dentro le lambda (nome non dichiarato, metodo\n          inesistente, argomenti), «indietro» e «avanti» che non atterravano dove eri, due falsi positivi, un avvio che chiedeva un\n          <code>mvn clean package</code> a mano. Ognuno con il suo test; nessuno era visibile ai test di prima.</li>\n        <li><b>h2, misura del 9 settembre, invariata.</b> Extract method 99,5%, extract variable 99,6%, declaration-to-var\n          99,0%, inline method 97,9%, inline variable con un unico errore di sintassi.</li>\n        <li><b>Il peso non è stato rimisurato</b> da quando i crate sono diventati 55.</li>\n        <li><b>Create method in un altro file</b> non seleziona il segnaposto: il protocollo di quella cura non lo porta. Non riverificato in questa stesura.</li>\n      </ul>\n    "
-        }
-      ]
-    },
-    {
-      "id": "prossimi",
-      "nav": "Prossimi passi",
-      "title": "Prossimi passi",
-      "kicker": "in ordine di ritorno",
-      "blocks": [
-        {"t": "p", "html": "L'ordine è il punto: ogni voce è messa dove sta per quanto sposta rispetto a quanto costa."},
-        {
-          "t": "steps",
-          "items": [
-{"b":"Usare il lavoro di «In arrivo» e dire cosa regge","span":"Generatori, client HTTP, formatter, lingue nelle stringhe, Node: ognuno con qualche giorno di uso e un difetto aperto o nessuno. È il passo che fa entrare le righe in scheda; senza non si muove un voto."},
-{"b":"Sistemare i cinque test rossi e riprodurre il difetto di <code>X.class</code>","span":"Tengono la Maturità a 2 e sono la prima cosa che una nuova stesura guarda."},
-            {
-              "b": "Usare la tornata di completamento sul codice vero, e misurare il ghost text con e senza apprendimento",
-              "span": "È il passo che decide se Completion resta 5 e se il ghost text sale a 4. Un caso scritto per ogni regressione segnalata, gli stessi file tenuti fuori, due configurazioni."
-            },
-            {
-              "b": "Dare a Imber i refactoring che Bennu già ha",
-              "span": "Sposta, estrai e inline sono nel motore ma non negli strumenti dell'agente: è il passo più corto per un lavoro strutturale grosso fatto bene. Subito dopo, la completion AI e un secondo fornitore di modelli."
-            },
-            {
-              "b": "«Apri in Picus» dalla finestra Database",
-              "span": "Il passo piccolo che separa il 4 dal 5 della riga Database: struttura, query e dati restano in Picus, ma a un clic e sulla stessa connessione."
-            },
-            {
-              "b": "Editor affiancati: orizzontale e lo stesso file in due pannelli",
-              "span": "Il primo taglio c'è dal 28 ottobre, con i tab ricordati al riavvio. Mancano le due cose che lo separano da quello di IntelliJ."
-            },
-            {
-              "b": "Far girare i test sul lavoro del 20 ottobre",
-              "span": "Il pannello Changes con il diff accanto è la voce che ha mosso la UI/UX: se non regge, l'asse torna a 8.0. L'uso quotidiano lo sta già mettendo alla prova."
-            },
-            {
-              "b": "Rimisurare gli errori di compilazione su Commons Lang e h2",
-              "span": "Sono le famiglie che hanno mosso la riga da 3 a 4. Una misura a zero falsi positivi la rende difendibile; un solo falso positivo la riporta giù."
-            },
-            {
-              "b": "Il resto di Change Signature, poi Introduce Parameter",
-              "span": "Aggiungi parametro c'è; rimozione, riordino e cambio di tipo sono il refactoring frequente che manca ancora. Con questi due, più estrai interfaccia, la riga del refactoring ha le carte per il 5."
-            },
-            {"b": "Bookmark", "span": "Piccolo e frequente: con il multi-caret e i due editor già arrivati, è quello che separa l'8.5 della UI/UX dal 9."},
-            {"b": "Hot-swap delle classi e attach remoto", "span": "Le due righe del debugger che un team legacy usa ogni giorno su Tomcat."},
-            {
-              "b": "Coverage letta da <code>jacoco.xml</code>",
-              "span": "Il plugin è già riconosciuto: si legge un report che Maven produce, e una riga lascia lo zero. Una versione per Rust sposta la stessa riga nella tabella di Rust."
-            },
-            {
-              "b": "Informazioni dall'applicazione Spring in esecuzione",
-              "span": "La riga a zero che il confronto con Spring Tools ha messo in luce. Il metadata dell'actuator c'è già: manca parlare con un'app viva."
-            },
-            {"b": "Il popup nuovo anche in Merula e Studio", "span": "Due copie divergenti dello stesso widget. Poco lavoro, e toglie una ragione di «grezzo»."},
-            {"b": "Le rotture residue su h2", "span": "Prima l'unica con errore di sintassi, in inline variable; poi inline method, il più basso al 97,9%."},
-            {
-              "b": "Eval di espressioni Java nel debugger",
-              "span": "Oggi i watch seguono percorsi. È il passo che trasforma il pannello delle variabili in un posto dove fare domande."
-            },
-            {"b": "Gradle: i task dal Gradle vero", "span": "Il 2 di oggi legge gli script; per il 3 serve interrogare Gradle. Ant e gli altri server restano ultimi: al tuo target non servono."}
-          ]
-        }
-      ]
-    }
+    {"id":"inarrivo","nav":"In arrivo","title":"In arrivo, non ancora stabile","kicker":"scritto, non provato: non conta","blocks":[{"t":"p","html":"Questa sezione elenca ciò che è entrato nel repository dal 31 ottobre e che <b>non pesa</b> in nessun voto. Il criterio è lo stesso di prima — compila, ha test che passano, e/o è in uso senza difetti — con un'estensione dichiarata dal maintainer il 24 novembre: il lavoro recente che ha provato (query e projection, Lombok, impostazioni, storico, formatter, generatore SOAP, file <code>.http</code> con Hirundo, Picus) conta, ed è uscito da qui. Restano le voci di cui non ha detto niente. In questa stesura non ne entra nessuna di nuova. Il working tree di Bennu era pulito il 5 novembre: ciò che allora risultava «non committato» è nel repository, ma questo non lo rende stabile — conta l'uso."},{"t":"table","head":[["Cosa","Dove vive, cosa c'è nel codice","Perché non pesa, e quale riga toccherebbe"]],"rows":[{"cells":["<b>Generatori di codice</b>","Un crate (<code>editing/generate</code>, 181 test) e una modale per generatore con anteprima e un solo undo: sicurezza Spring, convertitori Hibernate e Jackson, client HTTP (RestClient, WebClient, JDK, Apache), mapper DTO, builder, value member, scheletro di test, comando Tauri, scheletro Bevy, client HTTP Rust (reqwest, ureq), ratatui, SOAP → Java e CXF REST → client.","Commit del 4 novembre. Il generatore «SOAP call» (WSDL da URL, richiesta dal WSDL, classi JAXB) è fra le cose che il maintainer ha provato e conta nella nota di «Template e generazione di codice»; gli altri generatori no: nessuno è stato usato su codice vero. Se reggono, quella riga è la prima a muoversi."]},{"cells":["<b>Lingue nelle stringhe e Regex Tester</b>","<code>// language=</code> per regex, Lua, HTML, JavaScript, CSS, JSON, XML, YAML e shell; una modale per provare una regex con un motore proprio compatibile con Java, scritto in TypeScript (<code>src/lib/components/bennu/regex</code>: motore, spiegazione, libreria).","Commit del 4 novembre, non provato. «Iniezione di linguaggio nelle stringhe» resta 3."]},{"cells":["<b>Client Bevy Remote: albero, schermo, input, statistiche</b>","Albero di entità, risorse e stati, dettaglio in basso, screenshot con clic, input registrabile, console; il crate <code>bennu/bevy-remote</code> (43 test) e il derive <code>bevy-remote-derive</code>; i tool <code>brp_*</code> dell'agente.","Il pannello Bevy esisteva già; le aggiunte sono del 4 novembre. La sezione «Rust e Bevy» non cambia; i tool MCP in più non spostano «Superficie per agenti AI»."]},{"cells":["<b>Dipendenze Node e vulnerabilità npm</b>","Pannello di npm, pnpm, Yarn e workspace con la versione del lockfile, release più nuove e OSV; finestra Node con gli script (crate <code>build/npm</code>, 36 test).","Commit del 4 novembre, non provato. «Sicurezza delle dipendenze» resta 3: sarebbe l'estensione di una riga che oggi vale per Maven."]},{"cells":["<b>Conversione e reinterpretazione dell'encoding</b>","Riscrivere un file, una cartella o il progetto in un altro encoding (UTF-8 con o senza BOM, UTF-16, Cp1252, ISO-8859), con backup e annulla: <code>runtime/be/src/encoding_convert.rs</code>.","Commit del 4 novembre. «Encoding legacy» è già 5, il massimo della scala: non c'è dove salire."]},{"cells":["<b>Ricerca e sostituzione strutturale, rifatta</b>","Modale con modelli, ricerche salvate e recenti, campo colorato con completamento (<code>src/lib/components/bennu/ssr</code>, 73 test nel crate <code>editing/ssr</code>).","Il frontend della modale è ora nel repository (commit del 4 novembre), non usato a lungo. Non ha una riga in scheda."]},{"cells":["<b>Modale dei metodi di query JPA, rifatta</b>","Find, count, exists e delete scelti all'apertura, nome del metodo in tempo reale, interruttori su una riga.","Appena scritta, non usata a lungo. Non entra nella nota di «JPA e HQL»."]},{"cells":["<b>Ritocchi dell'editor</b>","Cursore con stile, spessore e lampeggio nelle impostazioni; <code>TODO</code> e <code>FIXME</code> colorati nei commenti; barra di formattazione nel markdown, condivisa con Garrulus; tornare a dove eri quando cambi progetto; sessione che sopravvive a un riavvio; cronologia di undo su disco.","Ora nel repository (commit del 4 novembre), non usati a lungo; la barra del markdown è stata ritoccata il 5 novembre (vedi la voce sotto). «Ergonomia dell'editor» resta 4."]},{"cells":["<b>Correzioni a go-to, librerie e dipendenze</b>","Sorgenti scaricati fuori da Bennu e layout di Gradle, «N usi» nei file di libreria, dipendenze Maven riallineate dopo l'install di un modulo fratello, method reference nel completamento (<code>method_reference.rs</code>, <code>tests/method_reference_completion.rs</code>).","Ora nel repository, non provate a lungo. Il maintainer tiene aperto un difetto: gli usi di <code>X.class</code> su classi di libreria non si riproducono. Non alzano niente e non abbassano niente."]},{"cells":["<b>Aggiungi parametro in qualunque punto dell'elenco</b>","Il cursore può stare su modificatori, tipo, nome o elenco, e il parametro va prima, in mezzo o in fondo (<code>add_parameter.rs</code>).","Il test <code>add_parameter</code> è fra i rossi segnalati dal maintainer. «Cambiare la firma di un metodo» resta 2."]},{"cells":["<b>Misure di prestazioni, opt-in</b>","<code>runtime/be/src/perf.rs</code> e <code>perf.ts</code>.","Ora nel repository (commit del 4 novembre), non provati."]},{"cells":["<b>Strumenti MCP e skill di Imber; Imber in Corvus</b>","Tool di lettura di endpoint, bean, entità, job e chiavi di configurazione; skill di Imber; in Corvus l'assistente git, l'esecutore dei Plan, annulla e pianificazioni.","Imber dentro Corvus è un altro prodotto e non è conteggiato qui. I tool MCP sono contati (54 per Bennu) ma «Superficie per agenti AI» resta 4."]},{"cells":["<b>Rifiniture dell'editor del 5 novembre</b>","La barra del markdown prende il posto del breadcrumb, un solo selettore di tabelle (<code>TableSizePicker.svelte</code>, condiviso con Garrulus), icone della toolbar colorate che si ingrandiscono al passaggio, tooltip degli errori copiabili, il menu contestuale che non perde l'ultima voce, le scorciatoie che non raggiungono più un prodotto dietro un altro tab.","Commit del 5 novembre, senza test nuovi per queste parti, e il maintainer non le ha citate fra le cose provate (la modalità senza distrazioni sì, ed è uscita da qui). «Ergonomia dell'editor» resta 4."]},{"cells":["<b>Console di esecuzione e log di build a lotti</b>","Le righe di un avvio rumoroso partono verso la finestra a lotti invece che una per evento, e l'arretrato di una finestra in background ha un tetto: tornare alla finestra non rigioca migliaia di eventi (<code>runtime/be/src/event_batch.rs</code>, 4 test; <code>coalesce.test.ts</code>).","Ha test, ma l'effetto su un avvio vero non è misurato. Non sposta «Link e pattern nei log di esecuzione» (4)."]},{"cells":["<b>Find Usages su un campo Lombok in una sorgente di libreria</b>","Partendo dal campo si trovano anche i getter e i setter generati (<code>analysis/intel/src/engine.rs</code>).","Nessun test nuovo. «Trova utilizzi e gerarchie» è già 5."]}]},{"t":"callout","tone":"blue","html":"\n      <b>Cosa li farebbe contare.</b> Per ciascuna voce, il maintainer che dice di averla provata: allora la riga corrispondente si rivede con il codice a fianco, e il voto sale solo se c'è un dato (un test che gira, una misura) oltre alla lettura. I conteggi di test accanto alle voci (177, 181, 145, 73, 43, 36) sono <code>#[test]</code> contati nel sorgente il 4 novembre, non eseguiti da chi scrive la pagina e non ricontati.\n    "}]},
+    {"id":"salito","nav":"Cosa è salito","title":"Cosa è salito","kicker":"riga per riga, con la prova","blocks":[{"t":"p","html":"In questa stesura salgono sei righe e un asse, tutti per dichiarazione del maintainer: JPA e HQL, Lombok e Assistente AI da 4 a 5; Client HTTP e prove di API e Modalità senza distrazioni da 0 a 3; Maturità da 2 a 3; «Funziona davvero» da 7.0 a 7.5. Per le altre righe che il lavoro recente tocca c'è il voto che resta e perché non è più alto. Sotto, ripiegate, le salite e i movimenti della nona (5 novembre) e dell'ottava (4 novembre). Se una prova non regge, le note cambiano."},{"t":"table","head":[["Riga","Movimento","La prova"]],"rows":[{"cells":["<b>Funziona davvero</b> (asse)",{"h":"7.0 → 7.5","cls":"n2"},"Il 5 novembre era sceso a 7.0 per due difetti nel validatore emersi usando Bennu. Il maintainer dichiara che lo usa ogni giorno e che quei difetti non si sono ripresentati come difetti aperti: torna a 7.5, per dichiarazione sua. Non 8: servono due settimane senza difetti né nelle basi né nel completamento, e «Errori di compilazione» resta 4 perché ogni tanto compare un errore non segnalato."]},{"cells":["<b>JPA e HQL</b>",{"h":"4 → 5","cls":"n2"},"Il controllo query↔projection (<code>@Query</code> contro la projection che restituisce, con «Check projections» e la cura sulle virgolette), la projection da una query, il DTO con <code>from(…)</code>, le named query con colori, vai-a e hover: tutto nel <code>CHANGELOG</code> e nei test del crate di analisi. <b>5 su indicazione del maintainer</b>: parità con IntelliJ Ultimate sulle funzioni che contano per un'app Spring Data. Restano assenti il diagramma delle entità e la finestra Persistence."]},{"cells":["<b>Lombok</b>",{"h":"4 → 5","cls":"n2"},"Gli errori su <code>@With</code>/<code>@Builder</code> senza costruttore con tutti i campi, sulle annotazioni di classe su un'interfaccia e su <code>@Getter(lazy = true)</code> (file <code>lombok_all_args.rs</code> e <code>lombok_misuse.rs</code>, nel working tree). <b>5 su indicazione del maintainer</b>: pareggia IntelliJ, che include Lombok anche in Community; il confronto riga per riga con il suo plugin non è stato rifatto."]},{"cells":["<b>Assistente AI nell'editor</b>",{"h":"4 → 5","cls":"n2"},"Il maintainer l'ha testata ed estesa parecchio su progetti Rust e Patina: strumenti di codice che rispondono anche per i <code>.ptn</code>, controllo e build per target e profilo, test con nextest, <code>cargo_run</code>, pianificazioni, Review, programmi chiamabili con approvazione (<code>CHANGELOG</code>, <code>[Unreleased]</code>; crate <code>imber-*</code> e <code>runtime/be/src/assistant</code>). <b>Restano onesti i limiti:</b> un solo fornitore di modelli, dei refactoring di Bennu l'agente vede rename, aggiungi parametro e ricerca strutturale, nessuna completion nell'agente, e il confronto con AI Assistant e Junie resta quello della ricerca web del 29 ottobre. Il 5 è un giudizio suo, non una misura mia."]},{"cells":["<b>Client HTTP e prove di API</b>",{"h":"0 → 3","cls":"n2"},"File <code>.http</code> con parser, ▶ nel gutter, file d'ambiente compatibili con IntelliJ e «Nuovo › File HTTP» (<code>src/lib/components/bennu/http</code>), sul client Hirundo (un prodotto a parte). Il maintainer l'ha provato con qualche test. <b>Non 4:</b> IntelliJ Ultimate (5) e VS Code (4) hanno un client maturo e qui l'uso è di pochi test."]},{"cells":["<b>Modalità senza distrazioni</b>",{"h":"0 → 3","cls":"n2"},"Alt+Z nasconde barre, tool window, dock e barra di stato; il puntatore su un bordo riporta la barra (<code>edge-peek.svelte.ts</code>, <code>EdgePeekTriggers.svelte</code>). Il maintainer dichiara che funziona. <b>Non 4:</b> non si ricorda al riavvio, non ha test, e non l'ho confrontata con Zen di VS Code (5)."]},{"cells":["<b>Maturità</b>",{"h":"2 → 3","cls":"n2"},"Uso quotidiano e prolungato dichiarato dal maintainer; la scala è a punti interi (niente 2.5), quindi 3. <b>Non 4:</b> cinque test rossi dichiarati il 4 novembre e il difetto di <code>X.class</code> non ricontrollati, e un solo utente."]},{"cells":["<b>Ergonomia dell'editor</b>",{"h":"4 = 4","cls":"n2"},"Impostazioni ad albero per linguaggio e framework con i loghi, l'anteprima accanto alle opzioni (quella dell'Editor è un mini-editor), lo storico Ctrl+Alt+frecce per progetto. <b>Non 5:</b> mancano i bookmark."]},{"cells":["<b>Template e generazione di codice</b>",{"h":"4 = 4","cls":"n2"},"Formatter con opzioni nuove e rilevamento esteso, generatore SOAP con WSDL da URL e classi JAXB. <b>Non 5:</b> i live template di IntelliJ restano più ricchi, e gli altri generatori sono ancora in «In arrivo»."]},{"cells":["<b>Database</b>",{"h":"4 = 4","cls":"n2"},"In Picus: <code>bytea</code> non mascherati con viewer testo/hex, Check del lineage con colonne computed, DDL con ricerca e vai-a, connessione di Bennu vista da Picus. <b>Non 5:</b> struttura, query e dati restano in un altro prodotto, non nella finestra del codice."]},{"cells":["<b>Iniezione di linguaggio nelle stringhe</b>",{"h":"3 = 3","cls":"n2"},"Ctrl+/ in una query di un text block commenta con <code>--</code>; le named query sono colorate. <b>Non 4:</b> regex, JSON e HTML nelle stringhe sono ancora in «In arrivo»."]}]},{"t":"details","cls":"past","summary":"Le salite della stesura precedente (5 novembre), com'erano","blocks":[{"t":"p","html":"In questa stesura non sale nessuna riga, e scende un asse. Ogni voto ha un posto nel repository dove andare a guardarlo; se una prova non regge, la riga scende."},{"t":"table","head":[["Riga","Movimento","La prova"]],"rows":[{"cells":["<b>Funziona davvero</b> (asse)",{"h":"7.5 → 7.0","cls":"n2"},"Scende, e dice perché: il CHANGELOG del 5 novembre registra una validazione che si bloccava su una tabella da 300 <code>Map.entry(…)</code> e un vincolo su un argomento di tipo segnalato su codice legale — entrambi emersi usando, entrambi nel validatore. Test: <code>a_three_hundred_entry_map_literal_does_not_stall_any_stage</code> (<code>analysis/intel/tests/completion_real_jdk.rs</code>) e <code>a_constraint_inside_a_type_argument_belongs_to_that_argument</code> (<code>frameworks/jakarta/src/refs.rs</code>); non lanciati da chi scrive."]},{"cells":["<b>Errori di compilazione</b>",{"h":"4 → 4","cls":"n2"},"Un caso in più contro javac: <code>MrefBad.java</code> riga 61 in <code>tests/corpus/java8/expected.txt</code> (il file lo genera javac, <code>refresh-expected</code>) e le quattro varianti legali di <code>MrefOk.java</code> che non devono dare errore. Che Bennu lo segnali e non dia falsi positivi lo dice il test <code>check_corpus</code>, non rieseguito qui."]}]}]},{"t":"details","cls":"past","summary":"Le salite della stesura precedente (4 novembre), com'erano","blocks":[{"t":"p","html":"Sale una riga sola; il resto del lavoro dal 31 ottobre era in «In arrivo»."},{"t":"table","head":[["Riga","Movimento","La prova"]],"rows":[{"cells":["<b>Gradle, Ant, altri application server</b>",{"h":"0 → 2","cls":"n2"},"Il crate <code>crates/products/bennu/build/gradle</code> (modello del progetto, script, task, catalog delle versioni; 45 test), <code>runtime/be/src/gradle.rs</code> e <code>gradle_classpath.rs</code> sul backend, <code>BennuGradlePanel.svelte</code> e <code>BennuGradleModuleSection.svelte</code> nel frontend; commit <code>f839f73e</code> (31 ottobre) e <code>bf96910e</code> (2 novembre). Tomcat come configurazione di run: <code>build/tomcat</code>, commit del 2 e 3 novembre. <b>Non 3:</b> i task sono letti dagli script e non dal Gradle in esecuzione, mancano Ant e gli altri application server, e l'uso è di pochi giorni."]}]}]},{"t":"details","cls":"past","summary":"Le salite della stesura precedente (31 ottobre), com'erano","blocks":[{"t":"p","html":"In questa stesura salgono sei righe già in scheda e un asse, per giudizio del maintainer con il codice a fianco, ed entrano quattro righe che prima non si contavano. Ognuna ha un posto nel repository dove andare a guardarla; se una prova non regge, la riga scende."},{"t":"table","head":[["Riga","Movimento","La prova"]],"rows":[{"cells":["<b>Completamento di riga intera (ghost text)</b>",{"h":"nuova · 3","cls":"n2"},"Il crate <code>crates/products/bennu/editing/flc</code> (modello ONNX, intestazione dei tipi, vincoli) e i livelli in <code>runtime/be/src/flc_*.rs</code>; <code>editing/learn</code> per l'apprendimento dalle correzioni; la finestra <code>BennuLearnedModal.svelte</code>. I 125 test <code>flc_</code> di <code>bennu-be</code> passano. <b>Non 4:</b> il maintainer segnala punti in cui oggi suggerisce peggio (parametri, un <code>if</code> con l'eccezione), e non c'è una misura che separi il modello dai livelli deterministici nell'uso reale."]},{"cells":["<b>Monitor dei processi e della memoria</b>",{"h":"nuova · 5","cls":"n2"},"<code>ProcessMonitorModal.svelte</code> con <code>utils/memory-categories.ts</code> (e il suo test), <code>src-tauri/src/ipc/platform/processes.rs</code>, <code>runtime/be/src/memory_report.rs</code> e <code>flc_memory.rs</code>. 5 perché la scala è «il migliore del gruppo»: VS Code ha il Process Explorer, IntelliJ un indicatore di memoria, ma nessuno dei due spiega la memoria per progetto. È una stima, non una misura: la riga dice quanto manca al totale."]},{"cells":["<b>Profiling</b>",{"h":"nuova · 4","cls":"n2"},"Le voci del <code>CHANGELOG</code> su <em>Profiler</em> (Flight Recorder, Node <code>--cpu-prof</code>, <code>samply</code> per Rust), <em>Who allocates</em> (i byte credited ai tuoi metodi, non a <code>Arrays.copyOf</code>), <em>The profiler sees waiting</em>, il bottone accanto a Debug (<kbd>Shift</kbd>+<kbd>F11</kbd>), i filtri per package, e i tool dell'agente <code>profile_start</code>, <code>profile_stop</code> e il confronto fra registrazioni. Era dentro «Coverage e profiling» a 0. Non 5: un thread dump non l'ho trovato."]},{"cells":["<b>Coverage</b>",{"h":"nuova · 0","cls":"n2"},"Il resto di «Coverage e profiling»: nessuna lettura di <code>jacoco.xml</code> nel sorgente."]},{"cells":["<b>Nuovo progetto da procedura guidata</b>",{"h":"0 → 4","cls":"n2"},"Il modulo <code>runtime/be/src/new_project/</code> e la sua finestra: generatori per Maven e Gradle (<code>maven_gradle.rs</code>), Spring Boot da Initializr (<code>spring.rs</code>), Quarkus, applicazione web, Rust e Node; una cartella d'appoggio e un solo rename. La scheda lo dava per assente. Non 5: nessun archetype Maven vero e proprio."]},{"cells":["<b>File scratch</b>",{"h":"0 → 2","cls":"n2"},"<code>picusScratchStore</code> in <code>stores/picus/scratch.svelte.ts</code>: una scheda di query nella finestra di Picus è un blocco appunti che si ricorda. Per il codice e il testo, in Bennu, non c'è."]},{"cells":["<b>JPA e HQL</b>",{"h":"3 → 4","cls":"n2"},"Entità, repository, derived query e JPQL controllati (con i nomi di campo contro il modello), gutter entità ↔ repository, generatori, e il confronto entità ↔ tabelle con Picus. Il maintainer lo usa e lo trova completo; IntelliJ ha anche funzioni che qui non servono."]},{"cells":["<b>Percorso della chiave in YAML e .properties</b>",{"h":"4 → 5","cls":"n2"},"La barra di stato con tutti i livelli, cliccabili, e le chiavi colorate per radice; in più gli usi e il completamento delle chiavi (Spring). Pari a IntelliJ sul percorso, davanti sul colore."]},{"cells":["<b>SQL nei log di esecuzione</b>",{"h":"4 → 5","cls":"n2"},"Una riga di Hibernate <code>show_sql</code> o di MyBatis colorata e copiabile con un avviso. Gli altri mostrano il testo piatto: 5 è «il migliore del gruppo»."]},{"cells":["<b>Assistente AI nell'editor</b>",{"h":"3 → 4","cls":"n2"},"Imber lavora con l'indice di Bennu, sotto-agenti, copia isolata, tetto di spesa; ora la completion mentre scrivi esiste, nel ghost text locale. La colonna di JetBrains somma completamento, chat e agente (AI Assistant e Junie): per questo Imber, che è l'agente, non la pareggia ancora. Mancano un contesto comune, un prompt iniziale per ogni chat e la modalità pianificazione."]},{"cells":["<b>Funziona davvero</b> (asse)",{"h":"7.0 → 7.5","cls":"n2"},"Il giudizio del maintainer, con la riserva scritta nell'asse: scende a 7.0 se un difetto emerge nelle basi."]},{"cells":["<b>Completion</b>",{"h":"5 → 5","cls":"n2"},"Invariata. Il popup dopo <code>new</code> (12 test sul JDK vero), il tipo creato sotto un nome (5 test), gli argomenti come modelli e il tipo generico seguito dalla chiamata esterna sono provati dai test, non dall'uso."]},{"cells":["<b>Peso e avvio</b>",{"h":"5 → 5","cls":"n2"},"Il modello del ghost text, che teneva circa 580 MB dopo pochi suggerimenti, ora ne tiene circa 270: misurato a banco con un test di sei suggerimenti, non ancora nell'app. Un solo indice del JDK condiviso per progetti sullo stesso JDK."]},{"cells":["<b>Superficie per agenti AI</b>",{"h":"4 → 4","cls":"n2"},"33 tool MCP di Bennu e 49 nella suite, contati dalle macro (nella stesura precedente 32 e 45)."]},{"cells":["<b>Maturità</b>",{"h":"2 → 2","cls":"n2"},"11.262 <code>#[test]</code> Rust nel sorgente, 665 test frontend eseguiti. Cinque test già rotti prima (tre in <code>bennu-be</code>, due in <code>bennu-intel</code>) restano rotti."]}]}]},{"t":"details","cls":"past","summary":"Le salite della stesura precedente (15 settembre → 29 ottobre), com'erano","blocks":[{"t":"table","head":[["Riga","Movimento","La prova"]],"rows":[{"cells":["<b>Errori di compilazione</b>",{"h":"3 → 4","cls":"n2"},"Il codice in <code>crates/products/bennu/analysis/check/src/</code> (con <code>switching/</code> per gli switch) e le quattro voci del <code>CHANGELOG</code> che elencano le famiglie: <em>many more Java compile errors</em>, <em>nearly everything javac rejects</em>, <em>errors it used to let through</em>, <em>wrong argument types on many more calls</em>. Non 5: le famiglie nuove non sono misurate su Commons Lang e h2, e il dataflow resta ◐."]},{"cells":["<b>Local history</b>",{"h":"4 → 5","cls":"n2"},"La voce <em>Local History for a selection</em> nel <code>CHANGELOG</code> e <code>BennuLocalHistoryModal.svelte</code>. IntelliJ ha la stessa funzione: la riga passa dal quasi al pari."]},{"cells":["<b>Ergonomia dell'editor</b>",{"h":"3 → 4","cls":"n2"},"Il gutter delle modifiche (voce <em>Change markers</em>, con <code>change_markers_by_path</code> sul backend di Corvus), la barra Trova/Sostituisci, il menu del tasto destro raggruppato. Non 5: multi-caret e bookmark mancano."]},{"cells":["<b>Sicurezza delle dipendenze</b>",{"h":"nuova · 3","cls":"n2"},"La voce <em>Known vulnerabilities as warnings in a pom</em>. Non 4: è opt-in e vale solo per le dipendenze a versione fissata."]},{"cells":["<b>MyBatis</b>",{"h":"3 → 4 → 5","cls":"n2"},"26 ottobre, a 4: le voci del <code>CHANGELOG</code> su Ctrl+B / Ctrl+clic dal mapper, gli usi di un <code>resultMap</code> o <code>sql</code>, XML e SQL colorati. 28 ottobre, a 5: gli statement controllati contro il database (<code>mybatis_sql.rs</code>, <code>mybatis_check.rs</code>), un valore per ogni <code>${…}</code>, completion di tabelle e colonne nel testo dello statement — e il maintainer li ha provati. <b>5 perché la scala è relativa</b> («il migliore del gruppo», con il resto del gruppo a 1 o 2); in assoluto è un 4, e la nota della riga lo scrive."]},{"cells":["<b>Database</b>",{"h":"3 → 4","cls":"n2"},"<code>BennuPicusPanel.svelte</code> e le schede, <code>picus.svelte.ts</code>, <code>bennu_persistence_model</code>, <code>bennu_native_sql_sites</code> sul backend, la connessione ricordata per progetto nella configurazione di Bennu. Provato dal maintainer il 28 ottobre. Non 5: la struttura, le query e i dati stanno in Picus, non nella stessa finestra del codice."]},{"cells":["<b>Trova utilizzi e gerarchie</b>",{"h":"4 → 5","cls":"n2"},"Le matrici di dettaglio hanno tutte e tre le funzioni a ✓ da prima, e il conteggio sopra le dichiarazioni somma ora i getter e i setter di Lombok (<code>usage_marks.rs</code>). <b>Riserva:</b> il raggruppamento degli usi per tipo di IntelliJ non è nel sorgente; se serve, la riga torna a 4."]},{"cells":["<b>Editor affiancati</b>",{"h":"0 → 3","cls":"n2"},"<code>BennuEditorSplit.svelte</code> e il modello dei pannelli in <code>stores/bennu/editor-panes.ts</code>, con i suoi test: un file in un pannello solo, il secondo pannello che esiste finché ha tab, la divisione che si chiude da sé. Non 4: solo verticale e un file per pannello; i tab si ricordano al riavvio, il divisore no."]},{"cells":["<b>Cursori multipli</b>",{"h":"nuova · 3","cls":"n2"},"<code>multi-caret</code> in <code>shared/ui/code-editor/multi-cursor.ts</code> e il suo test: abilitato per tutti gli editor, con completion ed Emmet che tacciono con più cursori."]},{"cells":["<b>Cambiare la firma di un metodo</b>",{"h":"nuova · 2","cls":"n2"},"<code>analysis/intel/src/add_parameter.rs</code> con i suoi test e la cura sull'errore di numero di argomenti. Pesata 2: solo l'aggiunta, non la rimozione né il riordino."]},{"cells":["<b>Link e pattern nei log</b>",{"h":"nuova · 4","cls":"n2"},"<code>crates/foundation/logscan</code> (<code>layout.rs</code>) e <code>runtime/be/src/log_pattern.rs</code>: il pattern letto dalla configurazione del progetto."]},{"cells":["<b>Terminale integrato</b>",{"h":"nuova · 4","cls":"n2"},"<code>BennuTerminalView.svelte</code>, già nel dock: la riga mancava dalla scheda, non da Bennu."]},{"cells":["<b>Righe nuove</b>",{"h":"+9 aree","cls":"n2"},"Nove righe aggiunte più tardi il 28 ottobre: tre dove Bennu ha qualcosa (cursori multipli, log, terminale), una a metà (firma dei metodi) e cinque dove non ha niente (segnalibri, macro, contesti, scratch, senza distrazioni). I voti degli altri IDE vengono da conoscenza generale delle versioni rilasciate, come per le altre."]},{"cells":["<b>Righe nuove del mattino</b>",{"h":"+11 aree","cls":"n2"},"Dodici righe che il confronto non aveva (undici dopo che la collaborazione dal vivo è stata tolta in serata), sette delle quali con Bennu a 0 o 1 (split, nuovo progetto, client HTTP, Docker, sviluppo remoto, assistente AI, sincronizzazione). I voti degli altri IDE vengono da conoscenza generale e non sono stati riverificati su un'installazione; chi lo conosce meglio può correggerli nel sorgente della pagina."]},{"cells":["<b>Assi</b>",{"h":"+0.5 × 2","cls":"n2"},"UI/UX: gutter, blame, cronologia, Changes con il diff accanto, barra Trova/Sostituisci. «Funziona davvero» da 6.5 a 7.0, con la riserva scritta nell'asse. Gli altri quattro assi non si muovono."]}]},{"t":"h3","html":"Correzioni alle stesure precedenti, nei due sensi"},{"t":"callout","html":"\n      <ul>\n        <li><b>Il conteggio dei crate — a sfavore del confronto, non di Bennu.</b> La quinta stesura diceva 54 contro i 48 dell'11 settembre, e\n          non registrava come li aveva contati. Con <code>Cargo.toml</code> sono 55 oggi e 55 al commit del 15 settembre: la crescita\n          di quelle settimane non è confrontabile, e questa stesura smette di vantarla.</li>\n        <li><b>Il lotto «non compilato» — chiuso.</b> La quinta stesura teneva «funziona davvero» a 6.5 anche perché il lotto del 15\n          settembre non era compilato. Lo è, e committato: quella ragione cade. Resta l'altra, i difetti di base che continuano ad\n          emergere usando, e il lavoro del 20 ottobre, ora committato, è nella stessa condizione di allora.</li>\n        <li><b>Il ✗ del gutter delle modifiche — vero allora, falso oggi.</b> La quinta stesura lo elencava fra le assenze che tenevano la UI/UX\n          a 8. È arrivato, e ha tolto una delle tre.</li>\n      </ul>\n    "}]}]},
+    {"id":"fermo","nav":"Cosa no","title":"Cosa non è salito","kicker":"e cosa lo farebbe salire","blocks":[{"t":"table","head":[["Riga o asse","Oggi","Cosa servirebbe"]],"rows":[{"cells":["<b>Il lavoro rimasto in «In arrivo»</b>",{"h":"invariato","cls":"n2"},"Per gli altri generatori, le lingue nelle stringhe e Node: che il maintainer li dica provati, e un caso reale riuscito per ciascuno. Poi si riguarda la riga: «Iniezione di linguaggio» (3), «Template e generazione di codice» (4), «Sicurezza delle dipendenze» (3). Formatter e generatore SOAP sono già nelle note."]},{"cells":["<b>Completion</b> (scheda)",{"h":"5","cls":"n2"},"Una settimana senza correzioni al completamento: oggi è il voto meno protetto della scheda (il commit del 2 novembre chiama «non ancora stabili» le prove). Poi, per renderlo più intelligente — proposte di questa pagina sul punto di arrivo dell'esistente, non un piano del maintainer: (1) una misura sul tuo codice, con i file tenuti fuori, di quanto spesso il primo suggerimento è quello giusto, per livello e nell'insieme; le due misure del CHANGELOG sono su un campione pubblico. (2) un'unica classifica che metta in ordine i candidati dei vari livelli (abitudini del progetto, tipo atteso, nome, scelte passate) invece di una cascata di regole con soglie proprie. (3) la statement completion, oggi assente. (4) un caso scritto per ogni regressione segnalata nel ghost text."]},{"cells":["<b>Maturità</b> (scheda)",{"h":"3","cls":"n2"},"Per il 4: cinque test dichiarati rossi il 4 novembre (<code>flc_profile</code>, <code>entities</code>, <code>tree_watch</code>, <code>postfix</code>, <code>add_parameter</code>) da sistemare, se lo sono ancora, e il difetto sugli usi di <code>X.class</code> in una classe di libreria da riprodurre; più di un utente solo. Il numero di test sale (13.461 Rust, 1.404 casi frontend), ma più codice scritto in tre settimane non è più maturità: la riga sale per l'uso, non per il conteggio."]},{"cells":["<b>Completamento di riga intera</b> (scheda)",{"h":"3","cls":"n2"},"Una misura sul tuo codice che separi il modello dai livelli deterministici e dica cosa fa l'apprendimento dalle correzioni: gli stessi file tenuti fuori, con e senza. Poi i punti che oggi peggiorano — parametri con chiamate annidate, il tipo dell'eccezione dopo un <code>if</code> — con un caso scritto per ciascuno. Con una misura e due settimane senza regressioni segnalate, il 4."]},{"cells":["<b>Monitor dei processi e della memoria</b> (scheda)",{"h":"5","cls":"n2"},"Misurare, non stimare: un conteggio dell'allocatore al posto del cammino sulle strutture, così la riga «non spiegato» diventa piccola. Oggi la stima lascia fuori l'allocatore e i buffer del sistema."]},{"cells":["<b>Funziona davvero</b>",{"h":"7.5","cls":"n2"},"Per l'8: due settimane in cui nessun difetto emerge, né nelle basi né nel completamento. Per scendere: un difetto nelle basi, come una validazione sbagliata o lenta, un rename che rompe, una navigazione che atterra altrove."]},{"cells":["<b>UI/UX</b>",{"h":"8.5","cls":"n2"},"Bookmark, e il diff come vista affiancata nell'editor invece che in un pannello. Il multi-caret e i due editor affiancati ci sono dal 28 ottobre. E lo stesso popup in Merula e Studio, che hanno ancora la copia vecchia."]},{"cells":["<b>Refactoring</b> (scheda)",{"h":"4","cls":"n2"},"Il resto di Change Signature (rimozione, riordino, cambio di tipo), Introduce Parameter, estrai interfaccia e superclasse. Aggiungi parametro c'è dal 28 ottobre; le altre non sono nel sorgente."]},{"cells":["<b>Errori di compilazione</b>",{"h":"4","cls":"n2"},"Riportare a zero i falsi positivi su Commons Lang (oggi 49 su codice che compila, soprattutto i tipi annotazione passati come <code>Annotation</code> e due forme di overload e di bound). Con zero su Commons Lang (e su Commons Collections, dove già è zero), il 5 è difendibile: restano le mancanze minori che il maintainer segnala, e le differenze fra versioni del compilatore. Il dataflow completo resta fuori per principio."]},{"cells":["<b>Database</b> (scheda)",{"h":"4","cls":"n2"},"Per il 5: un collegamento «Apri in Picus» dalla finestra Database (il passo piccolo); poi una console di query e i risultati dentro Bennu, l'albero dello schema, da <code>@Table</code> alle righe, da uno statement MyBatis all'esecuzione con i parametri; il controllo dei nomi di campo dentro una JPQL contro il modello; gli enum nella generazione di entità; le query scritte come <code>\"…\" + \"…\"</code>. Provato su Postgres; Cloud SQL con IAM e Oracle (che non ha ancora un driver) no."]},{"cells":["<b>Gradle, Ant, altri server</b>",{"h":"2","cls":"n2"},"Oggi 2. Per il 3: i task e il classpath dal Gradle vero (Tooling API) e non dagli script, i test e il debug lanciati da Gradle. Ant e gli altri application server non servono al target legacy; Tomcat c'è."]},{"cells":["<b>Coverage</b>",{"h":"0","cls":"n2"},"La coverage letta da <code>jacoco.xml</code> nel gutter: la tool window Maven riconosce già il plugin, manca leggere il report. Vale anche per Rust."]},{"cells":["<b>Debugger</b>",{"h":"3","cls":"n2"},"Hot-swap delle classi (<code>RedefineClasses</code> è nel protocollo JDWP, non nel crate), eval di espressioni Java, attach remoto."]},{"cells":["<b>Spring, informazioni dall'app viva</b>",{"h":"4","cls":"n2"},"Una connessione all'actuator di un'applicazione che gira: bean, mapping, ambiente. Oggi c'è il metadata, non la connessione."]},{"cells":["<b>Tastiera e command palette</b>",{"h":"4","cls":"n2"},"Voci e scorciatoie aggiunte, ma alcune modali non rispettano ancora la regola di progetto — focus via attributo, Ctrl+Enter non ovunque."]},{"cells":["<b>Ecosistema plugin</b>",{"h":"1","cls":"n2"},"Autori di plugin che non siano il maintainer. I template di codice aprono una porta laterale, non sostituiscono un marketplace."]}]},{"t":"h3","html":"Difetti aperti, con il loro numero"},{"t":"callout","html":"\n      <ul>\n        <li><b>Il lavoro nato dal 31 ottobre che il maintainer non ha citato resta fuori.</b> Generatori (salvo il SOAP), lingue nelle stringhe, Regex Tester, Node, encoding, ricerca strutturale, la modale JPA, il cursore, TODO/FIXME, il ripristino al cambio progetto, la barra markdown: compilano e hanno test (il maintainer dichiara il check del workspace e 1.039 test frontend verdi), ma nessuno è stato usato abbastanza da essere detto stabile. Perciò non hanno un voto.</li>\n        <li><b>Difetti noti e aperti:</b> gli usi di <code>X.class</code> su classi di libreria non si riproducono; cinque test (<code>flc_profile</code>, <code>entities</code>, <code>tree_watch</code>, <code>postfix</code>, <code>add_parameter</code>) sono rossi già prima del lavoro di novembre, secondo il maintainer.</li>\n        <li><b>Due difetti di base emersi il 5 novembre, corretti.</b> La validazione di una classe con una tabella da centinaia di <code>Map.entry(…)</code> impiegava un minuto per 300 voci (tempo quadratico), e un vincolo su un argomento di tipo (<code>Map&lt;Integer, @PositiveOrZero Integer&gt;</code>) era segnalato come «non applicabile a Map»; più un method reference ambiguo passato a un metodo generico che non veniva segnalato. Ognuno ha il suo test (la soglia di quello sulla tabella è di 10 secondi: prende il quadratico, non una regressione lieve); hanno portato «Funziona davvero» a 7.0 il 5 novembre; il maintainer dichiara che non si sono ripresentati come difetti aperti, e l'asse è tornato a 7.5.</li>\n        <li><b>La tornata di completamento di questi giorni non è stata usata.</b> Il popup dopo <code>new</code> (anche per i nomi doppi), gli argomenti come modelli con variabili, il tipo generico che segue la chiamata attorno, il tipo creato sotto un nome e il controllo dei nomi inventati senza il <code>;</code> sono stati scritti e provati con test sintetici; la build che li contiene è del 4 novembre. Se un caso del maintainer non torna, la riga scende.</li>\n        <li><b>Il ghost text ha regressioni segnalate e non misurate.</b> Parametri con chiamate annidate e un <code>if</code> con l'eccezione, in punti in cui prima funzionava. Non c'è un confronto con e senza apprendimento dalle correzioni, che è la prima cosa da sospettare: la calibrazione abbassa la confidenza di ciò che raramente tieni.</li>\n        <li><b>L'azzeramento di ciò che Bennu ha imparato lasciava intatte tre tabelle</b> (cosa segue cosa, chiamate su una variabile, layout) e non rileggeva il progetto: corretto in questa stesura, non ancora riverificato nell'app.</li>\n        <li><b>Il modello da 270 MB è una misura a banco.</b> Sei suggerimenti sul modello da solo, non il backend con un progetto aperto per ore.</li>\n        <li><b>Il lavoro Bennu ↔ Picus è provato dal maintainer, non dai test.</b> Il 28 ottobre lo ha usato su un database suo; i test scritti per il rendering dei mapper,\n          l'estrazione delle query, le derived query con <code>_</code> e i file di credenziali Google non sono stati lanciati da chi scrive la pagina. Il login IAM di Google per Cloud SQL\n          non è stato provato. Il confronto entità ↔ tabella taceva già sui campi convertiti, embedded e sulle colonne dei join; sui nomi di join di default resta una stima.</li>\n        <li><b>Difetti emersi il 28 ottobre usando, tutti corretti:</b> «no usages» su un campo di una classe Lombok; una derived query con <code>_</code> (<code>findById_Codice</code>) segnalata come errata;\n          una lista di query che validava il testo di prima di una modifica; uno statement MyBatis che risultava valido senza essere stato chiesto al server; il quadratino bianco e la scrollbar doppia\n          dell'editor; l'anteprima della scrollbar con i colori sbagliati sui pom.</li>\n        <li><b>Il conteggio dei riferimenti sul backend è fatto, non provato.</b> Chiudere Picus non spegne più il suo backend finché una finestra lo usa, e chiudere l'ultima lo spegne. La finestra che lo prende in prestito è registrata per etichetta: un prodotto aperto come tab nel contenitore tiene il backend finché il contenitore resta aperto.</li>\n        <li><b>Il lavoro del 20 ottobre è committato, ma senza una verifica di questa pagina.</b> Il pannello Changes riscritto sul visualizzatore dei diff di Corvus, il\n          visualizzatore spostato in <code>shared/internal/diff/</code> (cinque componenti, quattro file che li importano),\n          il nuovo handler <code>get_workdir_file_diff</code> in Corvus, <code>git_repo_root_by_path</code> al posto di\n          <code>fs_repo_root</code> di Sitta, il job «Indexing project» a ogni re-index. Il rischio principale era un import mancato dopo lo spostamento dei file; il commit c'è e lo usi, ma i test non sono stati rieseguiti qui.</li>\n        <li><b>Misura sui corpora, rifatta il 31 ottobre: non è a zero.</b> Sul codice che compila, ogni errore stampato è un falso positivo. <b>Commons Lang: 49</b> (46 <code>argument-type</code>, uno ciascuno <code>final-assignment</code>, <code>override-overrides-nothing</code> e <code>syntax-error</code>);\n          <b>Commons Collections: 0</b>. Quasi tutti i 49 sono in due forme: un tipo annotazione passato dove si aspetta <code>Annotation</code> (ogni <code>@interface</code> lo è, e il controllo non lo sa), e un overload\n          giudicato ambiguo o fuori dai bound dove javac lo accetta. Le correzioni sono arrivate lo stesso giorno: <b>dopo, Commons Lang e Commons Collections sono a 0</b> (le cause: i tipi annotazione che implementano <code>Annotation</code>, gli overload <code>private</code> contati come candidati, <code>int[]</code> preso per <code>Object[]</code>, i bound di un tipo variabile). La condizione scritta per il 5 è quindi soddisfatta sul corpus di riferimento; il voto resta 4 finché il maintainer non lo conferma, perché Spring Framework, provato dopo, dà ancora migliaia di segnalazioni (la separazione per modulo non c'è nei progetti Gradle) e non è stato ancora affrontato.\n          <b>Guava: 6.089</b>, ma non è confrontabile: l'albero contiene le due varianti (<code>guava</code> e <code>android</code>) con le stesse classi due volte, e le sue dipendenze non si risolvono; lo strumento lo dice, e le due cifre non vanno sommate. Il corpus di riferimento della pagina resta Commons Lang, con h2.</li>\n        <li><b>Difetti di base corretti nelle ultime settimane:</b> errori non segnalati dentro le lambda (nome non dichiarato, metodo\n          inesistente, argomenti), «indietro» e «avanti» che non atterravano dove eri, due falsi positivi, un avvio che chiedeva un\n          <code>mvn clean package</code> a mano. Ognuno con il suo test; nessuno era visibile ai test di prima.</li>\n        <li><b>h2, misura del 9 settembre, invariata.</b> Extract method 99,5%, extract variable 99,6%, declaration-to-var\n          99,0%, inline method 97,9%, inline variable con un unico errore di sintassi.</li>\n        <li><b>Il peso non è stato rimisurato</b> da quando i crate sono diventati 55.</li>\n        <li><b>Create method in un altro file</b> non seleziona il segnaposto: il protocollo di quella cura non lo porta. Non riverificato in questa stesura.</li>\n      </ul>\n    "}]},
+    {"id":"prossimi","nav":"Prossimi passi","title":"Prossimi passi","kicker":"in ordine di ritorno","blocks":[{"t":"p","html":"L'ordine è il punto: ogni voce è messa dove sta per quanto sposta rispetto a quanto costa."},{"t":"steps","items":[{"b":"Usare il lavoro di «In arrivo» e dire cosa regge","span":"Generatori (salvo il SOAP), lingue nelle stringhe, Node: ognuno con qualche giorno di uso e un difetto aperto o nessuno. È il passo che fa entrare le righe in scheda; senza non si muove un voto."},{"b":"Sistemare i cinque test rossi e riprodurre il difetto di <code>X.class</code>","span":"Tengono la Maturità a 3 e non la lasciano salire a 4 e sono la prima cosa che una nuova stesura guarda."},{"b":"Usare la tornata di completamento sul codice vero, e misurare il ghost text con e senza apprendimento","span":"È il passo che decide se Completion resta 5 e se il ghost text sale a 4. Un caso scritto per ogni regressione segnalata, gli stessi file tenuti fuori, due configurazioni."},{"b":"Rendere il completamento più intelligente, partendo da una misura","span":"È l'unica cosa che il maintainer vuole ancora migliorare, e oggi è una cascata di regole e conteggi con due misure su un campione pubblico. Prima la misura sul tuo codice (primo suggerimento giusto, per livello e nell'insieme, con i file tenuti fuori); poi una classifica sola fra i candidati dei livelli; poi la statement completion, che manca."},{"b":"Mettere nel corpus di javac ciò che emerge usando","span":"La tabella da 300 voci e il vincolo sul tipo annotato sono emersi dall'uso, non dai test di prima: ogni difetto di validazione trovato così diventa un caso nel corpus, positivo e negativo, e tiene «Funziona davvero» a 7.5 senza aspettare il caso successivo."},{"b":"Dare a Imber i refactoring che Bennu già ha","span":"Sposta, estrai e inline sono nel motore ma non negli strumenti dell'agente: è il passo più corto per un lavoro strutturale grosso fatto bene. Subito dopo, la completion AI e un secondo fornitore di modelli."},{"b":"«Apri in Picus» dalla finestra Database","span":"Il passo piccolo che separa il 4 dal 5 della riga Database: struttura, query e dati restano in Picus, ma a un clic e sulla stessa connessione."},{"b":"Editor affiancati: orizzontale e lo stesso file in due pannelli","span":"Il primo taglio c'è dal 28 ottobre, con i tab ricordati al riavvio. Mancano le due cose che lo separano da quello di IntelliJ."},{"b":"Far girare i test sul lavoro del 20 ottobre","span":"Il pannello Changes con il diff accanto è la voce che ha mosso la UI/UX: se non regge, l'asse torna a 8.0. L'uso quotidiano lo sta già mettendo alla prova."},{"b":"Rimisurare gli errori di compilazione su Commons Lang e h2","span":"Sono le famiglie che hanno mosso la riga da 3 a 4. Una misura a zero falsi positivi la rende difendibile; un solo falso positivo la riporta giù."},{"b":"Il resto di Change Signature, poi Introduce Parameter","span":"Aggiungi parametro c'è; rimozione, riordino e cambio di tipo sono il refactoring frequente che manca ancora. Con questi due, più estrai interfaccia, la riga del refactoring ha le carte per il 5."},{"b":"Bookmark","span":"Piccolo e frequente: con il multi-caret e i due editor già arrivati, è quello che separa l'8.5 della UI/UX dal 9."},{"b":"Hot-swap delle classi e attach remoto","span":"Le due righe del debugger che un team legacy usa ogni giorno su Tomcat."},{"b":"Coverage letta da <code>jacoco.xml</code>","span":"Il plugin è già riconosciuto: si legge un report che Maven produce, e una riga lascia lo zero. Una versione per Rust sposta la stessa riga nella tabella di Rust."},{"b":"Informazioni dall'applicazione Spring in esecuzione","span":"La riga a zero che il confronto con Spring Tools ha messo in luce. Il metadata dell'actuator c'è già: manca parlare con un'app viva."},{"b":"Il popup nuovo anche in Merula e Studio","span":"Due copie divergenti dello stesso widget. Poco lavoro, e toglie una ragione di «grezzo»."},{"b":"Le rotture residue su h2","span":"Prima l'unica con errore di sintassi, in inline variable; poi inline method, il più basso al 97,9%."},{"b":"Eval di espressioni Java nel debugger","span":"Oggi i watch seguono percorsi. È il passo che trasforma il pannello delle variabili in un posto dove fare domande."},{"b":"Gradle: i task dal Gradle vero","span":"Il 2 di oggi legge gli script; per il 3 serve interrogare Gradle. Ant e gli altri server restano ultimi: al tuo target non servono."}]}]}
   ]
 }

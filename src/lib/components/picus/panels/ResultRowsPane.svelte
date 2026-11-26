@@ -205,6 +205,7 @@
       <ResultCell
         value={cellValue}
         masked={masked.has(name)}
+        columnType={result.columns[columnIndex]?.type ?? ''}
         onReveal={() => onReveal(rowIndex, name)}
         edited={resultEditStore.edited(rowIndex, name)}
         editing={resultEditStore.editing?.rowIndex === rowIndex

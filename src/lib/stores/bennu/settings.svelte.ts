@@ -141,6 +141,7 @@ export interface BennuSettingsSnapshot {
   foldingEnabled: boolean;
   foldBlockComments: boolean;
   foldImports: boolean;
+  foldSqlNestedQueries: boolean;
   // Java Style (drives the Generate flow's output formatting)
   /** Java formatter: most consecutive blank lines kept between members. */
   javaBlankLines: number;
@@ -221,6 +222,7 @@ const DEFAULTS: BennuSettingsSnapshot = {
   foldingEnabled: true,
   foldBlockComments: false,
   foldImports: true,
+  foldSqlNestedQueries: false,
   javaBlankLines: 1,
   javaIndentCaseBody: true,
   finalParams: false,
@@ -284,6 +286,7 @@ function createSettingsStore() {
   let foldingEnabled = $state(DEFAULTS.foldingEnabled);
   let foldBlockComments = $state(DEFAULTS.foldBlockComments);
   let foldImports = $state(DEFAULTS.foldImports);
+  let foldSqlNestedQueries = $state(DEFAULTS.foldSqlNestedQueries);
   // Java Style
   let javaBlankLines = $state(DEFAULTS.javaBlankLines);
   let javaIndentCaseBody = $state(DEFAULTS.javaIndentCaseBody);
@@ -342,7 +345,7 @@ function createSettingsStore() {
       collapseLibraryFrames, searchDependencies,
       localHistory, localHistoryDays, localHistoryMaxMb, localHistoryMaxFileMb,
       autoPopup, popupDelayMs, caseSensitive, importCensus, autoImport,
-      foldingEnabled, foldBlockComments, foldImports,
+      foldingEnabled, foldBlockComments, foldImports, foldSqlNestedQueries,
       javaBlankLines, javaIndentCaseBody,
       finalParams, useLombokVal, entityLombok, entityFluent, useLocalVar, switchWithReturn, spaceInBraces, blankLineBetweenMembers,
       rustVisibility, rustDerives, rustDocComments, rustErrorStyle, rustSelfInImpl,
@@ -383,6 +386,7 @@ function createSettingsStore() {
         folding_enabled: foldingEnabled,
         fold_block_comments: foldBlockComments,
         fold_imports: foldImports,
+        fold_sql_nested_queries: foldSqlNestedQueries,
         completion_auto_popup: autoPopup,
         completion_delay_ms: popupDelayMs,
         completion_case_sensitive: caseSensitive,
@@ -560,6 +564,8 @@ function createSettingsStore() {
     get foldBlockComments() { return foldBlockComments; },
     setFoldBlockComments(v: boolean) { foldBlockComments = v; void persistConfigBacked(); },
     get foldImports() { return foldImports; },
+    get foldSqlNestedQueries() { return foldSqlNestedQueries; },
+    setFoldSqlNestedQueries(v: boolean) { foldSqlNestedQueries = v; void persistConfigBacked(); },
     setFoldImports(v: boolean) { foldImports = v; void persistConfigBacked(); },
 
     // ── Java Style (Generate output formatting) ────────────────────────────
@@ -709,6 +715,7 @@ function createSettingsStore() {
         foldingEnabled = cfg.folding_enabled ?? DEFAULTS.foldingEnabled;
         foldBlockComments = cfg.fold_block_comments ?? DEFAULTS.foldBlockComments;
         foldImports = cfg.fold_imports ?? DEFAULTS.foldImports;
+        foldSqlNestedQueries = cfg.fold_sql_nested_queries ?? DEFAULTS.foldSqlNestedQueries;
         autoPopup = cfg.completion_auto_popup ?? DEFAULTS.autoPopup;
         popupDelayMs = cfg.completion_delay_ms ?? DEFAULTS.popupDelayMs;
         caseSensitive = cfg.completion_case_sensitive ?? DEFAULTS.caseSensitive;
@@ -824,6 +831,7 @@ function createSettingsStore() {
       foldingEnabled = DEFAULTS.foldingEnabled;
       foldBlockComments = DEFAULTS.foldBlockComments;
       foldImports = DEFAULTS.foldImports;
+      foldSqlNestedQueries = DEFAULTS.foldSqlNestedQueries;
       javaBlankLines = DEFAULTS.javaBlankLines;
       javaIndentCaseBody = DEFAULTS.javaIndentCaseBody;
       finalParams = DEFAULTS.finalParams;

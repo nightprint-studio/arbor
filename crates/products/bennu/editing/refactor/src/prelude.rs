@@ -21,6 +21,10 @@ pub use crate::create::{
     undeclared_references, CallTypes, ForeignCall, LocalCall, NoTypes,
     LocalReference, MissingType,
 };
+pub use crate::extract_interface::{
+    extract_interface, interface_model, ExtractedInterface, InterfaceMethod, InterfaceModel,
+    InterfaceSpec, ID as EXTRACT_INTERFACE_ID, LABEL as EXTRACT_INTERFACE_LABEL,
+};
 pub use crate::extract_method::extract_method;
 pub use crate::extract_var::{extract_constant, extract_variable, TYPE_PLACEHOLDER};
 pub use crate::declaration::{from_var, join_declaration, split_declaration, to_var};

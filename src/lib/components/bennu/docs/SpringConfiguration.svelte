@@ -52,7 +52,7 @@ private int timeout;
 </Callout>
 <p>
   The launch side of profiles — the <code>-Dspring.profiles.active</code> a Spring Boot run configuration passes, and the <code>application-«profile»</code> files it
-  detects — is described under <strong>Running</strong>. <strong>Settings → Spring</strong> names the dependencies that contribute beans and shows the file pinned for
+  detects — is described under <strong>Running</strong>. <strong>Settings → Java → Spring</strong> names the dependencies that contribute beans and shows the file pinned for
   the project.
 </p>
 

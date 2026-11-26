@@ -29,7 +29,8 @@
     <code>toString</code> above a declared <code>targetOrigin</code>.</li>
   <li><strong>What you picked last time.</strong> A fact about you, not the code: on a <code>List</code> you reach for <code>stream</code>,
     not <code>listIterator</code>. Kept per <em>declaring type</em>, so what is learned about <code>java.util.List</code> carries to every
-    receiver inheriting it. Frequency and recency both count, so a fresh choice can overtake an old habit and one stray pick cannot bury a
+    receiver inheriting it; class names and annotations, which have no declaring type, are kept per kind, so the class or annotation
+    you keep picking rises among those matching what you typed. Frequency and recency both count, so a fresh choice can overtake an old habit and one stray pick cannot bury a
     name you use constantly. It lives for the session and is never written to disk — a persisted ranking that drifted would be invisible.</li>
   <li><strong>What the receiver is.</strong> After a <em>type</em> — <code>Color.</code> — the statics are the answer and a constant goes to
     the very top, instance members to the bottom. Through a <em>value</em> — <code>color.</code> — the other way round, more gently: a

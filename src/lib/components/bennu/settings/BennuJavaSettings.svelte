@@ -99,7 +99,7 @@
   <div class="card-section-title"><Package size={12} /> Navigation</div>
   <FormRow
     label="Search the dependencies too"
-    description="Open Go to (Ctrl+N / Ctrl+Shift+N) and Find in project on Project & dependencies rather than on Project alone, so a framework annotation, a struts-default.xml or a schema is found without asking for it. Either way the Source picker still decides the search in front of you. The jars are searched as you type rather than listed, so they cost nothing until used; the first search after opening a project spends a moment reading them."
+    description="Open Go to (Ctrl+N / Ctrl+Shift+N) on Project & dependencies rather than on Project alone, so a framework annotation, a struts-default.xml or a schema is found without asking for it. Either way the Source picker still decides the search in front of you. The jars are searched as you type rather than listed, so they cost nothing until used; the first search after opening a project spends a moment reading them. Find in project (Ctrl+Shift+F) always starts on Project, as IntelliJ's does: reading every class of every jar is a cost to choose for one search."
   >
     <Toggle checked={s.searchDependencies} onchange={(v) => void s.setSearchDependencies(v)}
             ariaLabel="Search the dependencies too" />

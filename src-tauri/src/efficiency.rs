@@ -87,7 +87,12 @@ impl EfficiencyController {
 
             // 2. Debounce the resume burst, then take + clear the pending
             //    request, merging anything that queued during the wait.
-            std::thread::sleep(DEBOUNCE);
+            // Only GOING to the background waits: lifting the throttle is what the person in front of
+            // the window is waiting for, and a burst that ends focused collapses into one scan anyway
+            // (the `applied` check below skips the repeats).
+            if self.desired.load(Ordering::Relaxed) {
+                std::thread::sleep(DEBOUNCE);
+            }
             {
                 let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
                 force |= p.force;

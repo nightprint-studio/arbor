@@ -90,7 +90,7 @@ pub fn next_case_hint(source: &str, offset: usize, resolver: &dyn TypeResolver) 
 
 /// The start of the caret's line, when the line is blank apart from the caret: nothing but spaces
 /// and tabs before it, nothing at all after it.
-fn blank_line_start(source: &str, offset: usize) -> Option<usize> {
+pub(crate) fn blank_line_start(source: &str, offset: usize) -> Option<usize> {
     let line_start = source[..offset].rfind('\n').map_or(0, |i| i + 1);
     let line_end = source[offset..].find('\n').map_or(source.len(), |i| offset + i);
     let before_is_blank = source[line_start..offset].bytes().all(|b| b == b' ' || b == b'\t');
@@ -204,7 +204,7 @@ fn enum_constants(resolver: &dyn TypeResolver, selector: &bennu_java::prelude::T
 }
 
 /// The whitespace the line holding `pos` starts with.
-fn indent_of_line(source: &str, pos: usize) -> String {
+pub(crate) fn indent_of_line(source: &str, pos: usize) -> String {
     let line_start = source[..pos].rfind('\n').map_or(0, |i| i + 1);
     source[line_start..].chars().take_while(|c| *c == ' ' || *c == '\t').collect()
 }
@@ -215,7 +215,7 @@ fn indent_of_line(source: &str, pos: usize) -> String {
 /// written with the text, so a caret at column 0 on an empty line still produces an aligned arm.
 /// When it holds something else — a different indent — the line is left alone and only the text is
 /// written.
-fn placed(source: &str, line_start: usize, offset: usize, wanted_indent: &str, text: String) -> AccessorHint {
+pub(crate) fn placed(source: &str, line_start: usize, offset: usize, wanted_indent: &str, text: String) -> AccessorHint {
     let present = &source[line_start..offset];
     match wanted_indent.strip_prefix(present) {
         Some(missing) if !missing.is_empty() => AccessorHint {

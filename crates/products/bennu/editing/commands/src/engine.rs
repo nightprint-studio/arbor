@@ -35,7 +35,7 @@ pub fn answer(decls: &Decls, src: &str, offset: usize, text: &str, actions: &[Ac
 pub fn answer_in(decls: &Decls, templates: &Templates, src: &str, offset: usize, text: &str, actions: &[ActionItem], habits: &dyn Habits, site: Site) -> Option<Reply> {
     let text = &crate::rules::without_ignored(decls, text);
     words::remember_case(text);
-    let tokens = words::tokens(text);
+    let tokens = words::all_means_list(words::tokens(text));
     if tokens.is_empty() {
         return None;
     }
@@ -43,8 +43,22 @@ pub fn answer_in(decls: &Decls, templates: &Templates, src: &str, offset: usize,
     if let Some(outcome) = crate::questions::read(decls, templates, &tokens, text) {
         return Some(Reply { words: action_words(&tokens), outcome });
     }
-    // an action with what it acts on (`rinomina in x`, `trova usi di y`)
+    // an action with what it acts on (`rinomina in x`, `trova usi di y`, `dove si usa X`): before the manual, which a
+    // `dove …` would reach too
     if let Some(outcome) = crate::action_args::read(text) {
+        return Some(Reply { words: action_words(&tokens), outcome });
+    }
+    // a question about the IDE (`come rinomino un metodo?`, `help formatter`): the manual's sections that answer it
+    if crate::docs::is_question(&tokens, text) {
+        let hits = crate::docs::search(&tokens, 3);
+        if !hits.is_empty() {
+            let why = vec![crate::outcome::reason("una domanda sull’IDE: rispondono le pagine della documentazione", 0.9)];
+            return Some(Reply { words: action_words(&tokens), outcome: Outcome::Docs { hits, why } });
+        }
+    }
+    // a refactoring or a generator the IDE has, said in words (`converti i field dell'interfaccia in getter`, `genera entity
+    // da tabella ORDINI`)
+    if let Some(outcome) = crate::intents::read(&tokens, text) {
         return Some(Reply { words: action_words(&tokens), outcome });
     }
     if asks_for_action(&tokens) {
@@ -102,7 +116,7 @@ fn reading(decls: &Decls, src: &str, offset: usize, text: &str) -> (Scope, Ctx, 
     let mut scope = scope_at(src, offset);
     scope.infer_locals(decls);
     let ctx = Ctx { class: scope.class.clone(), fields: scope.fields.clone(), vars: scope.vars.clone(), var_words: scope.var_words.clone() };
-    let (asked, words) = compose::method_request(&words::tokens(text));
+    let (asked, words) = compose::method_request(&words::all_means_list(words::tokens(text)));
     // the last statement is the one a question is about
     let words = compose::statements_of(&words).pop().unwrap_or(words);
     let mode = if asked || !scope.in_body { crate::expr::Mode::Method } else { crate::expr::Mode::Expr };

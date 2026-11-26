@@ -299,5 +299,9 @@ fn bennu_template_create_file(_ctx: &BennuState, args: CreateFileArgs) -> Result
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
-    std::fs::write(path, args.text).map_err(|e| format!("{file}: {e}"))
+    std::fs::write(path, args.text).map_err(|e| format!("{file}: {e}"))?;
+    // The framework model is built from a walk of the project and cannot see a file that appeared by
+    // itself: a write is the one moment it can go stale, exactly as for `bennu_write_file`.
+    crate::frameworks::FrameworkService::global().schedule_refresh(&file);
+    Ok(())
 }

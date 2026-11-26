@@ -96,7 +96,10 @@ pub fn render_override(spec: &OverrideSpec, indent: &str) -> String {
 /// `None` when `offset` is not inside a braced body — there is nowhere to put anything, and
 /// guessing a position in a file that does not parse is how a generator corrupts a buffer.
 pub fn class_body_insertion(source: &str, offset: usize) -> Option<(usize, String)> {
-    let close = enclosing_close_brace(source.as_bytes(), offset)?;
+    // A caret on the class's own header — where the "must implement" squiggle sits — is not inside its body yet:
+    // the body to write into is the one that header opens, not whatever encloses the class (or nothing at all).
+    let at = type_header_body_open(source, offset).map_or(offset, |open| open + 1);
+    let close = enclosing_close_brace(source.as_bytes(), at)?;
     // The indentation of the closing brace is the class's own; its members sit one level in.
     let line_start = source[..close].rfind('\n').map(|i| i + 1).unwrap_or(0);
     let base: String = source[line_start..close]
@@ -105,6 +108,38 @@ pub fn class_body_insertion(source: &str, offset: usize) -> Option<(usize, Strin
         .collect();
     let indent = format!("{base}    ");
     Some((close, indent))
+}
+
+/// The `{` that opens the body of the class, enum or record whose **header** `offset` is in
+/// (`public class A extends B implements C {`), or `None` when `offset` is not in one.
+///
+/// Read from the text between the nearest `;` `{` `}` on each side: a header is the only thing there that
+/// carries a `class` / `enum` / `record` keyword followed by a name, and `Foo.class` — a literal in an
+/// `if (…) {` — is not one (a `.` before the word rules it out).
+fn type_header_body_open(source: &str, offset: usize) -> Option<usize> {
+    let b = source.as_bytes();
+    let offset = offset.min(b.len());
+    let start = b[..offset].iter().rposition(|c| matches!(c, b';' | b'{' | b'}')).map_or(0, |i| i + 1);
+    let open = offset + b[offset..].iter().position(|c| matches!(c, b'{' | b';' | b'}'))?;
+    if b[open] != b'{' {
+        return None;
+    }
+    let header = &source[start..open];
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let mut rest = header;
+    let mut before = ' ';
+    while let Some(at) = rest.find(is_word) {
+        let word_end = rest[at..].find(|c: char| !is_word(c)).map_or(rest.len(), |e| at + e);
+        let word = &rest[at..word_end];
+        let prev = rest[..at].chars().rev().find(|c| !c.is_whitespace()).unwrap_or(before);
+        let names_something = rest[word_end..].trim_start().starts_with(is_word);
+        if matches!(word, "class" | "enum" | "record") && prev != '.' && names_something {
+            return Some(open);
+        }
+        before = word.chars().last().unwrap_or(' ');
+        rest = &rest[word_end..];
+    }
+    None
 }
 
 /// The closing brace of the innermost braced body containing `offset`, skipping strings, character
@@ -158,6 +193,29 @@ mod tests {
             is_abstract: abstract_,
             throws: Vec::new(),
         }
+    }
+
+    /// The "must implement" squiggle is on the class header: generating from there writes into THAT class's body, not
+    /// nowhere (the caret is before its `{`) and not into the class that encloses it.
+    #[test]
+    fn a_caret_on_a_class_header_writes_into_that_class() {
+        let src = "class Outer {\n    static class Inner implements Runnable {\n    }\n}\n";
+        let on_header = src.find("Inner").unwrap();
+        let (at, indent) = class_body_insertion(src, on_header).unwrap();
+        assert_eq!(&src[at..at + 1], "}", "{at}");
+        assert_eq!(at, src.find("    }\n}").unwrap() + 4, "inside Inner, before its closing brace");
+        assert_eq!(indent, "        ");
+        let top = "public class A extends B implements C {\n}\n";
+        assert_eq!(class_body_insertion(top, top.find("implements").unwrap()).unwrap().0, top.rfind('}').unwrap());
+    }
+
+    /// `Foo.class` in an `if` is a literal, not a header: the body found is the innermost one around the caret (the
+    /// method's), exactly as before — not the `{ }` of the `if`.
+    #[test]
+    fn a_class_literal_is_not_a_header() {
+        let src = "class A {\n    void f(Object o) {\n        if (o == Foo.class) { }\n    }\n}\n";
+        let (at, _) = class_body_insertion(src, src.find("Foo.class").unwrap()).unwrap();
+        assert_eq!(at, src.find("    }\n}").unwrap() + 4);
     }
 
     /// Nothing to delegate to, so the body says so out loud rather than returning a plausible lie.

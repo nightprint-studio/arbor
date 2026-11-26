@@ -28,6 +28,8 @@ import { picusProjectStore } from '$lib/stores/picus/project.svelte';
 import { picusTabsStore } from '$lib/stores/picus/tabs.svelte';
 import { queryStore } from '$lib/stores/picus/query.svelte';
 import { picusUiStore, type SidebarSection } from '$lib/stores/picus/ui.svelte';
+import { formatActiveDocument, formatSelectionOrDocument } from './format-document';
+import { picusEditorStore } from '$lib/stores/picus/editor.svelte';
 import { schemaStore } from '$lib/stores/picus/schema.svelte';
 import { engineLabel } from '$lib/types/picus';
 import {
@@ -38,6 +40,21 @@ import {
   type ExclusionTarget,
 } from './exclude';
 
+
+/** The editor's own fold bindings (CodeMirror's fold keymap), shown as hints on the palette entries. */
+const FOLD_SHORTCUTS = {
+  fold: 'Ctrl+Shift+[',
+  unfold: 'Ctrl+Shift+]',
+  foldAll: 'Ctrl+Alt+[',
+  unfoldAll: 'Ctrl+Alt+]',
+} as const;
+
+const FOLD_TITLES = {
+  fold: 'Fold this block',
+  unfold: 'Unfold this block',
+  foldAll: 'Fold all blocks',
+  unfoldAll: 'Unfold all blocks',
+} as const;
 
 /** The rail's sections, shared by the palette and the shell that draws them. */
 export const PICUS_SECTIONS: { id: SidebarSection; label: string; shortcut: string }[] = [
@@ -185,6 +202,41 @@ export function buildPicusPalette(query: string, a: PicusPaletteActions): Sectio
       shortcut: 'Ctrl+Shift+M',
       when: tab?.kind === 'file' || tab?.kind === 'query',
       action: () => a.run(() => picusUiStore.showTool('restructure')),
+    },
+    // The formatter works on the editor in front, so it is offered only where there is one.
+    {
+      id: 'format',
+      title: 'Format the selection, or the whole document',
+      subtitle: 'Lays out SELECT, INSERT, UPDATE, DELETE and MERGE in the style from Settings — a statement it cannot read is left exactly as written',
+      icon: 'AlignLeft',
+      shortcut: 'Ctrl+Shift+L',
+      when: tab?.kind === 'file' || tab?.kind === 'query',
+      action: () => a.run(() => void formatSelectionOrDocument()),
+    },
+    {
+      id: 'format-statement',
+      title: 'Format the statement under the cursor',
+      icon: 'AlignLeft',
+      when: tab?.kind === 'file' || tab?.kind === 'query',
+      action: () => a.run(() => void formatActiveDocument('statement')),
+    },
+    // Folding works on the editor in front, so these are offered only where there is one.
+    ...(['fold', 'unfold', 'foldAll', 'unfoldAll'] as const).map((action) => ({
+      id: `fold-${action}`,
+      title: FOLD_TITLES[action],
+      subtitle: action === 'foldAll' ? 'Collapses every block — functions, views, triggers, DO blocks, BEGIN … END' : undefined,
+      icon: action === 'fold' || action === 'foldAll' ? 'Minimize2' : 'Maximize2',
+      shortcut: FOLD_SHORTCUTS[action],
+      when: tab?.kind === 'file' || tab?.kind === 'query' || tab?.kind === 'table',
+      action: () => a.run(() => picusEditorStore.active?.fold(action)),
+    })),
+    {
+      id: 'format-settings',
+      title: 'Formatter settings…',
+      subtitle: 'Case, layout, lists and blocks — with a live preview',
+      icon: 'SlidersHorizontal',
+      when: true,
+      action: () => a.run(() => picusUiStore.openSettings('formatter')),
     },
     // `picusTabsStore.activeConnection`, NOT `connectionsStore.active`: the tab's
     // own binding, falling back to the sidebar only when it has none. They differ

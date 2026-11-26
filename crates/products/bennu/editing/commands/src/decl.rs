@@ -52,6 +52,9 @@ pub struct Class {
     /// Words the project says a member with, beside its name: a field's, a method's or a constant's javadoc, an enum
     /// constant's label (`SOSPESA("Sospesa temporaneamente")`), a text constant's value, a column's name, a label file's text.
     pub aliases: HashMap<String, Vec<String>>,
+    /// An enum constant's literal arguments, as written (`AMMINISTRATIVA("AMM", 3)` → `AMM`): the codes the data holds, which
+    /// a command names as often as the constant itself. Numbers alone are left out — too many words are numbers.
+    pub values: HashMap<String, Vec<String>>,
     /// Read from a jar, not from the project's sources: it has the members a call needs (a builder's setters, an enum's
     /// constants), but it is no service of the project unless the project holds one.
     pub library: bool,
@@ -101,6 +104,9 @@ pub(crate) struct ConstIndex {
     pub(crate) by_key: HashMap<String, Vec<usize>>,
     /// the last word of a name of several (`bozza` for `STATO_BOZZA`)
     pub(crate) by_tail: HashMap<String, Vec<usize>>,
+    /// an enum constant's literal value ([`value_key`] of `"AMM"` for `AMMINISTRATIVA("AMM")`): said, it names the constant
+    /// as surely as its name
+    pub(crate) by_value: HashMap<String, Vec<usize>>,
 }
 
 impl ConstIndex {
@@ -134,6 +140,16 @@ impl ConstIndex {
                         let v = ix.by_tail.entry(key).or_default();
                         if v.last() != Some(&i) {
                             v.push(i);
+                        }
+                    }
+                }
+                for v in c.values.get(&k).into_iter().flatten() {
+                    let key = value_key(v);
+                    // a number alone is no value said: `ultimi 7 giorni`, `primi 10`
+                    if key.chars().count() >= 2 && !key.chars().all(|x| x.is_ascii_digit()) {
+                        let e = ix.by_value.entry(key).or_default();
+                        if e.last() != Some(&i) {
+                            e.push(i);
                         }
                     }
                 }
@@ -384,6 +400,17 @@ fn quoted(s: &str) -> String {
     parts.next().unwrap_or("").to_string()
 }
 
+/// Every string literal of an argument list (`("AMM", "Amministrativa", 3)` → `AMM`, `Amministrativa`), the short ones
+/// included: a value is a code as much as a label.
+pub(crate) fn string_literals(args: &str) -> Vec<String> {
+    args.split('"').skip(1).step_by(2).map(str::trim).filter(|v| !v.is_empty() && v.chars().count() <= 40).map(str::to_string).collect()
+}
+
+/// The key a value is found by: lower case, letters and digits only (`A-11` → `a11`, `In bozza` → `inbozza`).
+pub(crate) fn value_key(v: &str) -> String {
+    v.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
 /// `name` of a field's `@Column` / `@JoinColumn`.
 fn column_name(field: &Node, src: &str) -> String {
     let Some(mods) = kids(field).into_iter().find(|m| m.kind() == "modifiers") else { return String::new() };
@@ -450,6 +477,10 @@ fn class_of(n: &Node, src: &str) -> Class {
                     let name = text(src, &x).to_string();
                     let label: String = k.child_by_field_name("arguments").map(|a| text(src, &a).to_string()).unwrap_or_default();
                     alias(&mut c, &name, words_of_text(&format!("{} {}", said.unwrap_or_default(), quoted(&label))));
+                    let values = string_literals(&label);
+                    if !values.is_empty() {
+                        c.values.insert(name.clone(), values);
+                    }
                     c.constants.push(name);
                 }
             }
@@ -600,6 +631,17 @@ pub(crate) mod tests {
     fn subject_drops_role_words() {
         assert_eq!(subject_of("MessageArchiveService"), ["message", "archive"]);
         assert_eq!(subject_of("ComunicazioneServiceImpl"), ["comunicazione"]);
+    }
+
+    #[test]
+    fn enum_constants_keep_their_literal_values() {
+        let d = Decls::from_sources([("Tipo.java", "package demo;\npublic enum Tipo { AMMINISTRATIVA(\"XXX\", 3), TECNICA(\"T-01\"), ALTRO }")]);
+        let c = d.class("Tipo").unwrap();
+        assert_eq!(c.values.get("AMMINISTRATIVA").unwrap(), &["XXX".to_string()]);
+        assert_eq!(c.values.get("TECNICA").unwrap(), &["T-01".to_string()]);
+        assert!(!c.values.contains_key("ALTRO"));
+        assert_eq!(value_key("T-01"), "t01");
+        assert_eq!(string_literals("(\"a\", 1, \"b c\")"), ["a", "b c"]);
     }
 
     #[test]

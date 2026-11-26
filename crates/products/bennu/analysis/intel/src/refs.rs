@@ -2331,17 +2331,13 @@ fn static_import_owner(
             // `import static a.b.C.member;` — named outright.
             Some(named) if named == member => return Some(target.owner_binary),
             Some(_) => continue,
-            // `import static a.b.C.*;` — binds it only if the owner declares it.
+            // `import static a.b.C.*;` — binds it only if the owner HAS it: declared there, or inherited
+            // from a superclass or an interface (a constants interface is the usual shape). The answer is
+            // the type that really declares it, which is what a use site is filed under.
             None => {
-                let Some(cm) = resolver.members_of(&target.owner_binary) else {
-                    continue;
-                };
-                let declares = match sort {
-                    MemberSort::Method => cm.methods.iter().any(|m| m.name == member),
-                    MemberSort::Field => cm.fields.iter().any(|f| f.name == member),
-                };
-                if declares {
-                    return Some(target.owner_binary);
+                let is_method = matches!(sort, MemberSort::Method);
+                if let Some(declaring) = declared_owner(resolver, &target.owner_binary, member, is_method) {
+                    return Some(declaring);
                 }
             }
         }

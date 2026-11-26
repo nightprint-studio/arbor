@@ -171,6 +171,55 @@ describe('while the window is in the background', () => {
   });
 });
 
+describe('the flush on focus can be staggered', () => {
+  it('runs the first waiting task at once and the others one gap apart, in order', () => {
+    const env = fakeEnv(false);
+    const t = createFocusedTimers(env, 30);
+    const order: string[] = [];
+    t.setFocusedTimeout(() => order.push('a'), 10);
+    t.setFocusedTimeout(() => order.push('b'), 20);
+    t.setFocusedTimeout(() => order.push('c'), 30);
+    vi.advanceTimersByTime(100);
+    env.focus();
+    expect(order).toEqual(['a']);
+    vi.advanceTimersByTime(30);
+    expect(order).toEqual(['a', 'b']);
+    vi.advanceTimersByTime(30);
+    expect(order).toEqual(['a', 'b', 'c']);
+    expect(t.pending()).toBe(0);
+    expect(env.listening()).toBe(false);
+  });
+
+  it('leaves what has not run waiting when the window goes back to the background', () => {
+    const env = fakeEnv(false);
+    const t = createFocusedTimers(env, 30);
+    const order: string[] = [];
+    t.setFocusedTimeout(() => order.push('a'), 10);
+    t.setFocusedTimeout(() => order.push('b'), 10);
+    vi.advanceTimersByTime(100);
+    env.focus();
+    env.active = false;
+    vi.advanceTimersByTime(200);
+    expect(order).toEqual(['a']);
+    expect(t.pending()).toBe(1);
+    env.focus();
+    expect(order).toEqual(['a', 'b']);
+  });
+
+  it('does not run a task cancelled while it waited its turn', () => {
+    const env = fakeEnv(false);
+    const t = createFocusedTimers(env, 30);
+    const second = vi.fn();
+    t.setFocusedTimeout(() => {}, 10);
+    const id = t.setFocusedTimeout(second, 10);
+    vi.advanceTimersByTime(100);
+    env.focus();
+    t.clearFocusedTimeout(id);
+    vi.advanceTimersByTime(100);
+    expect(second).not.toHaveBeenCalled();
+  });
+});
+
 describe('clearFocusedTimeout', () => {
   it('accepts undefined and an unknown id, like clearTimeout', () => {
     const t = createFocusedTimers(fakeEnv(true));

@@ -284,6 +284,7 @@ function scanTag(src: string, i: number, out: NgSpan[]): number {
     if (!attr) { pos++; continue; }
     const nameFrom = pos;
     pos += attr[0].length;
+    const mark = out.length;
     const mode = scanAttributeName(src, nameFrom, pos, out);
     const afterName = skipSpace(src, pos);
     if (src[afterName] !== '=') continue;
@@ -294,7 +295,9 @@ function scanTag(src: string, i: number, out: NgSpan[]): number {
       continue;
     }
     const close = src.indexOf(quote, valueStart + 1);
-    if (close === -1) return n; // an unterminated value: leave the rest of the file alone
+    // An unterminated value: leave the rest of the file alone — and the name just read with it, which was
+    // only worth colouring as half of a binding.
+    if (close === -1) { out.length = mark; return n; }
     if (mode === 'plain') scanInterpolations(src, valueStart + 1, close, out);
     else if (mode) scanExpr(src, valueStart + 1, close, mode, out);
     pos = close + 1;

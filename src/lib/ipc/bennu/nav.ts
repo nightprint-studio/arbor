@@ -266,6 +266,8 @@ export interface PropertyLintHit {
   name: string;
   /** The action class simple-name it was checked against. */
   action: string;
+  /** What `action` is: absent for an action, `variable` for the class a page variable stands for. */
+  kind?: 'variable' | '';
 }
 
 /** Lint the JSP form fields / validation `<field>`s in `source` against the resolved action class's
@@ -303,6 +305,75 @@ export function jspActions(file: string): Promise<JspActionBinding> {
  *  against; persisted in the bennu config. Wire: `bennu_set_jsp_action` — `{ file, action? }`. */
 export function setJspAction(file: string, action: string | null): Promise<boolean> {
   return bennu('bennu_set_jsp_action', { args: { file, action } });
+}
+
+/** One declaration of a page variable the page declares more than once. */
+export interface VarDeclView {
+  /** The value it is declared from, as written — also what a pick is stored as. */
+  source_expr: string;
+  tag: string;
+  line: number;
+  /** The class it makes the variable, when that could be read. */
+  class: string | null;
+  /** The page's action certainly does not take the branch it is under. */
+  skipped: boolean;
+}
+
+/** A name the page declares more than once as different classes — the ones there is something to choose between. */
+export interface VarChoice {
+  name: string;
+  /** The `source_expr` picked for it, if any. */
+  chosen: string | null;
+  declarations: VarDeclView[];
+}
+
+/** The page variables `source` declares more than once as different classes.
+ *  Wire: `bennu_jsp_var_decls` — `{ file, source }`. */
+export function jspVarDecls(file: string, source: string): Promise<VarChoice[]> {
+  return bennu('bennu_jsp_var_decls', { args: { file, source } });
+}
+
+/** Pin (or, with `sourceExpr === null`, clear) which declaration of a page variable a reference means.
+ *  Wire: `bennu_set_jsp_var_decl` — `{ file, name, source_expr? }`. */
+export function setJspVarDecl(file: string, name: string, sourceExpr: string | null): Promise<boolean> {
+  return bennu('bennu_set_jsp_var_decl', { args: { file, name, source_expr: sourceExpr } });
+}
+
+/** One class a session / request key may be, with the first Java line that writes it. */
+export interface SessionCandidate {
+  fqcn: string;
+  simple: string;
+  file: string;
+  line: number;
+  /** How many writes in the project say this class. */
+  writes: number;
+}
+
+/** A key a JSP reads off the session (or request) that more than one Java write types — the user
+ *  has to say which class this page means. */
+export interface SessionKeyChoice {
+  scope: 'session' | 'request';
+  key: string;
+  /** The class the user pinned for this page, if any. */
+  chosen: string | null;
+  candidates: SessionCandidate[];
+}
+
+/** The session/request keys `source` reads whose class is ambiguous, with their candidates.
+ *  Wire: `bennu_jsp_session_keys` — `{ file, source }`. */
+export function jspSessionKeys(file: string, source: string): Promise<SessionKeyChoice[]> {
+  return bennu('bennu_jsp_session_keys', { args: { file, source } });
+}
+
+/** Pin (or, with `fqcn === null`, clear) which class a session/request key is on one page.
+ *  Wire: `bennu_set_jsp_session_type` — `{ file, scope, key, fqcn? }`. */
+export function setJspSessionType(
+  file: string,
+  scope: 'session' | 'request',
+  key: string,
+  fqcn: string | null,
+): Promise<boolean> {
+  return bennu('bennu_set_jsp_session_type', { args: { file, scope, key, fqcn } });
 }
 
 /** Live-edit re-index: hand the BE the edited file's full text so it patches the

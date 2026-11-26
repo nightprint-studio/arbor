@@ -72,7 +72,7 @@ impl Quarantine {
 }
 
 /// What this tree's parse errors cost. See the module doc.
-pub fn quarantine(root: Node<'_>) -> Quarantine {
+pub fn quarantine(root: Node<'_>, source: &str) -> Quarantine {
     if !root.has_error() {
         return Quarantine::Clean;
     }
@@ -82,6 +82,14 @@ pub fn quarantine(root: Node<'_>) -> Quarantine {
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
         if node.is_error() || node.is_missing() {
+            // An error inside ONE statement of an intact block costs that statement. A `;` that is absent
+            // re-nests nothing, and neither does a statement left unfinished while the next is written:
+            // the neighbours parsed as they are written. So a bad call on the line above — the case the
+            // person is actually looking at — is still reported.
+            if let Some(statement) = broken_statement(&node, source) {
+                ranges.push((statement.start_byte(), statement.end_byte()));
+                continue;
+            }
             match enclosing_member(&node) {
                 Some(member) => ranges.push((member.start_byte(), member.end_byte())),
                 // A token typed BETWEEN members — a stray `p` on its own line — belongs to no
@@ -105,6 +113,35 @@ pub fn quarantine(root: Node<'_>) -> Quarantine {
     ranges.sort_unstable();
     merge(&mut ranges);
     Quarantine::Members(ranges)
+}
+
+/// The one statement of an intact block that holds `node`, when the error is the kind that cannot have
+/// changed what the rest of the block is nested in.
+///
+/// Not a statement when: a MISSING token other than `;` (a closer that is absent changes the nesting), an
+/// error whose text opens or closes more braces than it balances, or a block whose own closing brace is not
+/// really there. Those stay with the member.
+fn broken_statement<'t>(node: &Node<'t>, source: &str) -> Option<Node<'t>> {
+    if node.is_missing() && node.kind() != ";" {
+        return None;
+    }
+    let text = source.get(node.start_byte()..node.end_byte())?;
+    if text.matches('{').count() != text.matches('}').count() {
+        return None;
+    }
+    let mut statement = *node;
+    loop {
+        let parent = bennu_java::prelude::parent_of(&statement)?;
+        if matches!(parent.kind(), "block" | "constructor_body") {
+            let count = parent.child_count();
+            let intact = count > 0 && parent.child(count - 1).is_some_and(|last| last.kind() == "}" && !last.is_missing());
+            return (intact && !matches!(statement.kind(), "{" | "}")).then_some(statement);
+        }
+        if MEMBERS.contains(&parent.kind()) || BODIES.contains(&parent.kind()) {
+            return None;
+        }
+        statement = parent;
+    }
 }
 
 /// The bodies whose direct children are members.
@@ -165,7 +202,7 @@ mod tests {
 
     fn q(src: &str) -> Quarantine {
         let tree = bennu_java::prelude::parse_java(src).expect("parse");
-        quarantine(tree.root_node())
+        quarantine(tree.root_node(), src)
     }
 
     #[test]
@@ -174,15 +211,76 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_method_body_costs_that_method() {
+    fn a_broken_method_body_costs_the_broken_part_of_that_method() {
         let src = "class A {\n  void f() { int x = = ; }\n  void g() { }\n}\n";
         let Quarantine::Members(ranges) = q(src) else { panic!("expected members, got {:?}", q(src)) };
         assert_eq!(ranges.len(), 1, "{ranges:?}");
         let (s, e) = ranges[0];
-        assert!(src[s..e].contains("void f()"), "{:?}", &src[s..e]);
+        assert!(src[s..e].contains("int x"), "{:?}", &src[s..e]);
         // And `g` is untouched — the point of the whole thing.
         assert!(!src[s..e].contains("void g()"), "{:?}", &src[s..e]);
         assert!(!q(src).hides(src.find("void g").unwrap(), src.find("void g").unwrap() + 6));
+    }
+
+    /// `f` below has a bad statement on line 3; the one on line 2 must stay readable.
+    fn only_the_broken_statement(src: &str, broken: &str, kept: &str) {
+        let Quarantine::Members(ranges) = q(src) else { panic!("expected members, got {:?}", q(src)) };
+        assert_eq!(ranges.len(), 1, "{ranges:?}");
+        let (s, e) = ranges[0];
+        assert!(src[s..e].contains(broken), "{:?}", &src[s..e]);
+        assert!(!src[s..e].contains("void f()"), "the whole method went: {:?}", &src[s..e]);
+        let at = src.find(kept).unwrap();
+        assert!(!q(src).hides(at, at + kept.len()), "{kept} is still read");
+    }
+
+    #[test]
+    fn a_missing_semicolon_costs_its_statement_not_the_method() {
+        only_the_broken_statement(
+            "class A {
+  void f() {
+    foo(a);
+    int b = x.y()
+    int c = 3;
+  }
+}
+",
+            "int b = x.y()",
+            "foo(a)",
+        );
+    }
+
+    #[test]
+    fn a_call_left_unfinished_above_the_next_statement_costs_only_itself() {
+        only_the_broken_statement(
+            "class A {
+  void f() {
+    foo(a);
+    foo(1)
+    bar(b);
+  }
+}
+",
+            "foo(1)",
+            "bar(b)",
+        );
+    }
+
+    #[test]
+    fn a_missing_closing_brace_still_costs_the_member() {
+        let src = "class A {
+  void f() {
+    foo(a);
+    if (x) {
+      bar();
+  }
+  void g() { }
+}
+";
+        match q(src) {
+            Quarantine::Members(ranges) => assert!(ranges.iter().any(|(s, e)| src[*s..*e].contains("foo(a)")), "{ranges:?}"),
+            Quarantine::WholeFile => {}
+            Quarantine::Clean => panic!("must not be clean"),
+        }
     }
 
     #[test]

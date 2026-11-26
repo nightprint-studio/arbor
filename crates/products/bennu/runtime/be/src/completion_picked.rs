@@ -26,7 +26,8 @@ pub struct AcceptedArgs {
     /// A member is remembered under the type that declares it, which is the context the next list
     /// in the same place is built from. A **type name** has no such context: its `owner` is the
     /// type itself, so filing it there writes a fact nobody ever reads back. Those are remembered
-    /// under the kind of hole they came out of — `bennu_query`'s `ANNOTATION_CONTEXT` for an `@`.
+    /// under the kind of hole they came out of — `bennu_query`'s `ANNOTATION_CONTEXT` for an `@`,
+    /// `TYPE_CONTEXT` for a class name.
     #[serde(default)]
     pub kind: Option<String>,
     /// Where the list was asked, when the editor says: the file, the buffer the list was built from and the byte offset
@@ -118,6 +119,7 @@ pub(crate) fn picked_overload(file: &str, method: &str) -> Option<Vec<String>> {
 fn bennu_completion_accepted(_ctx: &BennuState, args: AcceptedArgs) -> Result<(), String> {
     let context = match args.kind.as_deref() {
         Some("annotation") => bennu_query::prelude::ANNOTATION_CONTEXT,
+        Some("class" | "interface" | "enum" | "record") => bennu_query::prelude::TYPE_CONTEXT,
         _ => args.owner.as_deref().unwrap_or(""),
     };
     bennu_query::prelude::record_pick(context, &args.label);

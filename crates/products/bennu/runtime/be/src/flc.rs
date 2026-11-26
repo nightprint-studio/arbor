@@ -1030,6 +1030,10 @@ fn suggest_from_layers(args: FlcArgs) -> Result<Option<FlcReply>, String> {
     // the body of a twin method, right after a new signature: both caret shapes (`{|}` and the empty line below)
     // would be turned away by the checks that follow
     // the body of a getter or a setter, written from its field
+    // `@Override` and nothing after it: the name is not remembered, so the class offers what it may override
+    if let Some(d) = crate::flc_stubs::after_override(&args.file, &source, args.offset) {
+        return Ok(Some(FlcReply { text: d.text, confidence: d.confidence, origin: "derived".into() }));
+    }
     if let Some(b) = crate::flc_body::suggest(&source, args.offset) {
         return Ok(Some(FlcReply { text: b.text, confidence: b.confidence, origin: "derived".into() }));
     }

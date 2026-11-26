@@ -58,6 +58,16 @@ pub struct Overridable {
     pub types: Vec<String>,
 }
 
+impl Overridable {
+    /// A sort key, smallest first: what a person most likely means. The compiler's demands (abstract), then
+    /// the methods of the project's and libraries' own types before the JDK's, `Object`'s last — an
+    /// override of `clone` or `finalize` is the rare one.
+    pub fn preference(&self) -> (bool, bool, bool) {
+        let jdk = self.declaring_type.starts_with("java.") || self.declaring_type.starts_with("javax.");
+        (!self.is_abstract, self.declaring_type == "java.lang.Object", jdk)
+    }
+}
+
 /// Every method the type enclosing byte `offset` in `source` can override, abstract ones first.
 ///
 /// `None` of the work needs the file to be saved: the enclosing type is read off the buffer, so the

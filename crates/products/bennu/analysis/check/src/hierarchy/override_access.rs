@@ -119,9 +119,9 @@ fn check_body(
         return;
     }
 
-    let mut bc = body.walk();
-    for m in body.named_children(&mut bc) {
-        if m.kind() != "method_declaration" || has_keyword(m, bytes, "static") {
+    // An enum's methods sit one wrapper deeper than a class's: `declared_methods` reads both.
+    for m in crate::support::supertypes::declared_methods(body) {
+        if has_keyword(m, bytes, "static") {
             continue;
         }
         let Some(name_node) = m.child_by_field_name("name") else { continue };

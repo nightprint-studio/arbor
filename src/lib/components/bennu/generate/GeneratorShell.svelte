@@ -31,6 +31,7 @@
     title,
     onClose,
     form,
+    lead,
     width = '1120px',
     height = '700px',
     verb = 'Generate',
@@ -41,6 +42,9 @@
     onClose: () => void;
     /** The option form; rendered inside the scrolling left column. */
     form: Snippet;
+    /** An optional first column, left of the form — for a generator whose input is a source to read
+     *  (a service description) before there are options to set. Takes the focus on open. */
+    lead?: Snippet;
     width?: string;
     height?: string;
     /** The primary button's label. */
@@ -95,11 +99,13 @@
 
   // ── Focus + keyboard ────────────────────────────────────────────────────────
   let formEl = $state<HTMLElement | null>(null);
+  let leadEl = $state<HTMLElement | null>(null);
   let focused = false;
   $effect(() => {
-    if (!opened || !formEl || focused) return;
+    const first = lead ? leadEl : formEl;
+    if (!opened || !first || focused) return;
     focused = true;
-    formEl.querySelector<HTMLElement>('input:not([disabled]), button:not([disabled]), [tabindex="0"]')?.focus();
+    first.querySelector<HTMLElement>('input:not([disabled]), button:not([disabled]), [tabindex="0"]')?.focus();
   });
 
   async function generate() {
@@ -124,7 +130,10 @@
     </ModalHeader>
   {/snippet}
 
-  <div class="gs" onkeydown={onKey} role="presentation">
+  <div class="gs" class:has-lead={!!lead} onkeydown={onKey} role="presentation">
+    {#if lead && opened}
+      <div class="gs-lead" bind:this={leadEl}>{@render lead()}</div>
+    {/if}
     <div class="gs-left" bind:this={formEl}>
       {#if session.loading}
         <div class="gs-center"><Spinner /></div>
@@ -214,6 +223,20 @@
     grid-template-columns: minmax(360px, 440px) minmax(0, 1fr);
     height: 100%;
     min-height: 0;
+  }
+
+  .gs.has-lead { grid-template-columns: minmax(300px, 360px) minmax(340px, 420px) minmax(0, 1fr); }
+
+  .gs-lead {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border-right: 1px solid var(--border-subtle);
+    min-height: 0;
+    min-width: 0;
   }
 
   .gs-left {

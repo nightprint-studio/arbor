@@ -126,6 +126,21 @@ export class NavHistory {
     return { back: [...this.backStack], forward: [...this.forwardStack] };
   }
 
+  /** Both stacks as strings, for a project's saved session — see {@link encodePlace}. */
+  persisted(): PersistedNav {
+    return { nav_back: this.backStack.map(encodePlace), nav_forward: this.forwardStack.map(encodePlace) };
+  }
+
+  /** Put back what {@link persisted} wrote. Entries that do not parse are dropped; the stacks are
+   *  capped like live ones. Recent Locations and the edit history are not saved: they are about the
+   *  session in front of you, and start empty. */
+  restore(saved: Partial<PersistedNav> | null | undefined): void {
+    const read = (list: unknown): NavPlace[] =>
+      (Array.isArray(list) ? list : []).map(decodePlace).filter((p): p is NavPlace => p !== null).slice(-MAX_PLACES);
+    this.backStack = read(saved?.nav_back);
+    this.forwardStack = read(saved?.nav_forward);
+  }
+
   /** Same file and same line: one stop. */
   samePlace(a: NavPlace, b: NavPlace): boolean {
     return a.line === b.line && this.sameFile(a.file, b.file);
@@ -248,6 +263,27 @@ export class NavHistory {
     kept.unshift({ file: place.file, line: place.line, col: place.col, kind, at: this.clock });
     this.recentList = kept.slice(0, MAX_RECENT);
   }
+}
+
+/** The saved form: the two lists on a project's session. */
+export interface PersistedNav {
+  nav_back: string[];
+  nav_forward: string[];
+}
+
+/** `{ file: 'C:/p/A.java', line: 12, col: 5 }` → `12:5:C:/p/A.java`. The file goes last because a
+ *  Windows path has a colon of its own. */
+export function encodePlace(p: NavPlace): string {
+  return `${p.line}:${p.col}:${slashes(p.file)}`;
+}
+
+/** The inverse of {@link encodePlace}; `null` for anything that is not one. */
+export function decodePlace(entry: unknown): NavPlace | null {
+  if (typeof entry !== 'string') return null;
+  const m = /^(\d+):(\d+):(.+)$/.exec(entry);
+  if (!m) return null;
+  const line = Number(m[1]);
+  return line >= 1 ? { file: m[3], line, col: Math.max(1, Number(m[2])) } : null;
 }
 
 /** Push onto a capped stack, replacing the top instead when it is the same place (fresher column). */

@@ -72,6 +72,8 @@
   } from './picus-palette';
   import { findingsToText } from './panels/finding-text';
   import { saveOpenScript } from './save-script';
+  import { formatSelectionOrDocument } from './format-document';
+  import { picusFormatStyleStore } from '$lib/stores/picus/format-style.svelte';
 
   import { toastStore } from '$lib/feedback/stores/toasts.svelte';
   import { picusUiStore, type SidebarSection } from '$lib/stores/picus/ui.svelte';
@@ -580,6 +582,17 @@
         target.openSearch();
       },
     },
+    // Format what is selected, or the whole buffer. `L` for layout: the IntelliJ chord for
+    // "Reformat" is Ctrl+Alt+L, which Chromium drops on IT/DE/FR/ES layouts to preserve AltGr.
+    // Declines with no editor in front, so the key stays free for whatever else wants it there.
+    {
+      id: 'format_document',
+      match: chord({ mod: true, shift: true, key: 'l' }),
+      run: () => {
+        if (!picusEditorStore.active) return DECLINE;
+        void formatSelectionOrDocument();
+      },
+    },
     { id: 'cycle_tab', match: chord({ mod: true, key: 'tab' }), run: (e) => picusTabsStore.cycle(e.shiftKey ? -1 : 1) },
     // The default is prevented even with no tab open: Ctrl+W must never reach the WebView.
     { id: 'close_tab', match: chord({ mod: true, shift: false, key: 'w' }), run: () => { if (tab) picusTabsStore.close(tab.id); } },
@@ -734,6 +747,10 @@
    * effect, mounted once, has no such loop.
    */
   $effect(() => { void picusProvidersStore.load(); });
+
+  /** The formatter's style for the open project — read again when the project changes, so format-on-save
+   *  follows the repository the scripts belong to. */
+  $effect(() => { void picusFormatStyleStore.load(picusProjectStore.root); });
 </script>
 
 <svelte:window onkeydown={onKeyDown} />

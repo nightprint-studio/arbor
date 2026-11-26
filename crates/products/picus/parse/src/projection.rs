@@ -48,6 +48,47 @@ impl ColumnSource {
     }
 }
 
+/// One occurrence of a column inside a computed expression, with where it sits.
+///
+/// `reads` lists each distinct column once; this lists every occurrence, because rewriting the
+/// expression onto base tables has to replace each place a column is written, not each column.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnUse {
+    pub source: ColumnSource,
+    /// Byte offsets **within** [`Projected::Computed::expression`], so they stay valid however
+    /// much text came before the expression in the statement.
+    pub start: usize,
+    pub end: usize,
+}
+
+/// What kind of computation an expression is — the first thing a reader wants to know about a
+/// value that is not a column, because it decides what can be done about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "name")]
+pub enum ComputedKind {
+    /// `a || b`.
+    Concatenation,
+    /// `a + b`, `a * 100`, a negation.
+    Arithmetic,
+    /// `a = b`, `a AND b` — a condition used as a value.
+    Comparison,
+    /// A scalar function, by name (`UPPER`, `NVL`, `TO_CHAR`).
+    Function(String),
+    /// An aggregate, by name (`SUM`, `COUNT`, `LISTAGG`): many rows folded into one value.
+    Aggregate(String),
+    /// A function with an `OVER` clause, by name: computed across neighbouring rows.
+    Window(String),
+    Case,
+    Cast,
+    /// A scalar subquery.
+    Subquery,
+    /// A literal: nothing is read, so there is nothing to recover.
+    Constant,
+    /// Anything the walk does not name.
+    Other,
+}
+
 /// One item of a projection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -70,6 +111,11 @@ pub enum Projected {
     Computed {
         output: String,
         reads: Vec<ColumnSource>,
+        /// The expression exactly as written, trimmed.
+        expression: String,
+        computation: ComputedKind,
+        /// Every column written in it, with where — see [`ColumnUse`].
+        refs: Vec<ColumnUse>,
     },
 }
 
@@ -133,6 +179,9 @@ pub struct Projection {
     pub from: Vec<FromItem>,
     /// Names declared by this statement's `WITH`, which shadow the catalogue.
     pub ctes: Vec<Cte>,
+    /// The `FROM` clause as written (`FROM a JOIN b ON …`), empty when there is none. What gives a
+    /// computed expression its context: the same text, run against it, produces the same value.
+    pub from_text: String,
     /// The arms of a set operation.
     ///
     /// When this is non-empty, `items` and `from` are **empty**: a `UNION` has no

@@ -132,17 +132,62 @@ fn named_query_value(head: &str) -> Option<bool> {
     if !before_eq.trim_end().ends_with("query") {
         return None;
     }
-    // Stay inside the annotation: the nearest `@Named…` has to be close enough to be the one this
-    // attribute belongs to.
-    let window = &head[head.len().saturating_sub(600)..];
-    let at = window.rfind("@Named")?;
-    if window[at..].starts_with("@NamedQuery(") {
-        Some(false)
-    } else if window[at..].starts_with("@NamedNativeQuery(") {
-        Some(true)
-    } else {
-        None
+    // Stay inside the annotation: the nearest `NamedQuery` / `NamedNativeQuery` has to be close
+    // enough to be the one this attribute belongs to, and its parenthesis still open. The window
+    // starts on a character boundary: a cut through an accented letter in a comment above was a
+    // panic, and a panic here silenced every framework mark of the file.
+    let mut from = head.len().saturating_sub(NAMED_WINDOW);
+    while !head.is_char_boundary(from) {
+        from += 1;
     }
+    let window = &head[from..];
+    let (at, native) = [("NamedQuery", false), ("NamedNativeQuery", true)]
+        .into_iter()
+        .filter_map(|(name, native)| annotation_start(window, name).map(|at| (at, native)))
+        .max_by_key(|(at, _)| *at)?;
+    call_is_open(&window[at..]).then_some(native)
+}
+
+/// How far back from `query =` the annotation's own name may be. Generous: the attributes before
+/// `query` (a name, hints, a result mapping) can be long, and a nearer annotation wins anyway.
+const NAMED_WINDOW: usize = 2000;
+
+/// Where the last `@name(` — plain or qualified (`@javax.persistence.NamedQuery (`) — starts.
+fn annotation_start(window: &str, name: &str) -> Option<usize> {
+    let mut end = window.len();
+    while let Some(at) = window[..end].rfind(name) {
+        let before = window[..at].chars().next_back();
+        let after = window[at + name.len()..].trim_start();
+        if matches!(before, Some('@' | '.')) && after.starts_with('(') {
+            return Some(at);
+        }
+        end = at;
+    }
+    None
+}
+
+/// Whether the parenthesis `text` opens (its first `(`) is still open at the end, reading strings
+/// as opaque so a `)` inside the SQL does not close it.
+fn call_is_open(text: &str) -> bool {
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    for c in text.chars() {
+        if in_string {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    depth > 0
 }
 
 /// One string literal: where its delimiter opens, its contents, and where it ends.
@@ -302,6 +347,50 @@ mod tests {
     fn a_concatenation_keeps_the_language_of_its_first_piece() {
         let src = "em.createNativeQuery(\"select a \"\n  + \"from t\");";
         assert_eq!(site_texts(src).len(), 2);
+    }
+
+    /// A comment with accented letters above the annotation put the 600-byte cut inside one of them
+    /// for half of all lengths — a panic, which took every framework mark of the file with it.
+    #[test]
+    fn accented_text_above_a_named_query_never_panics_whatever_its_length() {
+        for extra in 0..4 {
+            let src = format!(
+                "// {}{}\n@NamedNativeQuery(name = \"A\", query = \"select 1\")",
+                "à".repeat(500),
+                "x".repeat(extra),
+            );
+            assert_eq!(site_texts(&src), vec![("select 1".to_string(), true)], "extra {extra}");
+        }
+    }
+
+    #[test]
+    fn every_way_of_writing_a_named_query_is_found() {
+        let shapes = [
+            "@NamedNativeQuery(\n    name = \"A\",\n    query = \"select * from t\",\n    resultClass = X.class)",
+            "@NamedNativeQuery(name=\"A\",query=\"select * from t\")",
+            "@javax.persistence.NamedNativeQuery(name = \"A\", query = \"select * from t\")",
+            "@NamedNativeQuery (name = \"A\", query = \"select * from t\")",
+            "@NamedNativeQueries({\n @NamedNativeQuery(name = \"B\", query = \"select 2\"),\n @NamedNativeQuery(name = \"A\", query = \"select * from t\")\n})",
+        ];
+        for shape in shapes {
+            assert!(site_texts(shape).iter().any(|(t, native)| *native && t.starts_with("select")), "{shape}");
+        }
+        let long_name = format!("@NamedNativeQuery(name = \"{}\", query = \"select 1\")", "A".repeat(900));
+        assert_eq!(site_texts(&long_name).len(), 1);
+    }
+
+    #[test]
+    fn a_plain_named_query_is_jpql_and_its_continuation_keeps_the_language() {
+        let src = "@NamedQuery(name = \"A\", query = \"select a \" +\n \"from A a\")";
+        let found = site_texts(src);
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|(_, native)| !native));
+    }
+
+    #[test]
+    fn a_variable_called_query_after_a_closed_annotation_is_not_a_query() {
+        let src = "@NamedQuery(name = \"A\", query = \"select a from A a where f(x)\")\nclass C { String query = \"hello\"; }";
+        assert_eq!(site_texts(src), vec![("select a from A a where f(x)".to_string(), false)]);
     }
 
     #[test]

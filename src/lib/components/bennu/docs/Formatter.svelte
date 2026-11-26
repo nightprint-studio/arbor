@@ -64,7 +64,10 @@ brace_method = "next_line"`, 'toml')}</code></pre>
 <p>
   <em>Detect from project…</em> — or <em>Detect code style…</em> in the command palette — measures the project's Java files and
   lists what it found: the indent, where braces go, how long lines get, how chains are wrapped, and how consistently the code
-  follows each (<em>91% of 1380</em>). <em>Apply as project style</em> stores the
+  follows each (<em>91% of 1380</em>) — including whether one-statement <code>if</code>s and methods have braces and sit on one line, whether ternaries,
+  call chains and <code>extends</code> / <code>implements</code> are broken across lines (a project that keeps them on one line is reported as
+  <em>chop if needed</em>, because it still breaks the long ones), and the blank lines under a class header and after static fields.
+  <em>Apply as project style</em> stores the
   result as the project's override, which you can then adjust; <em>Dismiss</em> throws it away. Alternatively, turn on
   <em>Detect from existing code</em> and the measurement is used live, under <code>.editorconfig</code> and the project's override.
 </p>
@@ -76,11 +79,16 @@ brace_method = "next_line"`, 'toml')}</code></pre>
     <code>case</code> bodies are indented, and whether a wrapped argument list aligns under the character after its parenthesis.</dd>
   <dt>Blank lines</dt>
   <dd>The most consecutive blank lines kept (0 removes them all), and blank lines forced after the <code>package</code> line and
-    the imports and before a member. 0 leaves what is written.</dd>
+    the imports and before a member, under a class header, and between the last <code>static</code> field and the instance field
+    after it. 0 leaves what is written.</dd>
   <dt>Braces</dt>
   <dd>For type declarations, methods, blocks and <code>else</code> / <code>catch</code> / <code>finally</code>: keep the brace where
-    it is, put it on the same line, or on the next. <em>Always use braces</em> adds them around a one-statement
-    <code>if</code>, <code>else</code>, <code>for</code> or <code>while</code> body.</dd>
+    it is, put it on the same line, or on the next. <em>One-statement bodies</em> keeps, adds or removes the braces around the body of an
+    <code>if</code>, <code>else</code>, <code>for</code> or <code>while</code> that is a single statement (<em>Always use braces</em> is the older
+    switch for adding them). Removing them touches only a plain statement — never one with a comment, a declaration, or an <code>if</code>
+    inside, where an <code>else</code> could end up on the wrong one. <em>Body without braces</em> puts that statement beside its condition when it
+    fits, or on the line below. <em>One-statement methods</em> writes <code>int size() &#123; return n; &#125;</code> on one line when it fits, or always
+    expanded.</dd>
   <dt>Spacing</dt>
   <dd>One master switch, <em>Normalize spacing</em>, and fourteen rules under it: before parentheses and braces, around binary
     operators, assignment, ternaries, arrows and the for-each colon, after commas and casts, and inside parentheses, brackets,

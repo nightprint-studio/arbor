@@ -100,6 +100,7 @@ pub use crate::param_shape::{
 };
 
 // The shared supertype walk — see `crate::hierarchy` for why there is only one.
+pub use crate::delegate::expand_delegates;
 pub use crate::hierarchy::{
     declaring, declaring_field, declaring_method, seen_as, substitute, supertype_names, walk,
     walk_up, Ancestor, Walk, MAX_HIER_NODES,

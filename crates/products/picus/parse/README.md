@@ -90,6 +90,7 @@ grammar/session.js      COMMENT ON, GRANT/REVOKE, SET, transaction control
 src/scanner.c           the external scanner (hand-written)
 src/parser.c            GENERATED, committed
 src/*.rs                the Rust reader
+src/fold.rs             where an editor may collapse a buffer (byte ranges + placeholder labels)
 test/corpus/*.txt       the Tree-sitter corpus (~230 cases)
 tests/*.rs              the Rust API tests and the corpus-wide properties
 ```
@@ -189,3 +190,12 @@ parsed.errors;              // parse errors as data — never a panic, never a l
 ```
 
 Consumed next by `picus-inventory`, `picus-analyze` and `picus-rewrite`.
+
+### Folding
+
+`SqlParser::folds(source, FoldOptions)` (or the free `folds(…)`) returns the collapsible regions of a
+buffer, read from the syntax tree: object definitions, `BEGIN … END` / `DO $$ … $$` blocks and, with
+`nested_queries`, multi-line subqueries and CTE bodies. Each region carries the hidden byte range and a
+label for the editor's placeholder; the header line, the closing `$$` / `)` and the `;` stay outside it.
+A node the parser flagged as erroneous never folds, so half-typed text is left alone.
+

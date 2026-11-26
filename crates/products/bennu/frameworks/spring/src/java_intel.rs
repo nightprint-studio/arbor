@@ -180,7 +180,10 @@ pub fn diagnostics(model: &SpringModel, path: &str, source: &str) -> Vec<Diagnos
         let checks_properties =
             crate::known::is_any(ann, &u.facts, PROPERTY_ANNOTATIONS).is_some();
         for s in &ann.strings {
-            for issue in spel::placeholder_issues(&s.value) {
+            // A piece of `"'${" + KEY + "}'"` is not a text on its own: the `${` it opens is closed
+            // by the next piece, so its syntax is judged only when it stands alone.
+            let syntax_issues = !s.fragment;
+            for issue in spel::placeholder_issues(&s.value).into_iter().filter(|_| syntax_issues) {
                 out.push(diag(
                     &issue.message,
                     "warning",
@@ -189,7 +192,7 @@ pub fn diagnostics(model: &SpringModel, path: &str, source: &str) -> Vec<Diagnos
                     s.start + issue.end,
                 ));
             }
-            for issue in spel::spel_issues(&s.value) {
+            for issue in spel::spel_issues(&s.value).into_iter().filter(|_| syntax_issues) {
                 out.push(diag(
                     &issue.message,
                     "warning",
@@ -1119,6 +1122,17 @@ mod tests {
         assert_eq!(d[0].code, "spring-placeholder-syntax");
         assert_eq!(d[0].severity, "warning");
         assert!(src[d[0].start..d[0].end].starts_with("${"));
+    }
+
+    #[test]
+    fn a_placeholder_built_by_concatenation_is_not_judged_piece_by_piece() {
+        let m = SpringModel::default();
+        let built = "class C { @ConditionalOnExpression(\"'${\" + K.ENABLED + \":false}' == 'true' or '${\" + K.KIND + \"}' != 'redis'\") void f() {} }";
+        let d = diagnostics(&m, PATH, built);
+        assert!(d.is_empty(), "{d:?}");
+        // The same text with nothing joined is still read.
+        let alone = "class C { @ConditionalOnExpression(\"'${x' == 'true'\") void f() {} }";
+        assert!(!diagnostics(&m, PATH, alone).is_empty());
     }
 
     #[test]

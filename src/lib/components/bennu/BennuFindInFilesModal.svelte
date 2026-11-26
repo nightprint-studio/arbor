@@ -58,7 +58,6 @@
   import { moduleIndex } from './modules';
   import { projectStore } from '$lib/stores/bennu/project.svelte';
   import { bennuUiStore } from '$lib/stores/bennu/ui.svelte';
-  import { bennuSettingsStore } from '$lib/stores/bennu/settings.svelte';
   import { findInFiles, getFindPrefs, readFile, setFindPrefs, type FindSources } from '$lib/ipc/bennu';
   import { isJarEntry, openLibraryFile } from '$lib/ipc/bennu/library';
   import type { FindHit } from '$lib/types/bennu';
@@ -102,8 +101,8 @@
    *
    * Never persisted, unlike the mask and the module: every candidate jar entry has to be
    * decompressed to be read, so it is a cost you opt into for the question you are asking now,
-   * not one you turn on and forget about. The default follows the *Search the dependencies too*
-   * setting, so a preference for reaching the classpath is honoured without hiding the control.
+   * not one you turn on and forget about. It always starts on the project; the *Search the dependencies too*
+   * setting is Go to's, where the jars are searched as you type and cost nothing until used.
    */
   const SOURCES: { value: string; label: string }[] = [
     { value: 'project', label: 'Project' },
@@ -112,10 +111,10 @@
   ];
   // Held as a plain string because that is what the picker binds; narrowed once, where it is
   // sent, rather than cast at every read.
-  // svelte-ignore state_referenced_locally
-  let sources = $state<string>(
-    bennuSettingsStore.searchDependencies ? 'project_and_dependencies' : 'project',
-  );
+  // Always opens on the project, like IntelliJ's "In Project": the jars cost a decompression (and a decompiled stub)
+  // per class, so reaching them is a pick made for the question in front of you, not a default carried over from
+  // Go to's setting.
+  let sources = $state<string>('project');
   const findSources = $derived(sources as FindSources);
   /** The jars alone have no project to reach out of, so the toggle goes away with it rather than
    *  sitting there deciding nothing. */

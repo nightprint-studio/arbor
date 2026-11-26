@@ -131,4 +131,12 @@ describe('trying a command', () => {
     };
     expect(describeReply(code)).toMatchObject({ tone: 'success', title: 'clear the list · 82%', code: 'items.clear();' });
   });
+
+  it('describes the sections of the manual that answer a question', () => {
+    const docs: CommandReply = {
+      words: [],
+      outcome: { kind: 'docs', why: [], hits: [{ page_id: 'refactoring', page: 'Refactoring', title: 'Rename', snippet: 'Shift+F6 renames a symbol.', score: 9 }] },
+    };
+    expect(describeReply(docs)).toMatchObject({ tone: 'info', title: 'From the documentation', code: null, lines: ['Refactoring › Rename — Shift+F6 renames a symbol.'] });
+  });
 });

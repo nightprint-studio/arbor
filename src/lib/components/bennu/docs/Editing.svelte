@@ -69,6 +69,13 @@
     PostgreSQL's <code>$$ … $$</code> are each a broken string under the other's rules, and getting it wrong paints the rest
     of the file as one literal. Nothing in a <code>.sql</code> file says which engine it targets, so it is a setting —
     <strong>Settings → Editor → SQL → Dialect</strong>. The default, <em>Portable</em>, uses the rules valid on both.
+    A <code>.sql</code> file also <strong>folds</strong>: <code>CREATE FUNCTION / PROCEDURE / TRIGGER / VIEW / TABLE / INDEX /
+    PACKAGE / TYPE</code>, <code>DO $ … $</code> and <code>BEGIN … END</code> blocks get a gutter arrow, and the collapsed
+    line says what it hides (<code>select a, b from t ⋯ (12 lines)</code>). Where a block ends is read from the parsed text, so
+    an <code>END</code> inside a string or a comment never closes one, and half-typed text does not fold. Subqueries and
+    <code>WITH x AS ( … )</code> bodies fold too once <strong>Settings → Folding → Fold subqueries and CTEs</strong> is on. The
+    fold commands (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd> / <kbd>]</kbd>, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>[</kbd> / <kbd>]</kbd>)
+    and the Command Palette's <em>Fold this block</em> / <em>Fold all blocks</em> work here as in any other file.
   </dd>
 </dl>
 
@@ -239,7 +246,7 @@
 </Callout>
 <p>
   The <strong>import block</strong> folds as one region — collapsed it reads <code>import …</code> on the line of the first import — and
-  starts collapsed when a file opens (<strong>Settings → Editor → Folding → Fold imports by default</strong>). Whatever you fold or
+  starts collapsed when a file opens (<strong>Settings → Java → Editor aids → Fold imports by default</strong>). Whatever you fold or
   unfold stays exactly so, per tab, until the tab is closed. Opening a region animates the lines it uncovers, and the chevrons
   turn; both follow the application's animation setting.
 </p>
@@ -398,7 +405,7 @@ import static org.junit.Assert.assertEquals;`, 'java')}</code></pre>
   <code>Optional&lt;PathPattern&gt;.orElseThrow(…)</code> reads <code>: PathPattern</code> rather than <code>: T</code>. A type
   variable the receiver does not bind — one the call's own arguments decide — stays as written.
 </p>
-<p><strong>Inlay hints</strong> (Settings → Editor) draw what the code does not say:</p>
+<p><strong>Inlay hints</strong> (Settings → Java → Editor aids) draw what the code does not say:</p>
 <ul class="prop-list">
   <li><strong>Parameter names</strong><code>transfer(source: from, target: to, amount: 500)</code> — in front of each argument that does not already carry the name</li>
   <li><strong>Inferred types</strong>what a <code>var</code> or a Lombok <code>val</code> was inferred as</li>

@@ -35,7 +35,8 @@ use picus_parse::prelude::{
     project, ColumnSource, DialectScope, EngineKind, FromItem, FromSource, Projected, Projection,
 };
 
-use crate::model::{Hop, Ingredient, Lineage, Trace, Verdict};
+use crate::computation::{build, Inputs};
+use crate::model::{BaseColumn, Hop, Ingredient, Lineage, Trace, Verdict};
 
 /// How many views deep the walk will go before giving up.
 ///
@@ -105,6 +106,7 @@ fn blank(output: &str) -> Trace {
         hops: Vec::new(),
         reads: Vec::new(),
         stopped: String::new(),
+        computation: None,
     }
 }
 
@@ -133,6 +135,10 @@ struct Walk<'a> {
     visited: Vec<String>,
     /// The depth limit was reached at least once.
     truncated: bool,
+    /// An ingredient of a computed value is being followed to its table. Set so that doing so does
+    /// not start the same thing for the ingredients *of the ingredient*: one level further is what a
+    /// reader needs, and each level multiplies the work by the width of the expression.
+    tracing_origin: bool,
 }
 
 /// A step's outcome: where to go next, or why we are not going.
@@ -147,7 +153,7 @@ enum Step {
 
 impl<'a> Walk<'a> {
     fn new(catalogue: &'a dyn Catalogue, engine: EngineKind) -> Self {
-        Self { catalogue, engine, visited: Vec::new(), truncated: false }
+        Self { catalogue, engine, visited: Vec::new(), truncated: false, tracing_origin: false }
     }
 
     fn note_visit(&mut self, view: &str) {
@@ -185,14 +191,10 @@ impl<'a> Walk<'a> {
                 Projected::Column { output, source } => {
                     out.push(self.from_source(output, projection, source, depth));
                 }
-                Projected::Computed { output, reads } => {
-                    out.push(Trace {
-                        output: output.clone(),
-                        verdict: Verdict::Derived,
-                        hops: Vec::new(),
-                        reads: self.ingredients(projection, reads),
-                        stopped: String::new(),
-                    });
+                Projected::Computed { output, .. } => {
+                    let mut trace = blank(output);
+                    self.derive(&mut trace, projection, item, depth);
+                    out.push(trace);
                 }
             }
         }
@@ -298,6 +300,17 @@ impl<'a> Walk<'a> {
                 "`{name}` is not one of the sources this statement reads from."
             ));
         };
+        // `WITH gare AS (…) SELECT g.ngara FROM gare g`: the qualifier is the alias `g`, so the
+        // check above could not see that the relation behind it is the CTE. It shadows the table of
+        // the same name all the same.
+        if let FromSource::Relation { name: relation } = &item.source {
+            if let Some(cte) = projection.ctes.iter().find(|c| &c.name == relation) {
+                return match &cte.projection {
+                    Some(inner) => Step::Inside { projection: inner.clone(), column: source.column.clone() },
+                    None => Step::Stop(format!("`{relation}` is a WITH clause that is not a query.")),
+                };
+            }
+        }
         self.enter(item, &source.column)
     }
 
@@ -381,10 +394,11 @@ impl<'a> Walk<'a> {
         // Checked before `item_for`, which only ever answers for plain references —
         // without this a computed column would be reported as one the query does not
         // produce, which is both wrong and the opposite of informative.
-        if let Some(Projected::Computed { reads, .. }) = projection.item_named(column) {
-            trace.verdict = Verdict::Derived;
-            trace.reads = self.ingredients(projection, reads);
-            return;
+        if let Some(item) = projection.item_named(column) {
+            if matches!(item, Projected::Computed { .. }) {
+                self.derive(trace, projection, item, depth);
+                return;
+            }
         }
         // A projection the walker could not read in full poisons everything it did
         // not name **explicitly**. Anything else here is guesswork dressed as a
@@ -488,6 +502,9 @@ impl<'a> Walk<'a> {
 
         let mut branches: Vec<Trace> = Vec::new();
         let mut computed: Vec<Ingredient> = Vec::new();
+        // The first arm that computes the column: its expression is the one shown, with a note that
+        // the others may differ.
+        let mut first_computed: Option<(&Projection, &Projected, Vec<Ingredient>)> = None;
         for arm in &projection.arms {
             // Positional: `UNION` matches columns by position, and the arms are free
             // to name them differently — the second arm's name is not the reader's.
@@ -501,10 +518,14 @@ impl<'a> Walk<'a> {
                 // this column is, and stopping at the first computed one reported the
                 // ingredients of that arm alone as if they were the whole story.
                 Projected::Computed { reads, .. } => {
-                    for ingredient in self.ingredients(arm, reads) {
-                        if !computed.contains(&ingredient) {
-                            computed.push(ingredient);
+                    let found = self.ingredients(arm, reads, depth + 1);
+                    for ingredient in &found {
+                        if !computed.contains(ingredient) {
+                            computed.push(ingredient.clone());
                         }
+                    }
+                    if first_computed.is_none() {
+                        first_computed = Some((arm, item, found));
                     }
                 }
                 Projected::Star { .. } => continue,
@@ -515,9 +536,20 @@ impl<'a> Walk<'a> {
         // column as a whole cannot be written back through — `Derived` is the honest
         // verdict even when other arms read a plain column. Those arms' tables are
         // still named: they are part of what this column is made of.
-        if !computed.is_empty() {
+        if !computed.is_empty() || first_computed.is_some() {
             trace.verdict = Verdict::Derived;
             trace.reads = computed;
+            if let Some((arm, item, found)) = &first_computed {
+                self.attach_computation(trace, arm, item, found);
+                if let Some(computation) = trace.computation.as_mut() {
+                    computation.steps.insert(
+                        0,
+                        "This column is read through a UNION: the other arms may compute it differently, \
+                         or read it from a column."
+                            .to_string(),
+                    );
+                }
+            }
             for branch in &branches {
                 let relation = branch.base_relation();
                 if !relation.is_empty()
@@ -526,6 +558,11 @@ impl<'a> Walk<'a> {
                     trace.reads.push(Ingredient {
                         relation: relation.to_string(),
                         column: branch.base_column().to_string(),
+                        base: Some(BaseColumn {
+                            relation: relation.to_string(),
+                            column: branch.base_column().to_string(),
+                        }),
+                        computed: false,
                     });
                 }
             }
@@ -566,6 +603,11 @@ impl<'a> Walk<'a> {
                     .map(|branch| Ingredient {
                         relation: branch.base_relation().to_string(),
                         column: branch.base_column().to_string(),
+                        base: Some(BaseColumn {
+                            relation: branch.base_relation().to_string(),
+                            column: branch.base_column().to_string(),
+                        }),
+                        computed: false,
                     })
                     .collect();
                 trace.reads.dedup();
@@ -596,8 +638,9 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Name the ingredients of a computed value, attributing each where it can be.
-    fn ingredients(&self, projection: &Projection, reads: &[ColumnSource]) -> Vec<Ingredient> {
+    /// Name the ingredients of a computed value, attributing each where it can be, and following
+    /// each one step further — to the table column it is read from, when it can be followed.
+    fn ingredients(&mut self, projection: &Projection, reads: &[ColumnSource], depth: usize) -> Vec<Ingredient> {
         reads
             .iter()
             .map(|read| {
@@ -608,8 +651,72 @@ impl<'a> Walk<'a> {
                         _ => item.name.clone(),
                     })
                     .unwrap_or_default();
-                Ingredient { relation, column: read.column.clone() }
+                let (base, computed) = self.origin_of(projection, read, depth);
+                Ingredient { relation, column: read.column.clone(), base, computed }
             })
             .collect()
+    }
+
+    /// Where one ingredient is read from: the table column, or that it is itself computed.
+    ///
+    /// One level only — see `tracing_origin`.
+    fn origin_of(
+        &mut self,
+        projection: &Projection,
+        read: &ColumnSource,
+        depth: usize,
+    ) -> (Option<BaseColumn>, bool) {
+        if self.tracing_origin {
+            return (None, false);
+        }
+        self.tracing_origin = true;
+        let followed = self.from_source(&read.column, projection, read, depth + 1);
+        self.tracing_origin = false;
+        match followed.verdict {
+            Verdict::Resolved => (
+                Some(BaseColumn {
+                    relation: followed.base_relation().to_string(),
+                    column: followed.base_column().to_string(),
+                }),
+                false,
+            ),
+            Verdict::Derived => (None, true),
+            Verdict::Split | Verdict::Unresolved => (None, false),
+        }
+    }
+
+    /// Make `trace` the account of a computed item: what it reads, and what to do about it.
+    fn derive(&mut self, trace: &mut Trace, projection: &Projection, item: &Projected, depth: usize) {
+        let Projected::Computed { reads, .. } = item else { return };
+        trace.verdict = Verdict::Derived;
+        let ingredients = self.ingredients(projection, reads, depth);
+        self.attach_computation(trace, projection, item, &ingredients);
+        trace.reads = ingredients;
+    }
+
+    /// The expression, its kind and the steps to recover it — for a computed item whose SQL the
+    /// parser could read out. The view it is written in is the last one the trail passed through.
+    fn attach_computation(
+        &self,
+        trace: &mut Trace,
+        projection: &Projection,
+        item: &Projected,
+        ingredients: &[Ingredient],
+    ) {
+        let Projected::Computed { reads, expression, computation, refs, .. } = item else { return };
+        if expression.is_empty() {
+            return;
+        }
+        let computed_in = trace.hops.last().map(|hop| hop.relation.clone()).unwrap_or_default();
+        trace.computation = Some(build(&Inputs {
+            output: &trace.output,
+            expression,
+            kind: computation,
+            computed_in: &computed_in,
+            from: &projection.from_text,
+            uses: refs,
+            reads,
+            ingredients,
+        }));
     }
 }

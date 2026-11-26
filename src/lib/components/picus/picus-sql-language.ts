@@ -21,6 +21,7 @@
 import { sqlHighlight } from '$lib/components/shared/ui/code-editor';
 import type { LanguageDescriptor } from '$lib/components/shared/ui/code-editor/types';
 import type { Dialect } from '$lib/types/picus';
+import { SQL_FOLDING } from './sql-folds';
 import { createSqlIntel } from './sql-intel';
 import { escapeQuotesOnPaste } from './sql-intel/paste-escape';
 
@@ -86,4 +87,24 @@ export function sqlLanguage(
   };
   descriptors.set(key, descriptor);
   return descriptor;
+}
+
+/**
+ * The same descriptor for an editor that folds: its ranges come from `picus-parse`, pushed by `SqlFolds`
+ * (the stream mode has no structure of its own). A separate descriptor rather than a flag on the shared
+ * one because the fold gutter is a column of its own, and a read-only preview has nothing to put in it.
+ * Cached on the base descriptor, whose identity keys the editor's extensions.
+ */
+const foldable = new WeakMap<LanguageDescriptor, LanguageDescriptor>();
+export function foldableSqlLanguage(
+  dialect: Dialect | null | undefined,
+  connectionId?: string,
+): LanguageDescriptor {
+  const base = sqlLanguage(dialect, connectionId);
+  let found = foldable.get(base);
+  if (!found) {
+    found = { ...base, ...SQL_FOLDING };
+    foldable.set(base, found);
+  }
+  return found;
 }

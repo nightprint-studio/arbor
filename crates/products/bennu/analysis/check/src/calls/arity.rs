@@ -195,11 +195,15 @@ fn check_call(
     let sigs: Vec<Sig> = res.candidates.iter().map(sig_of).collect();
     let argc = arg_count(args);
     if !sigs.iter().any(|s| s.accepts(argc)) {
+        let mut takes: Vec<usize> = sigs.iter().map(|s| s.params).collect();
+        takes.sort_unstable();
+        takes.dedup();
+        let list = takes.iter().map(usize::to_string).collect::<Vec<_>>().join(" or ");
         out.push(crate::engine::check_id::CheckId::WrongArgumentCount.span(
             name.start_byte(),
             args.end_byte(),
             format!(
-                "No overload of `{method}` in `{}` takes {argc} argument{}",
+                "No overload of `{method}` in `{}` takes {argc} argument{} — it takes {list}",
                 simple_name(&receiver),
                 plural(argc)
             ),
@@ -228,11 +232,17 @@ fn check_constructor(
     }
     let argc = arg_count(call.args);
     if !call.candidates.iter().map(sig_of).any(|s| s.accepts(argc)) {
+        // What the class does take, so a reader can tell "I passed one too few" from "the class is not
+        // what I think it is" — and from a wrong *type*, which is a different message and a different check.
+        let mut takes: Vec<usize> = call.candidates.iter().map(|m| m.params.len()).collect();
+        takes.sort_unstable();
+        takes.dedup();
+        let list = takes.iter().map(usize::to_string).collect::<Vec<_>>().join(" or ");
         out.push(crate::engine::check_id::CheckId::WrongArgumentCount.span(
             call.head.start_byte(),
             call.args.end_byte(),
             format!(
-                "No constructor of `{}` takes {argc} argument{}",
+                "No constructor of `{}` takes {argc} argument{} — it takes {list}",
                 simple_name(&call.binary),
                 plural(argc)
             ),
@@ -379,6 +389,8 @@ mod tests {
         let d = diags("Object o = new Svc() { };");
         assert_eq!(d.len(), 1, "{d:?}");
         assert!(d[0].contains("No constructor of `Svc` takes 0 arguments"), "{d:?}");
+        // …and says what the class does take, so the count is not a guess to be made from the message.
+        assert!(d[0].ends_with("— it takes 1"), "{d:?}");
         assert!(diags("Object o = new Svc(1) { };").is_empty());
     }
 

@@ -1,8 +1,10 @@
 //! What you pick from the completion list, per context, kept on disk — IntelliJ's "statistics" weigher.
 //!
 //! The session memory in `bennu-query`'s `picked` module already learns "reaching into this type, you pick `stream`"
-//! while the editor is open. This is the part that survives a restart and knows two more places: the **receiver** of
-//! a member access (`m:java/util/List`) and the **argument slot** of a call (`a:filter#0`). Counters only — a context
+//! while the editor is open. This is the part that survives a restart and knows more places: the **receiver** of
+//! a member access (`m:java/util/List`), the **argument slot** of a call (`a:filter#0`), the **annotation** written
+//! after an `@` (`@:T`) and the **class name** written anywhere else (`t:S`), the last two split by first letter so
+//! each keeps its own fifty. Counters only — a context
 //! and the label that was picked there, with how many times. No source, no file name, no project: the contexts of
 //! library types are shared by every project, so the table is global.
 //!
@@ -104,10 +106,14 @@ pub(crate) fn word_start(source: &str, offset: usize) -> Option<(usize, bool)> {
     Some((i, i > 0 && b[i - 1] == b'.'))
 }
 
-/// The context a pick at `offset` belongs to: `m:<receiver type>` after a `.`, `a:<callee>#<index>` in a call's
-/// argument, `None` for a bare word anywhere else.
+/// The context a pick at `offset` belongs to: `@:<letter>` after an `@`, `m:<receiver type>` after a `.`,
+/// `a:<callee>#<index>` in a call's argument, `t:<letter>` for a class name anywhere else, `None` for a lower-case
+/// bare word outside a call.
 pub(crate) fn context_key(file: &str, source: &str, offset: usize) -> Option<String> {
     let (ws, after_dot) = word_start(source, offset)?;
+    if let Some(key) = name_context(source, ws) {
+        return Some(key);
+    }
     if after_dot {
         // the receiver is read with the typed prefix taken out — the way completion itself reads it: the parser wants
         // the caret right after the dot, and a half-typed name there mis-parses the receiver
@@ -121,8 +127,32 @@ pub(crate) fn context_key(file: &str, source: &str, offset: usize) -> Option<Str
         let receiver = IndexService::global().receiver_type_for(file, &repaired, ws)?;
         return Some(format!("m:{receiver}"));
     }
-    let (callee, index, _) = bennu_query::prelude::call_site_name_and_index(source, ws)?;
-    Some(format!("a:{callee}#{index}"))
+    if let Some((callee, index, _)) = bennu_query::prelude::call_site_name_and_index(source, ws) {
+        return Some(format!("a:{callee}#{index}"));
+    }
+    type_name_context(source, ws)
+}
+
+/// The first letter of the word at `ws`, upper-cased — what a name context is split by.
+///
+/// One table for every class name you ever picked would hold fifty and then start forgetting; one
+/// per first letter holds fifty per letter, and a list under `Str` only ever shows names that
+/// start with `S` anyway (a camel-hump `SBA` included).
+fn first_letter(source: &str, ws: usize) -> Option<char> {
+    source[ws..].chars().next().filter(char::is_ascii_alphabetic).map(|c| c.to_ascii_uppercase())
+}
+
+/// `@:<letter>` for a name written after an `@`: the annotation you pick there.
+fn name_context(source: &str, ws: usize) -> Option<String> {
+    let at = ws > 0 && source.as_bytes()[ws - 1] == b'@';
+    at.then(|| first_letter(source, ws)).flatten().map(|l| format!("@:{l}"))
+}
+
+/// `t:<letter>` for a capitalised bare word outside any call — where the list is class names. A
+/// lower-case word there is a local or a keyword, which has no context worth remembering.
+fn type_name_context(source: &str, ws: usize) -> Option<String> {
+    let first = source[ws..].chars().next()?;
+    first.is_ascii_uppercase().then(|| format!("t:{first}"))
 }
 
 // ---- the table ----------------------------------------------------------------------------------------------------
@@ -345,6 +375,34 @@ mod tests {
 
     fn picks(pairs: &[(&str, u32)]) -> BTreeMap<String, u32> {
         pairs.iter().map(|(l, n)| (l.to_string(), *n)).collect()
+    }
+
+    /// The context of a pick whose word ends where `source` ends.
+    fn context_at_end(source: &str) -> Option<String> {
+        context_key("/p/A.java", source, source.len())
+    }
+
+    #[test]
+    fn an_annotation_and_a_class_name_have_a_context_of_their_own() {
+        assert_eq!(context_at_end("class A {\n    @Tra").as_deref(), Some("@:T"));
+        assert_eq!(context_at_end("class A {\n    @tra").as_deref(), Some("@:T"), "the letter is case-blind");
+        assert_eq!(context_at_end("class A {\n    void f() {\n        Str").as_deref(), Some("t:S"));
+        // Inside a call the argument slot is the sharper context, and it keeps it.
+        assert_eq!(context_at_end("class A {\n    void f() {\n        foo(Str").as_deref(), Some("a:foo#0"));
+        // A lower-case bare word is a local or a keyword — nothing to remember it under.
+        assert_eq!(context_at_end("class A {\n    void f() {\n        str"), None);
+        // Nothing typed after the `@` yet: no letter, no context.
+        assert_eq!(context_at_end("class A {\n    @"), None);
+    }
+
+    #[test]
+    fn a_class_name_picked_twice_leads_the_next_list_under_the_same_letter() {
+        let mut c = Choices::default();
+        c.record("t:S", "StringUtils");
+        c.record("t:S", "StringUtils");
+        let mut items = vec![item("String"), item("StringBuilder"), item("StringUtils")];
+        lift_with(c.picks("t:S").unwrap(), &mut items);
+        assert_eq!(labels(&items), ["StringUtils", "String", "StringBuilder"]);
     }
 
     #[test]

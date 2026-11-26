@@ -16,12 +16,19 @@
 //! spaces (newlines and offsets preserved), so a `{` in a string or a `//` in a URL cannot vote.
 //! Line-length and blank-line statistics read the original text instead (comments count there).
 //!
-//! What is deliberately **not** detected: `organize_imports` (a policy, never inferred), the wrap
-//! policies, `wrap_chain`, wildcard thresholds, tab width of tab-indented projects (the width of a
-//! tab cannot be seen in the text, so `indent_width` is omitted for them).
+//! What is deliberately **not** detected: `organize_imports` (a policy, never inferred), the
+//! parameter / argument / operand / array wrap policies, wildcard thresholds, tab width of
+//! tab-indented projects (the width of a tab cannot be seen in the text, so `indent_width` is omitted
+//! for them).
+//!
+//! The constructs that need to know what a token is — one-statement `if` bodies and methods, ternaries,
+//! call chains, `extends` / `implements`, the blank lines under a class header — are read through the
+//! formatter's tokenizer in [`shapes`]; the rest is text.
 //!
 //! Detection is text based (no parser), so it is a heuristic by design: it must be right about the
 //! 80 % case and silent about the rest.
+
+mod shapes;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -172,6 +179,8 @@ struct Acc {
     ann_type: Votes<bool>,
     ann_method: Votes<bool>,
     ann_field: Votes<bool>,
+    /// What needs the tokenizer: one-statement bodies, ternaries, chains, clauses, blank lines.
+    shapes: shapes::ShapeVotes,
 }
 
 impl Acc {
@@ -222,6 +231,8 @@ impl Acc {
         out.choice("annotations_type", &self.ann_type, "own_line", "same_line");
         out.choice("annotations_method", &self.ann_method, "own_line", "same_line");
         out.choice("annotations_field", &self.ann_field, "own_line", "same_line");
+
+        self.shapes.report(&mut out);
 
         Detection { patch: out.patch, evidence: out.evidence, files }
     }
@@ -312,11 +323,14 @@ fn mask(src: &str) -> String {
         Chr,
         TextBlock,
     }
-    fn blank(c: char) -> char {
+    /// A blanked character keeps its UTF-8 *width*: the masked line is indexed with offsets that are
+    /// then applied to the original line, and a one-byte space standing for `è` shifts every later
+    /// offset into the middle of a character (a panic on a slice, on the first accented comment).
+    fn blank(c: char) -> String {
         if c == '\n' || c == '\r' {
-            c
+            c.to_string()
         } else {
-            ' '
+            " ".repeat(c.len_utf8())
         }
     }
 
@@ -361,7 +375,7 @@ fn mask(src: &str) -> String {
                     state = State::Code;
                     out.push('\n');
                 } else {
-                    out.push(blank(c));
+                    out.push_str(&blank(c));
                 }
                 i += 1;
             }
@@ -371,7 +385,7 @@ fn mask(src: &str) -> String {
                     out.push_str("  ");
                     i += 2;
                 } else {
-                    out.push(blank(c));
+                    out.push_str(&blank(c));
                     i += 1;
                 }
             }
@@ -380,7 +394,7 @@ fn mask(src: &str) -> String {
                 if c == '\\' {
                     out.push(' ');
                     if let Some(escaped) = next {
-                        out.push(blank(escaped));
+                        out.push_str(&blank(escaped));
                     }
                     i += 2;
                 } else if c == quote {
@@ -393,7 +407,7 @@ fn mask(src: &str) -> String {
                     out.push('\n');
                     i += 1;
                 } else {
-                    out.push(blank(c));
+                    out.push_str(&blank(c));
                     i += 1;
                 }
             }
@@ -401,7 +415,7 @@ fn mask(src: &str) -> String {
                 if c == '\\' {
                     out.push(' ');
                     if let Some(escaped) = next {
-                        out.push(blank(escaped));
+                        out.push_str(&blank(escaped));
                     }
                     i += 2;
                 } else if c == '"' && next == Some('"') && chars.get(i + 2) == Some(&'"') {
@@ -409,7 +423,7 @@ fn mask(src: &str) -> String {
                     out.push_str("\"\"\"");
                     i += 3;
                 } else {
-                    out.push(blank(c));
+                    out.push_str(&blank(c));
                     i += 1;
                 }
             }
@@ -447,6 +461,7 @@ fn scan_file(src: &str, acc: &mut Acc) {
     scan_imports(&orig, acc);
     scan_annotations(&code, acc);
     scan_code(&orig, &code, acc);
+    acc.shapes.scan(src);
 }
 
 fn scan_blank_runs(orig: &[&str], acc: &mut Acc) {
@@ -1116,6 +1131,20 @@ mod tests {
 
     fn detect(source: &str) -> Detection {
         detect_copies(source, 40)
+    }
+
+    #[test]
+    fn accented_text_in_comments_and_strings_does_not_panic() {
+        // The masked line used to be shorter than the original by one byte per accented letter, so an
+        // offset found on the mask landed inside a two-byte character of the original.
+        let source = src(&[
+            "package it.example; // perché",
+            "",
+            "/* così è */ public class Foo {",
+            "    String s = \"città è\"; int x = (int) y; if (a) { b(); }",
+            "}",
+        ]);
+        let _ = detect(&source);
     }
 
     fn kr() -> String {

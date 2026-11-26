@@ -12,7 +12,8 @@ use super::reindent::{diff_lines, reindent_source, IndentStyle};
 use super::render::render;
 use super::spacing::gaps;
 use super::structure::{apply_annotations, apply_blank_lines, apply_braces, force_braces, units};
-use super::style::{FormatStyle, LineEnding};
+use super::statements::{apply_body_placement, apply_method_bodies, remove_braces};
+use super::style::{BodyBraces, FormatStyle, LineEnding};
 use crate::Edit;
 
 /// `source`, formatted.
@@ -131,7 +132,12 @@ fn pipeline(src: &str, style: &FormatStyle, base: usize, whole_file: bool) -> Op
         return Some(String::new());
     }
     let mut info = classify(&toks);
-    if style.force_braces && force_braces(&mut toks, &info) {
+    let braces_changed = match style.single_statement_braces() {
+        BodyBraces::Add => force_braces(&mut toks, &info),
+        BodyBraces::Remove => remove_braces(&mut toks, &info),
+        BodyBraces::Preserve => false,
+    };
+    if braces_changed {
         info = classify(&toks);
     }
     if style.space_after_line_comment {
@@ -144,7 +150,11 @@ fn pipeline(src: &str, style: &FormatStyle, base: usize, whole_file: bool) -> Op
     }
 
     let us = units(&toks, &info);
+    // A one-statement method body is joined or split before the brace pass, which leaves a body that
+    // is on one line attached to its signature.
+    apply_method_bodies(&mut toks, &info, style);
     apply_braces(&mut toks, &info, style);
+    apply_body_placement(&mut toks, &info, style);
     apply_annotations(&mut toks, &info, &us, style);
     apply_blank_lines(&mut toks, &info, &us, style);
     let gaps = gaps(&toks, &info, style);
@@ -198,6 +208,15 @@ mod tests {
     #[test]
     fn trailing_whitespace_goes_and_blank_lines_collapse() {
         assert_eq!(fmt("class C {   \n\n\n\n    int x;\n}\n", &d()), "class C {\n\n    int x;\n}\n");
+    }
+
+    #[test]
+    fn blank_lines_after_header_apply_after_the_package_and_after_the_imports() {
+        let style = FormatStyle { blank_lines_after_header: 2, ..d() };
+        let out = fmt("package a;\nimport b.C;\nimport b.D;\nclass X {}\n", &style);
+        assert_eq!(out, "package a;\n\n\nimport b.C;\nimport b.D;\n\n\nclass X {}\n");
+        // With no imports the package is the whole header, and it still gets its gap.
+        assert_eq!(fmt("package a;\nclass X {}\n", &style), "package a;\n\n\nclass X {}\n");
     }
 
     #[test]

@@ -285,6 +285,9 @@ function createBennuIndexStore() {
     /** The last build installed no resolver — only syntax checks run until a rebuild succeeds. */
     get failed() { return failed; },
     get buildRevision() { return buildRevision; },
+    /** The index changed under the open files without a build — a file deleted or restored. Open
+     *  editors re-validate against it (their usage counts and squiggles read this revision). */
+    noteIndexPatched() { buildRevision += 1; },
     /** Live reference-walk progress (`{ phase, done, total }`) or null — for a footer/status
      *  hint showing the walk moving on a big project. */
     get refProgress() { return refProgress; },

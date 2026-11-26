@@ -3,7 +3,8 @@
 //! Four proposals share the one ghost-text seam, asked in order — the first two below, then the
 //! statement-level pair, which the user can switch off as one (`completion_tuning().ghost_text`):
 //! the name of a caught exception (`catch (IOException ` → `e`) and the next `case` of an enum
-//! `switch`. Each answers only where it is certain, as the two below do.
+//! `switch`, and the next getter of an interface that mirrors a class. Each answers only where it
+//! is certain, as the two below do.
 //!
 //! The first two:
 //!
@@ -91,6 +92,11 @@ fn bennu_generate_hint(
         .or_else(|| {
             let resolver = typed.filter(|_| statements)?;
             bennu_intel::prelude::next_case_hint(&args.source, args.offset, resolver)
+        })
+        .or_else(|| {
+            statements
+                .then(|| IndexService::global().interface_getter_hint(&args.file, &args.source, args.offset))
+                .flatten()
         }))
 }
 

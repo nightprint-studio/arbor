@@ -52,6 +52,8 @@ pub enum CheckId {
     LossyConversion,
     /// A control-flow condition (`if`/`while`/`?:`) whose type definitely isn't `boolean`.
     NonBooleanCondition,
+    /// An operator applied to operand types it is not defined for (`"a" - "b"`, `name == 1`).
+    BadOperand,
 
     // ── exceptions ──────────────────────────────────────────────────────────────
     /// A checked exception thrown / called that isn't caught or declared.
@@ -290,6 +292,7 @@ impl CheckId {
             IncompatibleType => "incompatible-type",
             LossyConversion => "lossy-conversion",
             NonBooleanCondition => "non-boolean-condition",
+            BadOperand => "bad-operand",
             UnhandledCheckedException => "unhandled-checked-exception",
             NonExhaustiveEnumSwitch => "non-exhaustive-enum-switch",
             IncompatibleCaseLabel => "incompatible-case-label",
@@ -435,6 +438,7 @@ impl CheckId {
             IncompatibleType,
             LossyConversion,
             NonBooleanCondition,
+            BadOperand,
             UnhandledCheckedException,
             NonExhaustiveEnumSwitch,
             IncompatibleCaseLabel,

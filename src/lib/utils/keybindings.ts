@@ -90,12 +90,13 @@ export const DEFAULT_KEYBINDINGS: Record<string, Keybinding> = {
   // whole point is escaping the window you are in — on macOS especially, where
   // there is no per-window taskbar button to click.
   switch_window:      { key: 'g',     ctrl: true,  shift: true,  description: 'Switch window',              group: 'Navigation' },
-  // Product tabs of the tabbed container (macOS default). Deliberately NOT
+  // Product tabs of the tabbed container (macOS default). New tab is Ctrl+Shift+T and NOT Ctrl+T: Ctrl+T is
+  // the products' own "new" (Picus: a new query), and the container used to swallow it. Deliberately NOT
   // Ctrl+Tab: that already steps through Corvus's repository tabs, and the two
   // levels must stay distinct. Ctrl+PageUp/PageDown is the browser convention
-  // for "the other tab strip" and is free here; Ctrl+T pairs with it for a new
+  // for "the other tab strip" and is free here; Ctrl+Shift+T pairs with it for a new
   // tab. Ctrl+1…9 (positional jump) is handled inside the container itself.
-  new_surface_tab:    { key: 't',       ctrl: true,               description: 'New tab (product)',          group: 'Navigation' },
+  new_surface_tab:    { key: 't',       ctrl: true,  shift: true, description: 'New tab (product)',          group: 'Navigation' },
   next_surface_tab:   { key: 'PageDown', ctrl: true,              description: 'Next product tab',           group: 'Navigation' },
   prev_surface_tab:   { key: 'PageUp',   ctrl: true,              description: 'Previous product tab',       group: 'Navigation' },
   // Workspace registry / management modal — Alt+Shift+W avoids both the
@@ -211,11 +212,11 @@ export const DEFAULT_KEYBINDINGS: Record<string, Keybinding> = {
 
   // File Explorer — preview pane. Handled locally by FileExplorerModal and only
   // active while a file preview is showing. F5 mirrors the universal "Refresh"
-  // convention (it re-reads the previewed file). Live tail uses Ctrl+Shift+T
-  // ("T for tail") — Ctrl+Shift+L is already Pull, so it's deliberately avoided;
+  // convention (it re-reads the previewed file). Live tail uses Alt+L ("L for live"):
+  // Ctrl+Shift+T is the container's new tab and Ctrl+Shift+L is Pull, so both are avoided;
   // both stay clear of the Ctrl+Alt+letter AltGr trap on IT/DE/FR/ES layouts.
   explorer_refresh_preview: { key: 'F5',                            description: 'Refresh file preview',        group: 'File Explorer' },
-  explorer_toggle_live:     { key: 't', ctrl: true, shift: true,    description: 'Toggle live tail (follow file)', group: 'File Explorer' },
+  explorer_toggle_live:     { key: 'l', alt: true,                  description: 'Toggle live tail (follow file)', group: 'File Explorer' },
 };
 
 /**

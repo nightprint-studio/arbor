@@ -85,7 +85,10 @@ pub(crate) fn obligations(
 
 /// What an INDEXED member provides — a Lombok accessor, a method the index knows the class declares.
 pub(crate) fn indexed_provision(m: &Member, resolver: &dyn TypeResolver) -> Provision {
-    Provision { params: indexed_params(m, resolver), returns: Returns::Unknown }
+    // The return type counts. It was `Unknown` — "the index's copy would match whatever it returns" — which is why a
+    // Lombok getter of an `int` field met an interface's `Integer getX()` without a word. `indexed_returns` is `Unknown`
+    // on its own for anything it cannot read exactly (a type variable, an unresolved name, an array).
+    Provision { params: indexed_params(m, resolver), returns: indexed_returns(m, resolver) }
 }
 
 /// What a method DECLARED in a body provides, read off the tree.
@@ -191,7 +194,7 @@ pub(crate) fn declared_returns(
 
 /// An indexed member's erased parameter types — `None` when one is a type variable, whose erasure
 /// is a bound this does not compute.
-fn indexed_params(m: &Member, resolver: &dyn TypeResolver) -> Option<Vec<String>> {
+pub(crate) fn indexed_params(m: &Member, resolver: &dyn TypeResolver) -> Option<Vec<String>> {
     m.params
         .iter()
         .map(|p| {

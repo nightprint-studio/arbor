@@ -320,6 +320,21 @@ pub fn query_method(
         _ => spec.returns.type_text(&row),
     };
 
+    // Two reasons to write the query out. One is a choice (`with_query`); the other is not — a
+    // renamed method is no longer derivable from its name, so without the annotation Spring Data
+    // tries to parse `soggetti_aderenti` as a property path and the context fails to start.
+    // …and one reason not to: with no entity name there is no `from` clause to write, and an
+    // annotation holding invalid JPQL is worse than none — it fails at startup instead of at
+    // compile time, which is the exact failure mode this whole crate exists to prevent.
+    let has_constant = spec.conditions.iter().any(|c| c.value.is_some());
+    let wants_query = !spec.name.trim().is_empty() || spec.with_query || has_constant;
+    let writes_query = wants_query && entity.is_some();
+    // A written query binds by NAME (`:codice`), and Spring Data matches a name to a parameter only through
+    // `@Param` or the `-parameters` compiler flag — which a legacy build does not set, and whose absence
+    // fails at the first call, not at start-up. So every parameter of a method that carries a query is
+    // annotated; a method derived from its name binds by position and needs none.
+    let bound = |name: &str| if writes_query { format!("@Param(\"{name}\") ") } else { String::new() };
+
     // One parameter per bound argument, named after the property it compares. A second argument
     // for the same property (a `Between`) gets a suffix rather than a clash.
     let mut params: Vec<String> = Vec::new();
@@ -334,13 +349,13 @@ pub fn query_method(
         match args_for(&c.keyword) {
             0 => {}
             2 => {
-                params.push(format!("{ty} {base}From"));
-                params.push(format!("{ty} {base}To"));
+                params.push(format!("{}{ty} {base}From", bound(&format!("{base}From"))));
+                params.push(format!("{}{ty} {base}To", bound(&format!("{base}To"))));
             }
             _ if c.keyword == "In" || c.keyword == "NotIn" || c.keyword == "IsNotIn" => {
-                params.push(format!("Collection<{ty}> {base}s"));
+                params.push(format!("{}Collection<{ty}> {base}s", bound(&format!("{base}s"))));
             }
-            _ => params.push(format!("{ty} {base}")),
+            _ => params.push(format!("{}{ty} {base}", bound(&base))),
         }
     }
     // A finder's trailing arguments, and only a finder's: `count`, `exists` and `delete` return a
@@ -354,15 +369,7 @@ pub fn query_method(
         params.push("Sort sort".to_string());
     }
 
-    // Two reasons to write the query out. One is a choice (`with_query`); the other is not — a
-    // renamed method is no longer derivable from its name, so without the annotation Spring Data
-    // tries to parse `soggetti_aderenti` as a property path and the context fails to start.
-    // …and one reason not to: with no entity name there is no `from` clause to write, and an
-    // annotation holding invalid JPQL is worse than none — it fails at startup instead of at
-    // compile time, which is the exact failure mode this whole crate exists to prevent.
-    let has_constant = spec.conditions.iter().any(|c| c.value.is_some());
-    let wants_query = !spec.name.trim().is_empty() || spec.with_query || has_constant;
-    let annotation = if wants_query && entity.is_some() {
+    let annotation = if writes_query {
         format!("    @Query(\"{}\")\n", jpql_for(model, repo, spec))
     } else {
         String::new()
@@ -381,6 +388,18 @@ pub fn query_method(
         file: None,
         preview: text.trim_start_matches('\n').trim_end().to_string(),
     }
+}
+
+/// The `import` a generated method needs when its text names `@Param`, as `(byte offset, text)` in
+/// `source` — the repository's text the insertion was computed against. `None` when the text uses no
+/// `@Param`, or the file already reaches it (imported by name or through its package's wildcard).
+pub fn param_import(source: &str, inserted_text: &str) -> Option<(usize, String)> {
+    if !inserted_text.contains("@Param(") {
+        return None;
+    }
+    let facts = crate::scan::scan_java("/repository.java", source)?;
+    let unit = crate::index::JavaUnit { facts, text: source.to_string() };
+    crate::mapping_fix::import_edit(&unit, "org.springframework.data.repository.query.Param").map(|e| (e.start, e.text))
 }
 
 /// The JPQL a renamed method needs, written from the same conditions the name was built from.
@@ -618,7 +637,56 @@ pub fn projection(
     }
 }
 
-fn package_of(fqcn: &str) -> String {
+/// Generate a projection interface from a **query**: each column of its select list becomes a
+/// property, named by its alias (or the last name of its path) and typed from the entity field it
+/// reads. See [`crate::projection_query`] for what is read and what is refused.
+///
+/// The entity the query reads decides the package; `fallback` stands in when the query names none
+/// the model knows (a table no entity maps). Offered both ways like [`projection`]: its own file,
+/// with the imports its getters need, or nested in a repository, with those types written qualified.
+pub fn projection_from_query(
+    model: &JpaModel,
+    fallback: &Entity,
+    name: &str,
+    query: &str,
+    repo: Option<(&Repository, &str)>,
+    source_root: &str,
+) -> Result<Generated, String> {
+    if name.trim().is_empty() {
+        return Err("a projection needs a name".to_string());
+    }
+    let shape = crate::projection_query::shape(model, query)?;
+    let entity = shape.entity.unwrap_or(fallback);
+    let package = package_of(&entity.fqcn);
+
+    let (iface, imports) = crate::projection_query::interface_text(model, &shape, name, &package, false);
+    let import_block = if imports.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n\n", imports.iter().map(|i| format!("import {i};")).collect::<Vec<_>>().join("\n"))
+    };
+    let content = format!("package {package};\n\n{import_block}public {iface}\n");
+
+    let insertion = repo.map(|(r, source)| {
+        let (nested, _) = crate::projection_query::interface_text(model, &shape, name, &package, true);
+        Insertion {
+            file: r.file.clone(),
+            offset: body_end(source),
+            text: format!("\n{}\n", nested.lines().map(|l| format!("    {l}")).collect::<Vec<_>>().join("\n")),
+        }
+    });
+
+    Ok(Generated {
+        file: Some(GeneratedFile {
+            path: format!("{}/{}/{name}.java", source_root.trim_end_matches('/'), package.replace('.', "/")),
+            content: content.clone(),
+        }),
+        insertion,
+        preview: content,
+    })
+}
+
+pub(crate) fn package_of(fqcn: &str) -> String {
     fqcn.rsplit_once('.').map(|(p, _)| p.to_string()).unwrap_or_default()
 }
 
@@ -1181,7 +1249,7 @@ fn leaf(path: &str) -> &str {
 /// Read off the **live buffer** rather than off an indexed offset, on purpose. The model may be
 /// one keystroke stale, and an insertion placed from a stale offset lands in the middle of a
 /// declaration — which is the one failure mode a generator must not have.
-fn body_end(source: &str) -> usize {
+pub(crate) fn body_end(source: &str) -> usize {
     source.rfind('}').unwrap_or(source.len())
 }
 
@@ -1291,6 +1359,7 @@ mod tests {
                 file: "/p/CustomerRepository.java".into(),
                 ..Repository::default()
             }],
+            ..JpaModel::default()
         }
     }
 
@@ -1313,7 +1382,45 @@ mod tests {
         let out = query_method(&m, &repo, "interface R {\n}\n", &spec);
         assert!(out.preview.contains("@Query"), "a constant cannot live in a derived name");
         assert!(out.preview.contains("<> 'VIP'"), "{}", out.preview);
-        assert!(out.preview.contains("(String name);"), "only the other condition is a parameter");
+        assert!(out.preview.contains("(@Param(\"name\") String name);"), "only the other condition is a parameter, and a written query binds it by name: {}", out.preview);
+    }
+
+    #[test]
+    fn the_param_import_is_added_once_and_only_when_it_is_needed() {
+        let bare = "package p;\n\nimport java.util.List;\n\npublic interface R {\n}\n";
+        let (at, text) = param_import(bare, "@Query(\"x\") List<A> f(@Param(\"a\") int a);").expect("an import");
+        assert_eq!(text, "import org.springframework.data.repository.query.Param;\n");
+        assert_eq!(&bare[..at], "package p;\n\nimport java.util.List;\n", "after the last import");
+        // Nothing to import for a method with no `@Param`, or a file that has it by name or wildcard.
+        assert!(param_import(bare, "List<A> f(int a);").is_none());
+        let named = "package p;\nimport org.springframework.data.repository.query.Param;\ninterface R {\n}\n";
+        assert!(param_import(named, "f(@Param(\"a\") int a);").is_none());
+        let wild = "package p;\nimport org.springframework.data.repository.query.*;\ninterface R {\n}\n";
+        assert!(param_import(wild, "f(@Param(\"a\") int a);").is_none());
+    }
+
+    #[test]
+    fn a_method_with_a_written_query_binds_every_parameter_by_name_and_a_derived_one_by_position() {
+        let m = model();
+        let repo = m.repositories[0].clone();
+        let derived = QuerySpec {
+            subject: "find".into(),
+            conditions: vec![cond("name", ""), cond("total", "Between")],
+            ..QuerySpec::default()
+        };
+        // Derived from its name: Spring Data binds by position, and `@Param` would only be noise.
+        let plain = query_method(&m, &repo, "interface R {\n}\n", &derived);
+        assert!(!plain.preview.contains("@Param") && !plain.preview.contains("@Query"), "{}", plain.preview);
+        // The same method with its query written out: every parameter is named, `Between`'s two ends too.
+        let written = query_method(&m, &repo, "interface R {\n}\n", &QuerySpec { with_query: true, ..derived });
+        assert!(written.preview.contains("@Query"), "{}", written.preview);
+        assert!(
+            written.preview.contains("@Param(\"name\") String name")
+                && written.preview.contains("@Param(\"totalFrom\")")
+                && written.preview.contains("@Param(\"totalTo\")"),
+            "{}",
+            written.preview
+        );
     }
 
     /// The point of building the name rather than typing it: it round-trips through the parser
@@ -1554,6 +1661,27 @@ mod tests {
         let nested = g.insertion.unwrap();
         assert!(nested.text.contains("    interface OrderSummary {"));
         assert!(nested.text.contains("        String getCustomerName();"), "one indent deeper");
+    }
+
+    /// A projection from a query: the file carries the imports its getters need, the nested one is
+    /// qualified instead, and a query that cannot be named is an error rather than a guess.
+    #[test]
+    fn a_projection_from_a_query_is_a_file_a_nested_interface_or_a_refusal() {
+        let m = model();
+        let repo = Repository { entity: "Order".into(), file: "/p/R.java".into(), ..Repository::default() };
+        let query = "select o.id as codice, o.total from Order o";
+        let g = projection_from_query(&m, m.entity("Order").unwrap(), "OrderRow", query, Some((&repo, "package p;\ninterface R {\n}\n")), "/p/src/main/java")
+            .unwrap();
+        let file = g.file.unwrap();
+        assert!(file.content.contains("import java.math.BigDecimal;"), "{}", file.content);
+        assert!(file.content.contains("public interface OrderRow {") && file.content.contains("BigDecimal getTotal();"));
+        assert!(file.content.contains("Long getCodice();"), "{}", file.content);
+        let nested = g.insertion.unwrap();
+        assert!(nested.text.contains("        java.math.BigDecimal getTotal();"), "{}", nested.text);
+
+        let refused = projection_from_query(&m, m.entity("Order").unwrap(), "X", "select count(*) from Order o", None, "/p");
+        assert!(refused.unwrap_err().contains("alias"));
+        assert!(projection_from_query(&m, m.entity("Order").unwrap(), " ", query, None, "/p").is_err());
     }
 
     // ── Writing into an entity ───────────────────────────────────────────────

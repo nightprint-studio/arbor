@@ -31,6 +31,7 @@ pub mod decl;
 // Read from tokens, not the parse: the declaration is unfinished by definition.
 pub mod declaration_name;
 pub mod grammar;
+pub mod delegate;
 pub mod hierarchy;
 pub mod import_hint;
 pub mod infer;

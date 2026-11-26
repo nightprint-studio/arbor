@@ -8,10 +8,10 @@
 
 use crate::known;
 use crate::model::{
-    line_at, simple_name, strip_generics, type_argument, Entity, EntityField, MethodParam,
-    QueryDef, RepoMethod, Repository,
+    capitalize, line_at, simple_name, strip_generics, type_argument, Entity, EntityField, MethodParam,
+    Projection, ProjectionGetter, QueryDef, RepoMethod, Repository,
 };
-use crate::scan::{AnnFacts, JavaFacts, TypeFacts};
+use crate::scan::{AnnFacts, FieldFacts, JavaFacts, TypeFacts};
 
 /// One scanned Java file, with the text the spans point into.
 #[derive(Debug, Clone)]
@@ -59,6 +59,14 @@ pub fn entities(units: &[JavaUnit]) -> Vec<Entity> {
                     .unwrap_or_default(),
                 kind: kind.to_string(),
                 extends: strip_generics(&t.extends),
+                inheritance: known::find(&t.annotations, &u.facts, "Inheritance")
+                    .map(|a| {
+                        let written = a.pair("strategy").map(|v| v.trim().to_string()).unwrap_or_default();
+                        // `InheritanceType.JOINED` and a static import of `JOINED` both end in the name.
+                        let name = written.rsplit('.').next().unwrap_or("").trim().to_string();
+                        if name.is_empty() { "SINGLE_TABLE".to_string() } else { name }
+                    })
+                    .unwrap_or_default(),
                 fields: entity_fields(t, &u.facts, &u.text, &auto_converted),
                 file: u.facts.file.clone(),
                 offset: t.name_offset,
@@ -118,6 +126,24 @@ fn boxed(simple: &str) -> &str {
     }
 }
 
+/// The annotations that map `f`: its own and, under **property access**, those on its getter.
+///
+/// A legacy Hibernate entity puts `@Id @GeneratedValue` on `getId()` and leaves the field bare — JPA
+/// reads the mapping from wherever the identifier is annotated. Reading the field alone saw an entity
+/// with no `@Id`, no `@Column`, no relations, and the checks that rest on those (`jpa.no-id` first)
+/// reported errors on every one of them.
+fn annotations_of(t: &TypeFacts, f: &FieldFacts) -> Vec<AnnFacts> {
+    let mut all = f.annotations.clone();
+    let cap = capitalize(&f.name);
+    let getters = [format!("get{cap}"), format!("is{cap}")];
+    for m in &t.methods {
+        if !m.is_constructor && !m.is_static && m.params.is_empty() && getters.contains(&m.name) {
+            all.extend(m.annotations.iter().cloned());
+        }
+    }
+    all
+}
+
 fn entity_fields(
     t: &TypeFacts,
     facts: &JavaFacts,
@@ -128,15 +154,16 @@ fn entity_fields(
         .iter()
         .filter(|f| !f.is_static)
         .map(|f| {
-            let relation = known::is_any_of(&f.annotations, facts, known::RELATIONS);
+            let anns = annotations_of(t, f);
+            let relation = known::is_any_of(&anns, facts, known::RELATIONS);
             // A to-one relation holds the foreign key unless the other side says it does (`mappedBy`).
             let owns_column = match relation.as_str() {
                 "ManyToOne" => true,
-                "OneToOne" => known::find(&f.annotations, facts, "OneToOne")
+                "OneToOne" => known::find(&anns, facts, "OneToOne")
                     .is_some_and(|a| a.pair("mappedBy").is_none()),
                 _ => false,
             };
-            let converted = known::has(&f.annotations, facts, "Convert")
+            let converted = known::has(&anns, facts, "Convert")
                 || auto_converted.contains(boxed(simple_name(&strip_generics(&f.type_text))));
             // A to-many relation's target is inside the collection, a to-one's is the field type.
             let target = match relation.as_str() {
@@ -144,26 +171,38 @@ fn entity_fields(
                 _ => type_argument(&f.type_text, 0)
                     .unwrap_or_else(|| strip_generics(&f.type_text)),
             };
+            let (mapped_by, mapped_by_at) = known::find(&anns, facts, &relation)
+                .and_then(|a| a.strings_for("mappedBy").next())
+                .map(|s| (s.value.clone(), s.start))
+                .unwrap_or_default();
             EntityField {
                 name: f.name.clone(),
                 type_text: f.type_text.clone(),
-                column: known::find(&f.annotations, facts, "Column")
+                column: known::find(&anns, facts, "Column")
                     .and_then(|a| a.strings_for("name").next().or_else(|| a.value()))
                     .map(|s| s.value.clone())
                     .unwrap_or_default(),
-                is_id: known::has(&f.annotations, facts, "Id")
-                    || known::has(&f.annotations, facts, "EmbeddedId"),
+                is_id: known::has(&anns, facts, "Id")
+                    || known::has(&anns, facts, "EmbeddedId"),
                 relation,
                 target,
-                transient: known::has(&f.annotations, facts, "Transient"),
-                join_column: known::find(&f.annotations, facts, "JoinColumn")
+                transient: known::has(&anns, facts, "Transient"),
+                join_column: known::find(&anns, facts, "JoinColumn")
                     .and_then(|a| a.strings_for("name").next().or_else(|| a.value()))
                     .map(|s| s.value.clone())
                     .unwrap_or_default(),
                 owns_column,
                 converted,
-                embedded: known::has(&f.annotations, facts, "Embedded")
-                    || known::has(&f.annotations, facts, "EmbeddedId"),
+                embedded: known::has(&anns, facts, "Embedded")
+                    || known::has(&anns, facts, "EmbeddedId"),
+                mapped_by,
+                mapped_by_at,
+                annotations: anns.iter().map(|a| a.name.clone()).collect(),
+                column_read_only: ["Column", "JoinColumn"].iter().any(|n| {
+                    known::find(&anns, facts, n).is_some_and(|a| {
+                        ["insertable", "updatable"].iter().any(|k| a.pair(k).is_some_and(|v| v.trim() == "false"))
+                    })
+                }),
                 offset: f.name_offset,
                 line: line_at(text, f.name_offset),
             }
@@ -199,6 +238,83 @@ pub fn repositories(units: &[JavaUnit]) -> Vec<Repository> {
         }
     }
     out
+}
+
+/// What a repository method hands back, with the wrappers peeled off: `Page<Row>` → `Row`,
+/// `Optional<List<Row>>` → `Row`. The simple name of the innermost type — and the type itself when
+/// it is not generic, an array (`Object[]`) or a primitive, which the caller then finds is not a
+/// projection.
+pub fn element_type(return_type: &str) -> String {
+    const WRAPPERS: &[&str] = &[
+        "Optional", "List", "Set", "Collection", "Iterable", "Page", "Slice", "Stream", "Streamable",
+        "Window", "CompletableFuture", "ListenableFuture", "Future", "Flux", "Mono",
+    ];
+    let mut current = return_type.trim().to_string();
+    for _ in 0..4 {
+        let bare = strip_generics(&current);
+        if !WRAPPERS.contains(&simple_name(&bare)) {
+            break;
+        }
+        match type_argument(&current, 0) {
+            Some(inner) => current = inner.trim_start_matches("? extends ").trim().to_string(),
+            None => break,
+        }
+    }
+    simple_name(&strip_generics(&current)).to_string()
+}
+
+/// The types a repository method returns that are not entities, found among `units`: the
+/// projections and the DTOs the checks compare a query against. Restricted to `wanted` — the simple
+/// names some repository actually returns.
+pub fn projections(units: &[JavaUnit], wanted: &std::collections::HashSet<String>) -> Vec<Projection> {
+    let mut out = Vec::new();
+    for u in units {
+        for t in &u.facts.types {
+            if !wanted.contains(&t.name) || entity_kind(t, &u.facts).is_some() {
+                continue;
+            }
+            let bases: Vec<&String> = std::iter::once(&t.extends).chain(t.implements.iter()).filter(|b| !b.is_empty()).collect();
+            if bases.iter().any(|b| REPOSITORY_BASES.contains(&simple_name(&strip_generics(b)))) {
+                continue;
+            }
+            let kind = match t.kind {
+                "interface" | "class" | "record" => t.kind,
+                _ => continue,
+            };
+            let getters = if kind == "interface" { getters_of(t) } else { Vec::new() };
+            out.push(Projection {
+                fqcn: t.fqcn.clone(),
+                simple: t.name.clone(),
+                kind: kind.to_string(),
+                getters,
+                extends: bases.iter().map(|b| simple_name(&strip_generics(b)).to_string()).collect(),
+                file: u.facts.file.clone(),
+                offset: t.name_offset,
+            });
+        }
+    }
+    out
+}
+
+/// The abstract getters of an interface — `getX()` / `isX()` with no parameters and no body.
+pub(crate) fn getters_of(t: &TypeFacts) -> Vec<ProjectionGetter> {
+    t.methods
+        .iter()
+        .filter(|m| !m.is_constructor && !m.is_static && !m.has_body && m.params.is_empty())
+        .filter_map(|m| {
+            let rest = m.name.strip_prefix("get").or_else(|| m.name.strip_prefix("is"))?;
+            if !rest.chars().next().is_some_and(char::is_uppercase) || m.return_type == "void" {
+                return None;
+            }
+            Some(ProjectionGetter {
+                method: m.name.clone(),
+                property: crate::model::decapitalize(rest),
+                type_text: m.return_type.clone(),
+                open: m.annotations.iter().any(|a| a.name == "Value"),
+                offset: m.name_offset,
+            })
+        })
+        .collect()
 }
 
 fn repo_methods(t: &TypeFacts, facts: &JavaFacts, text: &str) -> Vec<RepoMethod> {
@@ -277,6 +393,18 @@ mod tests {
             _ => format!("{IMPORTS}\n{src}"),
         };
         JavaUnit { facts: scan_java("/p/T.java", &text).unwrap(), text }
+    }
+
+    #[test]
+    fn an_entity_mapped_on_its_getters_has_the_same_fields_as_one_mapped_on_its_fields() {
+        let u = unit(
+            "package p;\n@Entity\nclass Order {\n  private Long id;\n  private String name;\n  private boolean paid;\n  private String scratch;\n\n  @Id @GeneratedValue public Long getId() { return id; }\n  @Column(name = \"NOME\") public String getName() { return name; }\n  @Column(name = \"PAGATO\") public boolean isPaid() { return paid; }\n  @Transient public String getScratch() { return scratch; }\n}\n",
+        );
+        let e = &entities(std::slice::from_ref(&u))[0];
+        assert_eq!(e.id_field().map(|f| f.name.as_str()), Some("id"), "an @Id on the getter is the id");
+        assert_eq!(e.field("name").unwrap().column, "NOME");
+        assert_eq!(e.field("paid").unwrap().column, "PAGATO");
+        assert!(e.field("scratch").unwrap().transient);
     }
 
     #[test]

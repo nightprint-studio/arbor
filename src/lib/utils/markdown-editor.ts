@@ -73,9 +73,10 @@ import {
   indentOnInput,
 } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
+import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search';
 import { createFindPanel } from '$lib/components/shared/ui/code-editor/find-panel';
 import { findThemeSpec } from '$lib/components/shared/ui/code-editor/find-theme';
+import { tableFindHighlight } from '$lib/utils/markdown-table-find';
 import { tags as t } from '@lezer/highlight';
 
 // ─── Facets ─────────────────────────────────────────────────────────────
@@ -1437,6 +1438,14 @@ class TableWidget extends WidgetType {
   }
 
   private onCellKey(e: KeyboardEvent, el: HTMLElement, view: EditorView) {
+    // The editor ignores events that start inside a widget, so its own `Mod-f` never sees one typed in a
+    // cell: the find widget is opened from here, on the editor the table belongs to.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      e.stopPropagation();
+      openSearchPanel(view);
+      return;
+    }
     // Every one of these is a key the editor under the table would otherwise take.
     if (e.key === 'Tab') {
       e.preventDefault();
@@ -3004,6 +3013,7 @@ export function createMarkdownExtensions(
   return [
     markdownTheme,
     EditorView.theme(findThemeSpec),
+    tableFindHighlight(),
     search({
       top: true,
       createPanel: createFindPanel({ onFindInFiles: opts.onFindInFiles ?? undefined }),

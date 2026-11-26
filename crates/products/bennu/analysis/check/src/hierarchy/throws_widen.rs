@@ -50,51 +50,41 @@ pub fn throws_widen_errors_in(
     let bytes = source.as_bytes();
     let mut out = Vec::new();
     for &n in nodes {
-        // Only class/enum bodies can hold an overriding method with a supertype to compare against.
-        if matches!(n.kind(), "class_declaration" | "enum_declaration") {
-            check_type_widening(n, bytes, symbols, resolver, &mut out);
+        // Any shape that can override — a class, enum, record, interface or anonymous class — with the
+        // supertypes (the `extends` AND every `implements` / interface `extends`) to compare against.
+        // `java/lang/Object` is NOT among them: its overridable methods declare no checked `throws`, so it
+        // can never PERMIT a checked exception. No supertype resolves → nothing to flag.
+        if let Some((supers, body)) = crate::support::supertypes::override_site(n, bytes, symbols, resolver) {
+            check_type_widening(&supers, body, bytes, symbols, resolver, &mut out);
         }
     }
     out
 }
 
 fn check_type_widening(
-    n: Node,
+    supers: &[String],
+    body: Node,
     bytes: &[u8],
     symbols: &FileSymbols,
     resolver: &dyn TypeResolver,
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(body) = n.child_by_field_name("body") else { return };
-
-    // The type's direct supertypes to search for the overridden method. `java/lang/Object` is NOT
-    // added here (unlike the final-override check): Object's overridable methods declare no checked
-    // `throws`, so it can never PERMIT a checked exception — including it would only add SKIP-able
-    // noise, never a positive. We compare against the explicit `extends` chain (walked transitively
-    // by `for_each_supertype`). If the `extends` type doesn't resolve → no supers → nothing to flag.
-    // no `extends` → not an override → SKIP; unresolvable → SKIP.
-    let Some(sup) = crate::support::supertypes::superclass(n, bytes) else { return };
-    let Some(sup_bin) = crate::support::supertypes::binary(&sup.text, n, bytes, symbols, resolver) else {
+    if supers.is_empty() {
         return;
-    };
-
+    }
     // Each method declared directly in this type: if it has an explicit `throws` clause, does it widen?
-    let mut bc = body.walk();
-    for m in body.named_children(&mut bc) {
-        if m.kind() != "method_declaration" {
-            continue;
-        }
+    for m in crate::support::supertypes::declared_methods(body) {
         // static / private methods don't override — no super contract to widen. → SKIP.
         if has_keyword_modifier(m, bytes, "static") || has_keyword_modifier(m, bytes, "private") {
             continue;
         }
-        check_method_widening(m, &sup_bin, bytes, symbols, resolver, out);
+        check_method_widening(m, supers, bytes, symbols, resolver, out);
     }
 }
 
 fn check_method_widening(
     m: Node,
-    sup_bin: &str,
+    supers: &[String],
     bytes: &[u8],
     symbols: &FileSymbols,
     resolver: &dyn TypeResolver,
@@ -119,24 +109,26 @@ fn check_method_widening(
     // supertype hierarchy. `for_each_supertype` visits every KNOWN supertype without short-circuit.
     // We collect the throws lists of ALL matches so we can detect ambiguity.
     let mut matches: Vec<Vec<String>> = Vec::new();
-    for_each_supertype(resolver, sup_bin, &mut |_bn, cm| {
-        for sm in &cm.methods {
-            // Only a real, overridable instance method with the SAME signature is "the overridden
-            // method". A static / private one isn't overridden by an instance method; ctors never are.
-            let overridable = sm.kind == MemberKind::Method
-                && !sm.is_static
-                && sm.visibility != Visibility::Private
-                && sm.name != "<init>"
-                && sm.name != "<clinit>";
-            if !overridable || sm.name != name {
-                continue;
+    for sup_bin in supers {
+        for_each_supertype(resolver, sup_bin, &mut |_bn, cm| {
+            for sm in &cm.methods {
+                // Only a real, overridable instance method with the SAME signature is "the overridden
+                // method". A static / private one isn't overridden by an instance method; ctors never are.
+                let overridable = sm.kind == MemberKind::Method
+                    && !sm.is_static
+                    && sm.visibility != Visibility::Private
+                    && sm.name != "<init>"
+                    && sm.name != "<clinit>";
+                if !overridable || sm.name != name {
+                    continue;
+                }
+                let sm_params = member_param_binaries(sm);
+                if sm_params == params {
+                    matches.push(sm.throws.clone());
+                }
             }
-            let sm_params = member_param_binaries(sm);
-            if sm_params == params {
-                matches.push(sm.throws.clone());
-            }
-        }
-    });
+        });
+    }
 
     // No overridden method found → not (provably) an override → SKIP.
     if matches.is_empty() {

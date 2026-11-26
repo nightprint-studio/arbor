@@ -344,9 +344,118 @@ fn the_wire_names_are_the_ones_the_panel_reads() {
         assert!(json.get(key).is_some(), "missing `{key}`");
     }
     let column = &json["columns"][0];
-    for key in ["output", "verdict", "hops", "reads", "stopped"] {
+    for key in ["output", "verdict", "hops", "reads", "stopped", "computation"] {
         assert!(column.get(key).is_some(), "missing `columns[].{key}`");
     }
     assert_eq!(column["verdict"], "resolved");
-    assert_eq!(column["hops"][0]["isView"], true);
+    // The relation traced is not a hop: the chain opens on what it reads from, here a table.
+    assert_eq!(column["hops"][0]["relation"], "TAB_TIPI");
+    assert_eq!(column["hops"][0]["isView"], false);
+}
+
+// ── What to do about a computed column ───────────────────────────────────────────────────
+
+fn periods() -> Fake {
+    Fake::default()
+        .table("TAB_A", &["ID", "INIZIO"])
+        .table("TAB_B", &["ID", "FINE"])
+        .view(
+            "V1",
+            &["I", "F"],
+            "SELECT a.inizio AS i, b.fine AS f FROM tab_a a JOIN tab_b b ON b.id = a.id",
+        )
+        .view("V2", &["PERIODO", "INIZIO"], "SELECT v.i || '-' || v.f AS periodo, v.i AS inizio FROM v1 v")
+}
+
+fn computation(trace: &Trace) -> &Computation {
+    trace.computation.as_ref().unwrap_or_else(|| panic!("`{}` has no computation", trace.output))
+}
+
+#[test]
+fn a_computed_column_shows_its_expression_and_where_each_ingredient_is_stored() {
+    let traced = trace(&periods(), "V2", "PERIODO");
+    assert_eq!(traced.verdict, Verdict::Derived);
+    let c = computation(&traced);
+    assert_eq!(c.expression, "v.i || '-' || v.f");
+    assert_eq!(c.kind, picus_parse::prelude::ComputedKind::Concatenation);
+
+    // The ingredients are followed past the view they are named in, to the tables.
+    let bases: Vec<String> = traced.reads.iter().filter_map(|r| r.base.as_ref().map(|b| b.qualified())).collect();
+    assert_eq!(bases, ["TAB_A.INIZIO", "TAB_B.FINE"]);
+    assert_eq!(c.base_expression, "TAB_A.INIZIO || '-' || TAB_B.FINE");
+    assert_eq!(c.tables, ["TAB_A", "TAB_B"]);
+    assert!(c.query.starts_with("SELECT v.i || '-' || v.f AS PERIODO\nFROM v1 v"), "{}", c.query);
+    assert!(c.steps[0].contains("write the parts"), "{:?}", c.steps);
+}
+
+#[test]
+fn the_view_that_holds_the_expression_is_named_when_the_trail_passed_through_it() {
+    let catalogue = periods().view("V3", &["P"], "SELECT p.periodo AS p FROM v2 p");
+    let traced = trace(&catalogue, "V3", "P");
+    assert_eq!(traced.verdict, Verdict::Derived);
+    assert_eq!(computation(&traced).computed_in, "V2");
+    // Asked of V2 itself, the expression is the traced view's own: no other view to name.
+    assert_eq!(computation(&trace(&periods(), "V2", "PERIODO")).computed_in, "");
+}
+
+#[test]
+fn an_aggregate_says_there_is_nothing_to_write_to_and_names_the_rows_it_folds() {
+    let catalogue = Fake::default()
+        .table("ORDINI", &["CLIENTE", "IMPORTO"])
+        .view("V_TOT", &["CLIENTE", "TOTALE"], "SELECT t.cliente, sum(t.importo) AS totale FROM ordini t GROUP BY t.cliente");
+    let traced = trace(&catalogue, "V_TOT", "TOTALE");
+    let c = computation(&traced);
+    assert_eq!(c.kind, picus_parse::prelude::ComputedKind::Aggregate("SUM".into()));
+    assert_eq!(c.base_expression, "sum(ORDINI.IMPORTO)");
+    assert!(c.steps[0].contains("nothing to write to") && c.steps[0].contains("ORDINI"), "{:?}", c.steps);
+}
+
+#[test]
+fn a_literal_has_no_source_and_says_so() {
+    let catalogue = Fake::default().table("TAB_A", &["ID"]).view("V_K", &["K"], "SELECT 'x' AS k FROM tab_a a");
+    let traced = trace(&catalogue, "V_K", "K");
+    assert_eq!(traced.verdict, Verdict::Derived);
+    let c = computation(&traced);
+    assert!(c.tables.is_empty());
+    assert!(c.steps[0].contains("nothing to recover"), "{:?}", c.steps);
+}
+
+#[test]
+fn an_ingredient_that_is_computed_itself_is_flagged_rather_than_chased_for_ever() {
+    let catalogue = periods().view("V4", &["X"], "SELECT p.periodo || '!' AS x FROM v2 p");
+    let traced = trace(&catalogue, "V4", "X");
+    let ingredient = &traced.reads[0];
+    assert!(ingredient.computed && ingredient.base.is_none(), "{ingredient:?}");
+    assert!(computation(&traced).steps.iter().any(|s| s.contains("itself computed")), "{:?}", computation(&traced).steps);
+}
+
+#[test]
+fn an_ingredient_that_cannot_be_followed_is_listed_by_name_in_the_steps() {
+    let catalogue = Fake::default().view("V_X", &["V"], "SELECT upper(g.nome) AS v FROM sconosciuta g");
+    let traced = trace(&catalogue, "V_X", "V");
+    let c = computation(&traced);
+    assert_eq!(c.base_expression, "upper(g.nome)", "nothing to rewrite onto");
+    assert!(c.steps.iter().any(|s| s.contains("Not followed to a table")), "{:?}", c.steps);
+}
+
+#[test]
+fn a_union_with_a_computed_arm_is_computed_and_says_the_other_arms_may_differ() {
+    let catalogue = Fake::default()
+        .table("GARE", &["NGARA"])
+        .table("STORICO", &["NGARA"])
+        .view("V_U", &["N"], "SELECT ngara AS n FROM gare UNION SELECT upper(ngara) AS n FROM storico");
+    let traced = trace(&catalogue, "V_U", "N");
+    assert_eq!(traced.verdict, Verdict::Derived);
+    assert!(computation(&traced).steps[0].contains("UNION"), "{:?}", computation(&traced).steps);
+}
+
+#[test]
+fn the_computation_crosses_the_wire_with_the_names_the_panel_reads() {
+    let json = serde_json::to_value(trace(&periods(), "V2", "PERIODO")).unwrap();
+    let c = &json["computation"];
+    for key in ["expression", "kind", "computedIn", "baseExpression", "query", "tables", "steps"] {
+        assert!(c.get(key).is_some(), "missing `computation.{key}`");
+    }
+    assert_eq!(c["kind"]["kind"], "concatenation");
+    assert_eq!(json["reads"][0]["base"]["relation"], "TAB_A");
 }

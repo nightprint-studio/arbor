@@ -10,7 +10,7 @@
 
 <div class="section-header">
   <h2>Folding</h2>
-  <p>Code-folding behaviour in the editor gutter.</p>
+  <p>Code-folding behaviour in the editor gutter. Folding the import block of a Java file is under <strong>Java › Editor aids</strong>.</p>
 </div>
 <div class="card">
   <div class="card-section-title"><FoldVertical size={12} /> Regions</div>
@@ -21,8 +21,8 @@
     <Toggle checked={s.foldBlockComments} disabled={!s.foldingEnabled}
             onchange={(v) => s.setFoldBlockComments(v)} ariaLabel="Fold block comments by default" />
   </FormRow>
-  <FormRow label="Fold imports by default" description="Collapse the import block to import … when a file opens. What you change stays until you close the tab.">
-    <Toggle checked={s.foldImports} disabled={!s.foldingEnabled}
-            onchange={(v) => s.setFoldImports(v)} ariaLabel="Fold imports by default" />
+  <FormRow label="Fold subqueries and CTEs in SQL files" description="Also offer a fold arrow for multi-line subqueries and WITH … AS ( … ) bodies in .sql files. Functions, views, triggers and BEGIN … END blocks always fold.">
+    <Toggle checked={s.foldSqlNestedQueries} disabled={!s.foldingEnabled}
+            onchange={(v) => s.setFoldSqlNestedQueries(v)} ariaLabel="Fold subqueries and CTEs in SQL files" />
   </FormRow>
 </div>

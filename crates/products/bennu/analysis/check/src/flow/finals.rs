@@ -548,28 +548,29 @@ pub fn final_override_errors_in(
     let bytes = source.as_bytes();
     let mut out = Vec::new();
     for &n in nodes {
-        if matches!(n.kind(), "class_declaration" | "enum_declaration") {
-            check_type_final_overrides(n, bytes, symbols, resolver, &mut out);
+        // A class, enum, record or anonymous class; an interface declares no `final` method to collide with.
+        if n.kind() == "interface_declaration" {
+            continue;
+        }
+        if let Some((declared, body)) = crate::support::supertypes::override_site(n, bytes, symbols, resolver) {
+            // Plus `java/lang/Object` — whose `final` methods (`wait`, `getClass`, …) apply to every class even
+            // with no explicit `extends`.
+            let mut supers: Vec<String> = vec!["java/lang/Object".to_string()];
+            supers.extend(declared);
+            check_type_final_overrides(&supers, body, bytes, symbols, resolver, &mut out);
         }
     }
     out
 }
 
 fn check_type_final_overrides(
-    n: Node,
+    supers: &[String],
+    body: Node,
     bytes: &[u8],
     symbols: &FileSymbols,
     resolver: &dyn TypeResolver,
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(body) = n.child_by_field_name("body") else { return };
-
-    // Supertypes to scan: the explicit `extends` (if resolvable) plus `java/lang/Object` — whose
-    // `final` methods (`wait`, `getClass`, …) apply to every class even with no explicit `extends`.
-    let mut supers: Vec<String> = vec!["java/lang/Object".to_string()];
-    supers.extend(crate::support::supertypes::superclass(n, bytes).and_then(|sup| {
-        crate::support::supertypes::binary(&sup.text, n, bytes, symbols, resolver)
-    }));
 
     // name → the erased parameter-type lists of the inherited methods an override would collide
     // with: `final` ones, `static` ones (an instance method cannot override those) and instance ones
@@ -578,11 +579,13 @@ fn check_type_final_overrides(
     let mut final_methods: HashMap<String, Vec<Vec<String>>> = HashMap::new();
     let mut static_methods: HashMap<String, Vec<Vec<String>>> = HashMap::new();
     let mut instance_methods: HashMap<String, Vec<Vec<String>>> = HashMap::new();
-    for sup in &supers {
+    for sup in supers {
         for_each_supertype(resolver, sup, &mut |_bn, cm| {
             for m in &cm.methods {
+                // A `static` interface method is not inherited by what implements the interface.
                 let inherited = m.kind == MemberKind::Method
                     && !matches!(m.visibility, Visibility::Private | Visibility::Package)
+                    && !(cm.flags.is_interface && m.is_static)
                     && m.name != "<init>"
                     && m.name != "<clinit>";
                 if !inherited {
@@ -603,9 +606,8 @@ fn check_type_final_overrides(
     }
 
     // Each method declared directly in this type: does it collide with a collected one?
-    let mut bc = body.walk();
-    for m in body.named_children(&mut bc) {
-        if m.kind() != "method_declaration" || has_visibility(m, bytes, "private") {
+    for m in crate::support::supertypes::declared_methods(body) {
+        if has_visibility(m, bytes, "private") {
             continue; // a private method overrides and hides nothing
         }
         let Some(name_node) = m.child_by_field_name("name") else { continue };

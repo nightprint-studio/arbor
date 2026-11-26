@@ -89,12 +89,18 @@ pub(crate) fn spells_its_type(node: Node) -> bool {
 /// lexically, through the enclosing blocks and the enclosing method's or lambda's parameters; a
 /// field, or a name nothing encloses, answers `false`.
 pub(crate) fn names_a_declared_object(node: Node, bytes: &[u8]) -> bool {
+    names_a_declared_type(node, bytes, &["Object", "java.lang.Object"])
+}
+
+/// Whether `node` is a local or a parameter whose declaration spells exactly one of `spellings` (no array dimensions) — the
+/// same lexical search as [`names_a_declared_object`], for any type a check wants to be sure of.
+pub(crate) fn names_a_declared_type(node: Node, bytes: &[u8], spellings: &[&str]) -> bool {
     if node.kind() != "identifier" {
         return false;
     }
     let Ok(name) = node.utf8_text(bytes) else { return false };
     let is_object = |ty: Option<Node>| {
-        ty.and_then(|t| t.utf8_text(bytes).ok()).is_some_and(|t| matches!(t.trim(), "Object" | "java.lang.Object"))
+        ty.and_then(|t| t.utf8_text(bytes).ok()).is_some_and(|t| spellings.contains(&t.trim()))
     };
     let declares = |declaration: Node| {
         let mut c = declaration.walk();

@@ -107,9 +107,13 @@ export interface EntityCheck {
   problems: EntityProblem[];
 }
 
-/** The table an entity is stored in: `@Table(name)` when written, else the snake-cased class name. */
+/**
+ * The table an entity is stored in: `@Table(name)` when written, else the snake-cased class name —
+ * of the class that owns the table. A subclass in a single-table hierarchy has no table of its own,
+ * so the name it would default to (`VWsCataloghiEntity`) is not one the database has.
+ */
 export function tableNameOf(entity: PersistenceEntity): string {
-  return entity.table || toSnake(entity.simple);
+  return entity.table || toSnake(entity.table_owner || entity.simple);
 }
 
 function columnNameOf(field: PersistenceField): string {
@@ -124,7 +128,7 @@ function compareFields(entity: PersistenceEntity, table: TableInfo): EntityProbl
   // Whether every column an entity can own has been accounted for. When something might own a column
   // this check cannot name — an embedded object, a foreign key whose name is neither written nor
   // guessable — "this column is not mapped" would be a claim it cannot make, so it is not made.
-  let canListUnmapped = true;
+  let canListUnmapped = !entity.table_shared;
 
   for (const field of entity.fields) {
     if (field.embedded) {
@@ -205,4 +209,70 @@ export function checkEntities(entities: PersistenceEntity[], tables: TableInfo[]
       const real = problems.some((p) => p.kind !== 'unmapped-column');
       return { entity, tableName, table, status: real ? ('drift' as const) : ('ok' as const), problems };
     });
+}
+
+/** Where `word` stands in `line` as a whole identifier (not inside a longer one), or -1. */
+function wholeWordAt(line: string, word: string): number {
+  const isId = (ch: string | undefined) => !!ch && /[A-Za-z0-9_$]/.test(ch);
+  let from = 0;
+  for (;;) {
+    const at = line.indexOf(word, from);
+    if (at < 0) return -1;
+    if (!isId(line[at - 1]) && !isId(line[at + word.length])) return at;
+    from = at + 1;
+  }
+}
+
+/** One finding as the editor draws it: a span in UTF-8 bytes of the entity's own file. */
+export interface EntityLint {
+  from: number;
+  to: number;
+  severity: 'warning';
+  message: string;
+  code: string;
+}
+
+/**
+ * The drift findings of the entity declared in a file, as squiggles on its fields.
+ *
+ * The Database window already lists them; a mapping that does not match the schema is a fact about
+ * a FIELD, so it has to be where the field is. `line` is the field's 1-based line; the span is the
+ * field's own name when it is on that line, else the line without its indentation.
+ *
+ * Only what has a field to point at: an unmapped column belongs to no line and stays in the window.
+ * Warnings, not errors — the comparison is loose by design (see the top of this file), and it judges
+ * a project against whatever database it is paired with.
+ */
+export function entityLint(checks: EntityCheck[], text: string, isThisFile: (entityFile: string) => boolean): EntityLint[] {
+  const mine = checks.filter((c) => isThisFile(c.entity.file));
+  if (mine.length === 0) return [];
+  const encoder = new TextEncoder();
+  const lines = text.split('\n');
+  // Byte offset of each line start, built once.
+  const starts: number[] = [];
+  let at = 0;
+  for (const l of lines) {
+    starts.push(at);
+    at += encoder.encode(l).length + 1;
+  }
+  const out: EntityLint[] = [];
+  for (const c of mine) {
+    for (const p of c.problems) {
+      if (p.kind === 'unmapped-column' || !p.line || p.line < 1 || p.line > lines.length) continue;
+      const line = lines[p.line - 1].replace(/\r$/, '');
+      const name = p.message.split(/\s|→|:/)[0];
+      const col = name ? wholeWordAt(line, name) : -1;
+      const startChar = col >= 0 ? col : line.length - line.trimStart().length;
+      const endChar = col >= 0 ? col + name.length : line.trimEnd().length;
+      const base = starts[p.line - 1];
+      out.push({
+        from: base + encoder.encode(line.slice(0, startChar)).length,
+        to: base + encoder.encode(line.slice(0, endChar)).length,
+        severity: 'warning',
+        message: `Database: ${p.message}`,
+        code: p.kind === 'missing-column' ? 'db-missing-column' : 'db-type-mismatch',
+      });
+    }
+  }
+  return out;
 }

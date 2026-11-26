@@ -6,7 +6,7 @@
 
 import type { EditorView } from '@codemirror/view';
 import { highlightSnippet, renderTokens } from '$lib/components/shared/ui/code-editor/highlight';
-import type { CommandAsk, CommandHint, CommandReason, CommandWord } from '$lib/ipc/bennu/commands';
+import type { CommandAsk, CommandDocHit, CommandHint, CommandReason, CommandWord } from '$lib/ipc/bennu/commands';
 import { cost, level, percent } from './command-text';
 import { commandIconElement } from './command-icon';
 
@@ -25,7 +25,8 @@ export function kbd(...keys: string[]): HTMLElement {
 
 export interface Field {
   root: HTMLElement;
-  input: HTMLInputElement;
+  /** A text area sized to its content (`field-sizing: content`): it widens with the command, then wraps. */
+  input: HTMLTextAreaElement;
   mirror: HTMLElement;
   state: HTMLElement;
   /** The words that finish the one typed, or the commands that fit the caret: under the field. */
@@ -42,10 +43,11 @@ export function buildField(placeholder: string): Field {
   const wrap = el('span', 'cm-sc-wrap');
   const mirror = el('span', 'cm-sc-mirror');
   mirror.setAttribute('aria-hidden', 'true');
-  const input = el('input', 'cm-sc-input');
-  input.type = 'text';
+  const input = el('textarea', 'cm-sc-input');
+  input.rows = 1;
   input.spellcheck = false;
   input.autocomplete = 'off';
+  input.setAttribute('aria-autocomplete', 'list');
   input.placeholder = placeholder;
   input.setAttribute('aria-label', 'Comando');
   wrap.append(mirror, input);
@@ -54,6 +56,16 @@ export function buildField(placeholder: string): Field {
   hints.setAttribute('role', 'listbox');
   root.append(icon, wrap, state, hints);
   return { root, input, mirror, state, hints };
+}
+
+/** Caps the field's width to what is left of the editor's line from where it starts, so a long command wraps inside the
+ *  view instead of running off it. Called when the field opens and as it is typed in. */
+export function fitField(f: Field, content: HTMLElement): void {
+  const left = f.input.getBoundingClientRect().left;
+  const right = content.getBoundingClientRect().right;
+  // room for the state chip after the text, and a little air
+  const room = Math.floor(right - left - 64);
+  f.input.style.maxWidth = room > 200 ? `${room}px` : '';
 }
 
 /** The hints under the field, `selected` marked; `pick` runs on a click. */
@@ -110,6 +122,29 @@ export function ghostLine(view: EditorView, text: string, pos: number, indent: s
   renderTokens(code, text, highlightSnippet(view, pos, text));
   line.append(code);
   return line;
+}
+
+/** The sections of the manual that answer a question: page › heading and the lines that say most, `selected` marked when
+ *  `picking` (after ↵); a click opens one. */
+export function docsPanel(hits: CommandDocHit[], selected: number, picking: boolean, open: (i: number) => void): HTMLElement {
+  const p = el('div', 'cm-sc-panel cm-sc-docs');
+  p.append(el('div', 'cm-sc-title', 'Dalla documentazione'));
+  hits.forEach((h, i) => {
+    const row = el('button', `cm-sc-doc${i === selected ? ' cm-sc-sel' : ''}`);
+    row.type = 'button';
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(i === selected));
+    const head = el('div', 'cm-sc-doc-head');
+    head.append(el('span', 'cm-sc-doc-page', `${h.page} › `), el('b', '', h.title));
+    row.append(head, el('div', 'cm-sc-doc-snippet', h.snippet));
+    row.addEventListener('mousedown', (e) => { e.preventDefault(); open(i); });
+    p.append(row);
+  });
+  const keys = el('div', 'cm-sc-keys-row');
+  if (picking) keys.append(kbd('↑', '↓'), el('span', '', ' scegli  ·  '), kbd('↵'), el('span', '', ' apre la pagina  ·  '), kbd('Esc'), el('span', '', ' torna alla domanda'));
+  else keys.append(kbd('↵'), el('span', '', ' per scegliere  ·  '), kbd('Tab'), el('span', '', ' apre la prima'));
+  p.append(keys);
+  return p;
 }
 
 export function reasons(understood: string, why: CommandReason[], imports: string[]): HTMLElement {

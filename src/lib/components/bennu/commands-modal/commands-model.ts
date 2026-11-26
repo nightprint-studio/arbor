@@ -285,6 +285,8 @@ export function describeReply(reply: CommandReply | null): TryView {
       };
     case 'answer':
       return { tone: 'info', title: o.title, code: null, lines: o.lines };
+    case 'docs':
+      return { tone: 'info', title: 'From the documentation', code: null, lines: o.hits.map((h) => `${h.page} › ${h.title} — ${h.snippet}`) };
     case 'silent':
       return { tone: 'warning', title: o.why, code: null, lines: [...(o.hint ? [o.hint] : []), ...(o.chips.length ? [`try: ${o.chips.join(', ')}`] : [])] };
   }

@@ -110,6 +110,13 @@ pub fn constants_for<'a>(decls: &'a Decls, words: &[String], at: usize) -> (usiz
             .filter(|(_, k, _)| full(k))
             .filter_map(|(o, k, t)| decls.class(o).map(|c| (c, k.clone(), t.clone(), true)))
             .collect();
+        // the value an enum constant carries (`AMMINISTRATIVA("XXX")` for `xxx`): named in full as much as its name
+        for i in ix.by_value.get(&crate::decl::value_key(&joined)).into_iter().flatten() {
+            let (o, k, t) = &ix.entries[*i];
+            if let Some(c) = decls.class(o).filter(|c| !hits.iter().any(|h| h.0.name == c.name && h.1 == *k)) {
+                hits.push((c, k.clone(), t.clone(), true));
+            }
+        }
         if len == 1 || hits.is_empty() {
             hits.extend(tail_constants(decls, words, at, len));
         }
@@ -285,7 +292,38 @@ struct Binder<'a> {
     negatable: bool,
 }
 
+/// The fields a word names only roughly.
+enum Rough {
+    None,
+    One(usize),
+    /// Several, by name: the chips to choose from.
+    Many(Vec<String>),
+}
+
 impl Binder<'_> {
+    /// The field the word at `at` names roughly ([`words::names_roughly`]): a synonym, a start, one letter off. Never a word
+    /// that is a value (a constant, a flag's adjective), never while a text is being read, never a field already filled.
+    fn roughly_named(&self, slots: &[SlotDef], words: &[String], at: usize, inside: Option<usize>, b: &Bound) -> Rough {
+        let w = &words[at];
+        if w.chars().count() < 2 || w.chars().any(|c| c.is_ascii_digit()) || constants_for(self.decls, words, at).0 > 0 {
+            return Rough::None;
+        }
+        if slots.iter().any(|s| is_bool(&s.ty) && names(w, &s.name)) {
+            return Rough::None;
+        }
+        let cands: Vec<usize> = (0..slots.len())
+            .filter(|k| !negating(&slots[*k].name) && !b.set.contains_key(k))
+            .filter(|k| subwords(&slots[*k].name).iter().chain(&slots[*k].aliases).any(|p| words::names_roughly(w, p)))
+            .collect();
+        let cands = preferred(slots, cands, inside);
+        match cands.as_slice() {
+            [] => Rough::None,
+            [one] => Rough::One(*one),
+            many => Rough::Many(many.iter().map(|k| slots[*k].name.clone()).collect()),
+        }
+    }
+
+
     /// A field the command names without a value: a parameter in a method; in an expression the variable of its type — the
     /// one named like the field, else the only one, else a question.
     fn fill_missing(&self, s: &SlotDef, b: &mut Bound) -> Result<String, Part> {
@@ -433,8 +471,22 @@ impl Binder<'_> {
             // a field word: what follows is its value
             let lens: Vec<usize> = slots.iter().map(|x| if negating(&x.name) { 0 } else { named_by(words, i, x) }).collect();
             // the longest name said wins (`data creazione` over a slot called `data`)
-            let longest = lens.iter().copied().max().unwrap_or(0);
-            let named: Vec<usize> = (0..slots.len()).filter(|&k| longest > 0 && lens[k] == longest).collect();
+            let mut longest = lens.iter().copied().max().unwrap_or(0);
+            let mut named: Vec<usize> = (0..slots.len()).filter(|&k| longest > 0 && lens[k] == longest).collect();
+            // no field named exactly: one named roughly (`tipo` for `tipologia`), when the word is no value and only one fits
+            if named.is_empty() && !pending.is_some_and(|k| slots[k].ty == "String") {
+                match self.roughly_named(slots, words, i, inside, &b) {
+                    Rough::One(k) => {
+                        b.why.push(reason(format!("«{w}» letto come il campo {}", slots[k].label(slots)), 0.85));
+                        named = vec![k];
+                        longest = 1;
+                    }
+                    Rough::Many(names) => {
+                        return Err(Part::Silent(Silent::with_chips(format!("«{w}» può essere più campi: nominane uno"), "Quale campo?", names, w.clone()), None));
+                    }
+                    Rough::None => {}
+                }
+            }
             if let Some(&k) = preferred(slots, named, inside).first() {
                 let consumed = longest;
                 // a field named again (`direction snake direction south`, `message test message`): the same field

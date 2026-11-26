@@ -14,7 +14,7 @@ use tree_sitter::Node;
 use tree_sitter::Parser;
 
 use crate::support::nodes::simple_name;
-use crate::support::walk::hierarchy_has;
+use crate::support::walk::hierarchy_has_field;
 
 /// Parse `source` and flag accesses to non-existent fields on their inferred receiver types.
 pub fn unknown_fields(source: &str, resolver: &dyn TypeResolver) -> Vec<Diagnostic> {
@@ -90,10 +90,27 @@ fn check_access(
         ));
         return;
     }
-    // `arr.length` is a pseudo-field the JVM synthesises — never in the members list. Skip it wholesale
-    // (an array receiver has no `ClassMembers` anyway, but this is belt-and-braces + clearer intent).
-    if field_name == "length" || ty.is_array() {
+    // `arr.length` is the one field an array has, a pseudo-field the JVM synthesises — never in the
+    // members list. Any OTHER name on an array is absent for certain (`arr.size`, `arr.count`).
+    if ty.is_array() {
+        if field_name != "length" {
+            out.push(crate::engine::check_id::CheckId::UnknownField.at(
+                field,
+                format!("Cannot resolve field `{field_name}` in an array"),
+            ));
+        }
         return;
+    }
+    // `length` is judged like any field only on a receiver that SPELLS being a `String` — a literal, or a
+    // variable declared `String`: an inferred type that dropped its array depth would read `a.length`
+    // as a field of `String`, and that is the one mistake worth not making.
+    if field_name == "length" {
+        let string = ty.binary_name == "java/lang/String"
+            && (obj.kind() == "string_literal"
+                || crate::support::assignable::names_a_declared_type(obj, bytes, &["String", "java.lang.String"]));
+        if !string {
+            return;
+        }
     }
     // Only assert absence when we actually know the receiver type's members.
     if resolver.members_of(&ty.binary_name).is_none() {
@@ -111,7 +128,7 @@ fn check_access(
     {
         return;
     }
-    let has = hierarchy_has(resolver, &ty.binary_name, &|cm| {
+    let has = hierarchy_has_field(resolver, &ty.binary_name, &|cm| {
         cm.fields.iter().any(|m| m.name == field_name && m.kind == MemberKind::Field)
     });
     if !has {

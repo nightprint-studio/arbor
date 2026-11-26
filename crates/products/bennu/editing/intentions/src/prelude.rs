@@ -4,10 +4,11 @@
 //! `bennu_intentions::prelude::...`.
 
 // The aggregation seam the editor calls — every applicable intention at the caret.
-pub use crate::intentions::{intentions_at, Offer};
+pub use crate::intentions::{intentions_at, Offer, INTERFACE_DEFAULT_GETTERS, INTERFACE_GETTERS};
 
 // The individual transforms (also usable directly / from tests).
 pub use crate::import_class::{insert_import_edit, insert_static_import_edit};
+pub use crate::interface_fields::fields_to_getters;
 pub use crate::log_param::{parameterize_log_call, LogParamRewrite};
 pub use crate::np_equals::{np_safe_equals, EqualsSwap};
 pub use crate::simplify::{

@@ -103,12 +103,30 @@ export const FORMAT_OPTIONS: FormatOption[] = [
   int('blank_lines', ['blank_lines_after_header', 'After package and imports', 'Blank lines forced after the package line and after the import block. 0 leaves them as written.'], 0, 5),
   int('blank_lines', ['blank_lines_before_member', 'Before a member', 'Blank lines forced before a method, constructor, initializer or nested type that follows another member. 0 leaves them as written.'], 0, 5),
 
+  int('blank_lines', ['blank_lines_after_class_header', 'After the class header', 'Blank lines forced between a type’s opening brace and its first member. 0 leaves them as written.'], 0, 5),
+  int('blank_lines', ['blank_lines_after_static_fields', 'After static fields', 'Blank lines forced between the last static field and the instance field after it. 0 leaves them as written.'], 0, 5),
+
   // ── Braces
   choice('braces', ['brace_type', 'Type declarations', 'class, interface, enum and record bodies.'], BRACE_CHOICES),
   choice('braces', ['brace_method', 'Methods', 'Method, constructor and initializer bodies.'], BRACE_CHOICES),
   choice('braces', ['brace_block', 'Blocks', 'if, for, while, do, try, switch and synchronized blocks.'], BRACE_CHOICES),
   choice('braces', ['brace_continuation', 'else, catch, finally', 'Where else, catch, finally and the while of a do go relative to the closing brace.'], BRACE_CHOICES),
-  bool('braces', ['force_braces', 'Always use braces', 'Add braces around the single-statement body of an if, else, for or while.']),
+  bool('braces', ['force_braces', 'Always use braces', 'Add braces around the single-statement body of an if, else, for or while. The setting below does the same and can also remove them.']),
+  choice('braces', ['braces_single_statement', 'One-statement bodies', 'Braces around the body of an if, else, for or while that is a single statement. Removing them touches only a plain statement — never one with a comment, a declaration, or an if inside.'], [
+    { value: 'preserve', label: 'Keep' },
+    { value: 'add', label: 'Always braces' },
+    { value: 'remove', label: 'No braces' },
+  ]),
+  choice('braces', ['placement_single_statement', 'Body without braces', 'Where the statement of an if or loop without braces goes: beside its condition when it fits, or on the line below.'], [
+    { value: 'preserve', label: 'Keep' },
+    { value: 'same_line', label: 'Same line' },
+    { value: 'next_line', label: 'Next line' },
+  ]),
+  choice('braces', ['method_single_statement', 'One-statement methods', 'A method whose whole body is one statement: braces and statement on the signature’s line when it fits, or always below it.'], [
+    { value: 'preserve', label: 'Keep' },
+    { value: 'inline', label: 'On one line' },
+    { value: 'expanded', label: 'Always expanded' },
+  ]),
 
   // ── Spacing
   bool('spacing', ['normalize_spacing', 'Normalize spacing', 'Master switch for the rules below. Off, the spacing you wrote is left alone.']),

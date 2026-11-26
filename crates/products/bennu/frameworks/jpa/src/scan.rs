@@ -29,6 +29,7 @@ pub const JPA_MARKERS: &[&str] = &[
     "@ManyToMany",
     "@Query",
     "@NamedQuery",
+    "@NamedNativeQuery",
     "@Modifying",
     "persistence",  // javax.persistence / jakarta.persistence / persistence.xml
     "Repository",   // the un-annotated Spring Data interface

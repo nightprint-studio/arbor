@@ -33,7 +33,7 @@
     type ViewUpdate,
   } from '@codemirror/view';
   import { RangeSet, type ChangeSet, type Text } from '@codemirror/state';
-  import { indentUnit as cmIndentUnit, foldEffect, foldedRanges, unfoldEffect } from '@codemirror/language';
+  import { indentUnit as cmIndentUnit, foldAll, foldCode, foldEffect, foldedRanges, unfoldAll, unfoldCode, unfoldEffect } from '@codemirror/language';
   import { setDiagnostics as cmSetDiagnostics, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
   import { tooltip } from '$lib/actions/tooltip';
   import { openSearchPanel, searchPanelOpen, setSearchQuery, SearchQuery } from '@codemirror/search';
@@ -439,6 +439,10 @@
    *  are not worth recording: a tab left before its tree arrived would otherwise say "nothing is folded" and
    *  keep the imports expanded for good. */
   let foldsTouched = false;
+
+  /** Folds were restored at mount, before a provider's ranges (and the placeholders they carry) arrived: the
+   *  first answer closes them again so they read as the provider says, not as a bare `…`. */
+  let redrawFoldPlaceholders = false;
 
   /** The folded regions of the live document. */
   function foldedNow(): { from: number; to: number }[] {
@@ -938,6 +942,7 @@
     heldKey = stateKey;
     if (savedFolds && savedFolds.length) {
       const len = view.state.doc.length;
+      redrawFoldPlaceholders = true;
       try {
         view.dispatch({ effects: savedFolds.filter((r) => r.to <= len && r.from < r.to).map((r) => foldEffect.of(r)) });
       } catch { /* a stale range is not worth a broken tab */ }
@@ -1135,6 +1140,18 @@
   export function focus() { view?.focus(); }
 
   /**
+   * Fold or unfold from a command rather than from a key or the gutter — the palette's "Fold all" /
+   * "Unfold all" / "Fold this block" / "Unfold this block". `fold`/`unfold` act on the block at the caret.
+   * A no-op when folding is off or the language has nothing to fold.
+   */
+  export function runFold(action: 'fold' | 'unfold' | 'foldAll' | 'unfoldAll') {
+    if (!view) return;
+    const command = { fold: foldCode, unfold: unfoldCode, foldAll, unfoldAll }[action];
+    command(view);
+    view.focus();
+  }
+
+  /**
    * Ask for completions here, as an explicit request.
    *
    * Exported rather than left to the keymap alone: the host binds the shortcut through its own
@@ -1227,11 +1244,58 @@
     const len = view.state.doc.length;
     const from = Math.max(0, Math.min(b2u(startByte), len));
     const to = Math.max(from, Math.min(b2u(endByte), len));
-    view.dispatch({
-      changes: { from, to, insert: text },
-      selection: { anchor: from + text.length },
-    });
+    // An edit wholly BEFORE the caret (the `import …;` an Import-class hint adds at the top of the file)
+    // is not where the user is working: the caret just rides along with the text it shifts, and nothing
+    // scrolls. Anything else puts the caret after what was written, as before.
+    const { from: selFrom, to: selTo } = view.state.selection.main;
+    const wasCollapsed = collapsedImportBlock() !== null;
+    if (to < selFrom && to < selTo) {
+      view.dispatch({ changes: { from, to, insert: text }, scrollIntoView: false });
+    } else {
+      view.dispatch({
+        changes: { from, to, insert: text },
+        selection: { anchor: from + text.length },
+      });
+    }
+    if (wasCollapsed && from === to) joinCollapsedImports(from, text);
     view.focus();
+  }
+
+  /** The import block when it is collapsed right now: the fold whose first line is an `import`/`use`. */
+  function collapsedImportBlock(): { from: number; to: number } | null {
+    if (!view) return null;
+    const doc = view.state.doc;
+    let found: { from: number; to: number } | null = null;
+    foldedRanges(view.state).between(0, doc.length, (from, to) => {
+      if (!found && /^\s*(import|use)\b/.test(doc.lineAt(from).text)) found = { from, to };
+    });
+    return found;
+  }
+
+  /**
+   * A new `import` written next to a collapsed import block belongs to it. The fold covers the
+   * first import's keyword to the last import's end, so a line added just before or just after
+   * falls outside it and sits there, visible, above or below a block that was meant to be one line.
+   * (An import added in the middle is inside the fold and is carried by the fold's own mapping.)
+   */
+  function joinCollapsedImports(at: number, text: string) {
+    if (!view || !/^\s*(import|use)\b/.test(text)) return;
+    // The fold as the insertion left it: CodeMirror carried it through the change, so this is its real range.
+    const old = collapsedImportBlock();
+    if (!old) return;
+    const lead = text.length - text.trimStart().length;
+    let { from, to } = old;
+    if (at <= view.state.doc.lineAt(old.from).from) {
+      // Above the first import: the block now starts on the new line, at the end of its keyword.
+      const keyword = /^\w+/.exec(view.state.doc.sliceString(at + lead, at + lead + 12));
+      from = at + lead + (keyword ? keyword[0].length : 0);
+    } else if (at >= old.to) {
+      // Below the last import: the block now ends where the new statement does.
+      to = at + text.trimEnd().length;
+    } else {
+      return;
+    }
+    view.dispatch({ effects: [unfoldEffect.of(old), foldEffect.of({ from, to })] });
   }
 
   /**
@@ -1538,6 +1602,15 @@
         ranges.map((r) => ({ from: b2u(r.start), to: b2u(r.end), placeholder: r.placeholder })),
       ),
     });
+    if (redrawFoldPlaceholders && ranges.length) {
+      redrawFoldPlaceholders = false;
+      // Unfold + fold in one transaction: the placeholder is read when a fold is made, so a restored
+      // fold has to be made again once the provider's text exists. Same range, so nothing moves.
+      const again = foldedNow();
+      if (again.length) {
+        view.dispatch({ effects: again.flatMap((r) => [unfoldEffect.of(r), foldEffect.of(r)]) });
+      }
+    }
   }
 
   /**

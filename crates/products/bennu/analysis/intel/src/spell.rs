@@ -32,6 +32,9 @@ use tree_sitter::Node;
 /// Max suggestions computed per misspelled word.
 const MAX_SUGGESTIONS: usize = 5;
 
+/// The longest run of letters [`SpellEngine::is_compound_of_known`] will try to split.
+const MAX_COMPOUND_LEN: usize = 40;
+
 /// Sub-words shorter than this are skipped (too short to be a meaningful misspelling).
 const MIN_WORD_LEN: usize = 3;
 
@@ -358,6 +361,11 @@ impl SpellEngine {
     /// also try the lowercased form so a leading-cap sub-word (`Order`) checks against a
     /// lowercase stem.
     fn is_correct(&self, word: &str) -> bool {
+        self.is_known(word) || self.is_compound_of_known(word)
+    }
+
+    /// Whether the dictionaries (or the allow-lists) know `word` as one word.
+    fn is_known(&self, word: &str) -> bool {
         if is_tech_allowed(word) {
             return true;
         }
@@ -378,6 +386,38 @@ impl SpellEngine {
             }
         }
         false
+    }
+
+    /// A name written as one run of lowercase letters — `codiceoperatore`, `numeroplico` — has no
+    /// camelCase boundary to split at, so it reached the dictionary whole, never matched, and was
+    /// flagged: for legacy Italian code, most names. It is correct when it is **made of dictionary words**:
+    /// `codice` + `operatore`.
+    ///
+    /// Each piece has to be at least three letters and known on its own — shorter ones are too easy to
+    /// find in a Hunspell list, and a typo would then split into two "words" and pass. A name is
+    /// split only up to [`MAX_COMPOUND_LEN`] letters, and only when it is all letters.
+    fn is_compound_of_known(&self, word: &str) -> bool {
+        let lower = word.to_lowercase();
+        let chars: Vec<char> = lower.chars().collect();
+        if chars.len() < 6 || chars.len() > MAX_COMPOUND_LEN || !chars.iter().all(|c| c.is_alphabetic()) {
+            return false;
+        }
+        // `reach[i]`: the first `i` letters split into known pieces.
+        let mut reach = vec![false; chars.len() + 1];
+        reach[0] = true;
+        for end in 3..=chars.len() {
+            for start in 0..=end - 3 {
+                if reach[start] && {
+                    let piece: String = chars[start..end].iter().collect();
+                    self.is_known(&piece)
+                } {
+                    reach[end] = true;
+                    break;
+                }
+            }
+        }
+        // At least two pieces: the whole word was already tried by `is_known`.
+        reach[chars.len()]
     }
 
     /// Up to [`MAX_SUGGESTIONS`] corrections for `word` (from EN first, then IT). Empty
@@ -740,5 +780,23 @@ mod tests {
         let dict = Dictionary::new(aff, dic).expect("tiny dict");
         assert!(dict.check("hello"));
         assert!(!dict.check("helllo"));
+    }
+
+    /// One run of lowercase letters made of dictionary words is a correct name; a typo is not split into two
+    /// "words" to get past the check.
+    #[test]
+    fn a_name_written_as_one_run_of_known_words_is_correct() {
+        let dir = std::env::temp_dir().join(format!("bennu-spell-compound-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let engine = SpellEngine::new(&dir);
+        engine.add_custom_words(["codice", "operatore", "numero", "plico", "ab"].map(String::from));
+        assert!(engine.is_correct("codiceoperatore"));
+        assert!(engine.is_correct("numeroplicocodice"), "three pieces");
+        assert!(engine.is_correct("CodiceOperatore"), "case is not consulted");
+        // Not made of known words, or too short to trust.
+        assert!(!engine.is_correct("codiceoperatora"));
+        assert!(!engine.is_correct("codab"), "`ab` is under three letters");
+        assert!(!engine.is_correct("operatore1x"), "letters only");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

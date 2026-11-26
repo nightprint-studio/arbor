@@ -92,11 +92,12 @@
 <table>
   <thead><tr><th>The caret on</th><th>Opens</th></tr></thead>
   <tbody>
-    <tr><td><code>class="…"</code></td><td>The action class — a fully qualified name, or a Spring bean id resolved to its class</td></tr>
+    <tr><td><code>class="…"</code></td><td>The action class — a fully qualified name, or a Spring bean id resolved to its class. <kbd>Ctrl</kbd> + click does the same</td></tr>
     <tr><td><code>method="…"</code></td><td>That method, on the action class or on a project superclass that declares it. A wildcard like <code>method="&lbrace;1&rbrace;"</code> is left alone</td></tr>
     <tr><td><code>name="…"</code></td><td>The action class</td></tr>
   </tbody>
 </table>
+<p>An <code>&lt;action class="com.acme.Foo"&gt;</code> whose class does not exist in a package the project declares classes in gets a warning. A bare <code>class="openPage"</code> is a bean id and is not judged: an id can come from an <code>@Bean</code> method or a custom stereotype that no index lists.</p>
 
 <h2>Following the whole path</h2>
 <p>
@@ -141,6 +142,47 @@
   A name in a loop whose element type <em>could not</em> be resolved is one about which nothing is known, so nothing is said — "I cannot see that type" is no evidence a property
   is missing. Where the element type resolves, the check judges the name against every level of the stack.
 </Callout>
+
+<h3>Objects put on the session</h3>
+<p>
+  <code>#session.currentUser.name</code>, <code>#session['currentUser'].name</code> and <code>$&lbrace;sessionScope.currentUser.name&rbrace;</code> name an object the page never
+  declares: an action wrote it with <code>session.put("currentUser", user)</code>, <code>getSession().setAttribute(…)</code> or <code>ActionContext.getContext().getSession().put(…)</code>.
+  Bennu reads those writes from the project's Java, types the value, and walks the path like any other — go-to and hover on <code>name</code> land on that class. The request
+  scope works the same way (<code>#request</code>, <code>requestScope</code>, <code>request.setAttribute</code>).
+  Hover on the <em>key</em> itself shows its class and the line that writes it, and go-to on it opens that line in the Java. A page variable declared from the session —
+  <code>&lt;s:set var="helper" value="%&lbrace;#session.cart&rbrace;"/&gt;</code> — is typed the same way, so <code>helper.total</code> follows too.
+</p>
+<p>
+  The key is a string literal <em>or a constant</em> (<code>session.put(Costanti.DETT_ELENCHI, x)</code> — its value is read from the <code>static final String</code> or interface field that declares it). The receiver is
+  a session by its name (<code>session</code>, <code>getSession()</code>, <code>sessione</code>, <code>sessionMap</code>) or by how it is declared: an <code>HttpSession</code> variable, one initialised from
+  <code>getSession()</code>, or — in a class that <code>implements SessionAware</code> — its <code>Map</code> fields. A plain <code>Map</code> called <code>cache</code> is not a session. A bare
+  <code>$&lbrace;user&rbrace;</code> is not read, because EL searches page, request, session and application in turn. A write whose value's type cannot be inferred still shows where the key is written, on hover and go-to.
+</p>
+<Callout variant="info" title="One key, two objects">
+  The same key is often a different object in another flow. When every write agrees, the class is known and nothing is asked. When they disagree, a
+  <strong>Session types</strong> menu appears in the toolbar of that page, listing each class with the line that writes it — those written by the page's own action first — and
+  your choice is remembered for the page. Until you choose, the key stays untyped and nothing is reported about it.
+</Callout>
+
+<h3>A helper declared in each branch</h3>
+<p>
+  A page often declares the same helper in each branch of an <code>&lt;s:if&gt;</code> / <code>&lt;s:else&gt;</code> (or <code>&lt;c:choose&gt;</code>), each from a different session
+  attribute, and uses it below. Which declaration a reference means is, in order: <strong>your pick</strong> for that name on that page; else, among the declarations the page's
+  action <em>can reach</em>, the one nearest above the reference; else the first.
+</p>
+<p>
+  <em>Can reach</em> is read from the branch's test when it is a plain property of the action: a test the action has no property for is false in OGNL, so that branch is never
+  taken; a getter that only ever answers <code>return true;</code> (or <code>false</code>) settles it the other way, and an <code>&lt;s:else&gt;</code> is the complement of the chain
+  above it. Anything with an operator is left undecided and the declaration stays a candidate. Pick the page's action in the toolbar first — it is what the branches are judged against.
+</p>
+<p>
+  When the names still say two classes, a <strong>Page variables</strong> menu appears in the toolbar, listing each declaration with its class and line (those the action does not take are
+  marked). Hover, go-to and the check read the one you choose.
+</p>
+<p>
+  On a variable declared from a session or request attribute, a property that its class does not have — <code>%&lbrace;#helper.campoo&rbrace;</code> — is a warning. A class whose accessors Lombok writes
+  (<code>@Data</code>, <code>@Getter</code>, <code>@Value</code>) is not judged: its getters are not in the text.
+</p>
 
 <h3>Included fragments</h3>
 <p>

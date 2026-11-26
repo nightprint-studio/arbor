@@ -484,6 +484,33 @@ export function sqlStatements(sql: string, dialect: Dialect): Promise<StatementS
   return picus('picus_sql_statements', { sql, dialect });
 }
 
+/** What a fold is, for the wording of its placeholder. */
+export type SqlFoldKind =
+  | 'routine' | 'trigger' | 'view' | 'table' | 'index' | 'package' | 'type'
+  | 'block' | 'doBlock' | 'subquery' | 'cte';
+
+/** One collapsible region of a SQL buffer, as `picus-parse` reads it from the syntax tree. */
+export interface SqlFoldRegion {
+  /** First hidden **byte** of the text that was sent. */
+  start: number;
+  /** One past the last hidden byte. */
+  end: number;
+  kind: SqlFoldKind;
+  /** What the placeholder says about the hidden text; empty when there is nothing to add. */
+  label: string;
+  /** How many line breaks the fold hides. */
+  lines: number;
+}
+
+/**
+ * Where a SQL buffer can be collapsed — object definitions, blocks and, with `nested`,
+ * multi-line subqueries and CTE bodies. Offsets are bytes of `sql`, so send the text the way the
+ * editor holds it (line breaks as `\n`). Never throws on half-typed SQL: it just folds less.
+ */
+export function sqlFolds(sql: string, nested: boolean): Promise<SqlFoldRegion[]> {
+  return picus('picus_sql_folds', { sql, nested });
+}
+
 /** Open a relation's rows as a held result — the table tab's Data view. */
 export function openRelation(
   connectionId: string,

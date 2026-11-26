@@ -870,6 +870,10 @@ pub struct PropertyLintHit {
     pub name: String,
     /// The resolved action class simple-name the property was checked against (for the message).
     pub action: String,
+    /// What `action` is: empty for an action, `variable` for the class a page variable stands for — the
+    /// message names the one it is.
+    #[serde(default)]
+    pub kind: String,
 }
 
 // ── index stats (index inspector) ─────────────────────────────────────────────

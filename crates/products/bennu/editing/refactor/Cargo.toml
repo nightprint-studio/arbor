@@ -5,7 +5,7 @@ edition.workspace      = true
 rust-version.workspace = true
 license.workspace      = true
 authors.workspace      = true
-description  = "Java refactorings as pure source transforms over a tree-sitter parse: extract method, extract variable and constant, inline variable, inline method. Each one plans before it edits and refuses with a reason rather than producing code that does not compile."
+description  = "Java refactorings as pure source transforms over a tree-sitter parse: extract method, extract variable and constant, inline variable, inline method, extract interface. Each one plans before it edits and refuses with a reason rather than producing code that does not compile."
 
 [dependencies]
 # The Java grammar (one pin for the workspace) and the declaration model the plans are read

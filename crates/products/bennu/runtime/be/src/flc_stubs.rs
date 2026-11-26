@@ -15,6 +15,57 @@ const MIN_TYPED: usize = 3;
 /// The `Object` methods have their own layer, which writes a body from the fields.
 const OBJECT_METHODS: [&str; 3] = ["equals", "hashCode", "toString"];
 
+/// The line holds only `@Override` (caret at its end), or the caret is on the empty line right under one: the name is not typed
+/// because it is not remembered, so the class is asked what it may still override — an abstract method it owes first.
+pub(crate) fn after_override(file: &str, source: &str, offset: usize) -> Option<Derived> {
+    if !source.is_char_boundary(offset) {
+        return None;
+    }
+    let line_start = source[..offset].rfind('\n').map_or(0, |p| p + 1);
+    let line_end = source[offset..].find('\n').map_or(source.len(), |p| offset + p);
+    if !source[offset..line_end].trim().is_empty() {
+        return None;
+    }
+    let before = &source[line_start..offset];
+    let typed = before.trim_start();
+    let indent = &before[..before.len() - typed.len()];
+    // where the annotation line starts, and whether it is above the line the caret is on
+    let (annotation_start, annotated) = if typed == "@Override" {
+        (line_start, false)
+    } else if typed.is_empty() {
+        let above = source[..line_start].trim_end_matches(['\n', '\r']);
+        let above_start = above.rfind('\n').map_or(0, |p| p + 1);
+        if above[above_start..].trim() != "@Override" {
+            return None;
+        }
+        (above_start, true)
+    } else {
+        return None;
+    };
+    // the annotation is blanked too: alone over nothing it would break the class around it
+    let mut clean = source.to_string();
+    clean.replace_range(annotation_start..line_end, &" ".repeat(line_end - annotation_start));
+    let caret = Caret { clean, source, line_start: annotation_start, indent, head: "", modifier: "", paren: false, annotated };
+    let tree = bennu_java::prelude::parse_java(&caret.clean)?;
+    let class = caret.class(&tree)?;
+    let options = crate::index_service::IndexService::global().overridable_at(file, &caret.clean, annotation_start);
+    unnamed(&caret, &class, &options)
+}
+
+/// What is offered when no name was typed: an abstract method (the compiler demands them), else the first overridable one.
+fn unnamed(caret: &Caret<'_>, class: &Class<'_>, options: &[Overridable]) -> Option<Derived> {
+    let mut candidates: Vec<&Overridable> = options
+        .iter()
+        .filter(|o| !OBJECT_METHODS.contains(&o.name.as_str()))
+        .filter(|o| !declares_with(class, &caret.clean, &o.name, o.params.len()))
+        .filter(|o| o.types.iter().all(|t| nameable(&caret.clean, t)))
+        .collect();
+    // the order of the popup: what the compiler demands, then the project's and libraries' own methods before the JDK's
+    candidates.sort_by_key(|o| o.preference());
+    let pick = *candidates.first()?;
+    Some(Derived { text: declaration(caret, pick), confidence: if pick.is_abstract { 0.85 } else { 0.6 } })
+}
+
 pub(crate) fn suggest(file: &str, source: &str, offset: usize) -> Option<Derived> {
     let caret = Caret::at(source, offset)?;
     if caret.modifier == "private" || typed(&caret).is_none() {
@@ -54,6 +105,11 @@ fn render(caret: &Caret<'_>, class: &Class<'_>, options: &[Overridable]) -> Opti
     if !pick.is_abstract && pick.name != name {
         return None;
     }
+    Some(Derived { text: declaration(caret, pick), confidence: if pick.is_abstract { 0.9 } else { 0.8 } })
+}
+
+/// The whole declaration of `pick` as it is written in the class: `@Override` (unless already above), signature, a body that compiles.
+fn declaration(caret: &Caret<'_>, pick: &Overridable) -> String {
     let unit = caret.unit();
     let params = pick.params.iter().map(|(ty, n)| format!("{ty} {n}")).collect::<Vec<_>>().join(", ");
     let throws = if pick.throws.is_empty() { String::new() } else { format!(" throws {}", pick.throws.join(", ")) };
@@ -67,8 +123,7 @@ fn render(caret: &Caret<'_>, class: &Class<'_>, options: &[Overridable]) -> Opti
         None => String::new(),
     };
     let annotation = if caret.annotated { String::new() } else { format!("@Override\n{}", caret.indent) };
-    let text = format!("{annotation}{visibility}{} {}({params}){throws} {{\n{body}{}}}", pick.return_type, pick.name, caret.indent);
-    Some(Derived { text, confidence: if pick.is_abstract { 0.9 } else { 0.8 } })
+    format!("{annotation}{visibility}{} {}({params}){throws} {{\n{body}{}}}", pick.return_type, pick.name, caret.indent)
 }
 
 /// The value that makes a body compile: `None` for `void`.
@@ -101,12 +156,7 @@ fn declares_with(class: &Class<'_>, source: &str, name: &str, arity: usize) -> b
 /// Whether the file can write the JVM binary name `t` short: it is a primitive, in `java.lang`, imported (alone or by its package),
 /// or in the file's own package.
 fn nameable(source: &str, t: &str) -> bool {
-    let outer = t.split('$').next().unwrap_or(t);
-    let Some((pkg, _)) = outer.rsplit_once('.') else { return true };
-    pkg == "java.lang"
-        || source.contains(&format!("import {outer};"))
-        || source.contains(&format!("import {pkg}.*;"))
-        || source.lines().any(|l| l.trim() == format!("package {pkg};"))
+    bennu_intel::prelude::missing_imports(source, &[t.to_string()]).is_empty()
 }
 
 #[cfg(test)]
@@ -145,6 +195,35 @@ mod tests {
         assert_eq!(d.text, "@Override\n    public int compareTo(Order other) {\n        return 0;\n    }");
         let d = at("public int compareTo(", &o).expect("offered with the parenthesis");
         assert!(d.text.starts_with("@Override\n    public int compareTo(Order other)"));
+    }
+
+    /// `before` is what precedes the caret in the body of `Order`: `    @Override`, or `    @Override\n    ` (the empty line under it).
+    fn after_at(before: &str, options: &[Overridable]) -> Option<Derived> {
+        let source = format!("package shop;\n\nclass Order {{\n    int total;\n\n{before}\n}}\n");
+        let offset = source.find(before)? + before.len();
+        let line_start = source[..offset].rfind('\n').map_or(0, |p| p + 1);
+        let typed = source[line_start..offset].trim_start();
+        let indent = &source[line_start..offset - typed.len()];
+        let annotated = typed.is_empty();
+        let annotation_start = if annotated { source[..line_start - 1].rfind('\n').map_or(0, |p| p + 1) } else { line_start };
+        let mut clean = source.clone();
+        clean.replace_range(annotation_start..offset, &" ".repeat(offset - annotation_start));
+        let caret = Caret { clean, source: &source, line_start: annotation_start, indent, head: "", modifier: "", paren: false, annotated };
+        let tree = parse_java(&caret.clean)?;
+        let class = caret.class(&tree)?;
+        unnamed(&caret, &class, options)
+    }
+
+    #[test]
+    fn nothing_typed_after_override_offers_an_abstract_method_first() {
+        let o = [option("handle", "void", &[], false, &[]), option("compareTo", "int", &[("Order", "other")], true, &["shop.Order"])];
+        let d = after_at("    @Override", &o).expect("offered on the annotation line");
+        assert_eq!(d.text, "@Override\n    public int compareTo(Order other) {\n        return 0;\n    }");
+        let d = after_at("    @Override\n    ", &o).expect("offered on the empty line under it");
+        assert!(d.text.starts_with("public int compareTo"), "the annotation is already there: {}", d.text);
+        let only = [option("handle", "void", &[], false, &[])];
+        assert!(after_at("    @Override", &only).expect("offered").text.contains("void handle()"));
+        assert!(after_at("    @Override", &[]).is_none(), "nothing to override");
     }
 
     #[test]

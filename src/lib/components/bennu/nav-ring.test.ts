@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_PLACES, NavHistory, lineEditsOf, mapLine, type NavPlace } from './nav-ring';
+import { MAX_PLACES, NavHistory, decodePlace, encodePlace, lineEditsOf, mapLine, type NavPlace } from './nav-ring';
 
 const at = (file: string, line: number, col = 1): NavPlace => ({ file, line, col });
 
@@ -192,5 +192,43 @@ describe('retain', () => {
     expect(h.recent.every((r) => r.file.startsWith('A/'))).toBe(true);
     h.retain(() => false);
     expect(h.canBack || h.hasEdits || h.recent.length > 0).toBe(false);
+  });
+});
+
+describe('persistence', () => {
+  it('a place survives its encoded form, Windows drive colon included', () => {
+    const p = at('C:/work/app/A.java', 120, 7);
+    expect(encodePlace(p)).toBe('120:7:C:/work/app/A.java');
+    expect(decodePlace(encodePlace(p))).toEqual(p);
+  });
+
+  it('an entry that is not a place is dropped', () => {
+    for (const bad of ['', 'A.java', '0:1:A.java', 'x:1:A.java', 42, null]) expect(decodePlace(bad)).toBeNull();
+  });
+
+  it('both stacks come back, and Back still walks them', () => {
+    const h = new NavHistory();
+    h.leave(at('A.java', 10));
+    h.leave(at('B.java', 20));
+    h.back(at('C.java', 30));
+    const restored = new NavHistory();
+    restored.restore(h.persisted());
+    expect(restored.snapshot()).toEqual(h.snapshot());
+    expect(restored.back(at('C.java', 30))).toEqual(at('A.java', 10));
+  });
+
+  it('reading a session that has none, or garbage, gives an empty history', () => {
+    const h = new NavHistory();
+    h.restore(undefined);
+    h.restore({ nav_back: ['nope', '3:1:A.java'] });
+    expect(h.snapshot().back).toEqual([at('A.java', 3)]);
+    expect(h.canForward).toBe(false);
+  });
+
+  it('a saved stack is capped like a live one', () => {
+    const h = new NavHistory();
+    h.restore({ nav_back: Array.from({ length: MAX_PLACES + 20 }, (_, i) => `${i + 1}:1:A.java`) });
+    expect(h.snapshot().back).toHaveLength(MAX_PLACES);
+    expect(h.snapshot().back[MAX_PLACES - 1].line).toBe(MAX_PLACES + 20);
   });
 });

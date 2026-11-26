@@ -45,7 +45,16 @@ pub fn declaration_errors_nodes(nodes: &[Node], source: &str) -> Vec<Diagnostic>
             "interface_declaration" => check_interface(n, bytes, &mut out),
             "record_declaration" => check_record(n, bytes, &mut out),
             "enum_declaration" => check_enum(n, bytes, &imports, &mut out),
-            "field_declaration" => check_field(n, bytes, &mut out),
+            "field_declaration" => {
+                check_field(n, bytes, &mut out);
+                if bennu_java::prelude::parent_of(n).is_some_and(|p| p.kind() == "interface_body") {
+                    check_interface_constant(n, bytes, &mut out);
+                }
+            }
+            "constant_declaration" => {
+                check_field(n, bytes, &mut out);
+                check_interface_constant(n, bytes, &mut out);
+            }
             "constructor_declaration" => check_constructor(n, bytes, &mut out),
             "annotation_type_declaration" => check_annotation_type(n, &mut out),
             "annotation_type_element_declaration" => check_annotation_element(n, &mut out),
@@ -357,6 +366,27 @@ fn check_field(n: Node, bytes: &[u8], out: &mut Vec<Diagnostic>) {
     check_disallowed(n, &mods, &["abstract", "synchronized", "native", "strictfp", "default", "sealed", "non-sealed"], "a field", out);
 }
 
+/// A field of an interface is a constant — implicitly `public static final` — so it must be given a
+/// value (javac: `= expected`) and cannot be `private` / `protected`.
+fn check_interface_constant(n: Node, bytes: &[u8], out: &mut Vec<Diagnostic>) {
+    let mods = modifier_keywords(n, bytes);
+    for hidden in ["private", "protected"] {
+        if mods.contains(&hidden) {
+            out.push(err(n, format!("Modifier `{hidden}` is not allowed on an interface field")));
+        }
+    }
+    let mut c = n.walk();
+    for d in n.named_children(&mut c).filter(|ch| ch.kind() == "variable_declarator") {
+        if d.child_by_field_name("value").is_none() {
+            let name = d.child_by_field_name("name").and_then(|id| id.utf8_text(bytes).ok()).unwrap_or("field");
+            out.push(err(
+                d,
+                format!("`{name}` is a constant of an interface (implicitly `static final`) and needs a value — javac: \"= expected\""),
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,6 +401,16 @@ mod tests {
     fn errs(src: &str) -> Vec<String> {
         let tree = parse(src);
         declaration_errors(tree.root_node(), src).into_iter().map(|d| d.message).collect()
+    }
+
+    #[test]
+    fn an_interface_field_needs_a_value_and_cannot_be_private() {
+        let e = errs("interface I { int x; String A = \"a\", b; }");
+        assert_eq!(e.iter().filter(|m| m.contains("needs a value")).count(), 2, "{e:?}");
+        assert!(errs("interface I { int X = 1; }").is_empty());
+        // A class field needs nothing, and a nested class inside an interface is a class.
+        assert!(errs("class C { int x; } interface I { class N { int y; } }").is_empty());
+        assert!(errs("interface I { private int X = 1; }").iter().any(|m| m.contains("private")));
     }
 
     #[test]

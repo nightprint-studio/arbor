@@ -21,6 +21,7 @@ import com.acme.model.Stato;
 public class BandoService
     implements Closeable, Serializable {
   private static final int[] LIMITS = {10,20,30,40,50};
+  private static final Logger log = LoggerFactory.getLogger(BandoService.class);
     @Inject private BandoDao dao;
     //keeps the last run
 
@@ -28,6 +29,9 @@ public class BandoService
   public List<String> titoliScaduti(Long idUtente, String filtro, boolean soloAperti, int massimo, Comparator<Bando> ordine) throws IOException, SQLException
   {
         if(idUtente==null) return List.of();
+    if (filtro == null) {
+      filtro = "";
+    }
     List<String> titoli = dao.findAll().stream().filter(b->b.getScadenza().isBefore(LocalDate.now())).map(Bando::getTitolo).sorted().collect(Collectors.toList());
     String etichetta = soloAperti ? "aperti" : filtro != null ? filtro : "tutti";
     if (idUtente > 0 && massimo > 0 && !titoli.isEmpty() && filtro != null && filtro.length() > 3 || soloAperti)
@@ -46,6 +50,9 @@ public class BandoService
         titoli = titoli.subList(0,Math.min(massimo,titoli.size()));
     }
     return titoli;
+  }
+  public int totale() {
+    return dao.count();
   }
   @Override public void close() { dao.close(); }
 }

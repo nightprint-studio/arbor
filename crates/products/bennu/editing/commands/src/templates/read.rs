@@ -92,6 +92,13 @@ fn names_page(shape: &Shape) -> bool {
     paging(&shape.method) || shape.slots.iter().any(|s| s.1 != PAGE && paging(&s.0))
 }
 
+/// A call that gives a page: its name or slots speak of one ([`names_page`]), or its result is a page (`Page<…>`,
+/// `PagedResult<…>`).
+fn says_page(shape: &Shape) -> bool {
+    let head = shape.ret.split('<').next().unwrap_or(&shape.ret);
+    names_page(shape) || subwords(head).iter().any(|w| PAGED.contains(&w.as_str()) || w == "paged")
+}
+
 /// The command's words that are a method's own: not a verb (`lista` does not say `list` over `search`), not the receiver's
 /// subject (`messaggi` names the service, not `findMessages` over `list`).
 /// And the words the project says the method with (its javadoc, the tests that call it) count the same.
@@ -178,7 +185,10 @@ pub(super) fn fill_shape(shape: &Shape, decls: &Decls, ctx: &Ctx, habits: &dyn H
         .chain(builder.into_iter().flat_map(|k| decls.builder_setters(&shape.slots[k].1[BUILDER.len()..]).unwrap_or_default().into_iter().map(|(n, _)| n.to_lowercase())))
         .collect();
     let starts_a_slot = |w: &str| w.chars().count() >= 4 && slot_names.iter().any(|n| n.starts_with(w));
-    let skipped: HashSet<String> = subject_of(&shape.receiver_type).into_iter().chain(method_words.filter(|w| !slot_words.contains(w) && !starts_a_slot(w))).collect();
+    // and the thing that comes back (`comunicazione` for an `Optional<Comunicazione>`): it says what is asked for, it is no
+    // value of a filter — a label of a constant saying it too would otherwise put a filter nobody asked for
+    let returned: Vec<String> = returned_element(&shape.ret).filter(|e| decls.class(e).is_some_and(|c| !c.is_enum())).map(subject_of).unwrap_or_default();
+    let skipped: HashSet<String> = subject_of(&shape.receiver_type).into_iter().chain(returned).chain(method_words.filter(|w| !slot_words.contains(w) && !starts_a_slot(w))).collect();
     let mut b = match builder {
         Some(k) => {
             if !others.is_empty() {
@@ -591,16 +601,13 @@ impl Templates {
             r.rejected.extend(off.iter().map(|f| (label(f.shape), "lancia un’eccezione se il valore manca, e il comando non lo chiede".to_string())));
             r.found = keep;
         }
-        // the number the subject is said in, for a search: one asked for, one answer; several, a list or a page
-        let numbered: Vec<(bool, Option<bool>)> = r.found.iter().map(|f| (subject_number(f.shape, tokens).unwrap_or(false), returns_many(&f.shape.ret))).collect();
-        if let Some(plural) = r.found.iter().find_map(|f| subject_number(f.shape, tokens)).filter(|_| action == Action::Find && tokens.iter().all(|w| !matches!(words::verb(w), Some(v) if v != Action::Find))) {
-            if numbered.iter().any(|n| n.1 == Some(plural)) && numbered.iter().any(|n| n.1 == Some(!plural)) {
-                let word = r.found.iter().find_map(|f| subject_word(f.shape, tokens)).unwrap_or_default();
-                let (keep, off): (Vec<Found>, Vec<Found>) = r.found.drain(..).partition(|f| returns_many(&f.shape.ret) != Some(!plural));
-                let why = if plural { format!("«{word}» è plurale: questa dà un solo risultato") } else { format!("«{word}» è singolare: questa dà più risultati") };
-                r.rejected.extend(off.iter().map(|f| (label(f.shape), why.clone())));
-                r.found = keep;
-            }
+        self.keep_by_number(&mut r, tokens, action);
+        // no page asked for: a call whose name or result says a page (`ricercaPaginata`, a `PagedResult<…>`) steps aside for
+        // one that gives everything — kept only when it is all there is
+        if !r.paged && r.found.iter().any(|f| !says_page(f.shape)) {
+            let (keep, off): (Vec<Found>, Vec<Found>) = r.found.drain(..).partition(|f| !says_page(f.shape));
+            r.rejected.extend(off.iter().map(|f| (label(f.shape), "dà una pagina, e il comando non la chiede".to_string())));
+            r.found = keep;
         }
         for f in r.found.iter_mut() {
             f.score = tuning.score(&f.features());
@@ -610,6 +617,32 @@ impl Templates {
         let mut codes: HashSet<String> = HashSet::new();
         r.found.retain(|f| codes.insert(fill(&write(f.shape, &f.b, &receiver(ctx, habits, &f.shape.receiver_type).0), &f.b.asks, &[])));
         r
+    }
+
+    /// The number the command asks for, for a search: a list verb (`lista`, `elenca`, `tutte le …`) or a plural subject wants
+    /// several — a list or a page, never the `Optional` of one; a singular subject with no list verb wants one. Only when
+    /// both kinds answer: a single kind is kept whatever the number (its doubt is the ranking's).
+    fn keep_by_number(&self, r: &mut Ranked, tokens: &[String], action: Action) {
+        let only_finding = tokens.iter().all(|w| !matches!(words::verb(w), Some(v) if v != Action::Find));
+        if action != Action::Find || !only_finding {
+            return;
+        }
+        let list_verb = words::asks_for_many(tokens);
+        let said = r.found.iter().find_map(|f| subject_number(f.shape, tokens));
+        let Some(plural) = (if list_verb { Some(true) } else { said }) else { return };
+        let many: Vec<Option<bool>> = r.found.iter().map(|f| returns_many(&f.shape.ret)).collect();
+        if !(many.contains(&Some(plural)) && many.contains(&Some(!plural))) {
+            return;
+        }
+        let word = r.found.iter().find_map(|f| subject_word(f.shape, tokens)).unwrap_or_default();
+        let why = match (list_verb, plural) {
+            (true, _) => "il comando chiede una lista: questa dà un solo risultato".to_string(),
+            (false, true) => format!("«{word}» è plurale: questa dà un solo risultato"),
+            (false, false) => format!("«{word}» è singolare: questa dà più risultati"),
+        };
+        let (keep, off): (Vec<Found>, Vec<Found>) = r.found.drain(..).partition(|f| returns_many(&f.shape.ret) != Some(!plural));
+        r.rejected.extend(off.iter().map(|f| (format!("{}.{}", f.shape.receiver_type, f.shape.method), why.clone())));
+        r.found = keep;
     }
 
     /// The call a statement's words describe, as a step the statement and the method around it are written from.
@@ -782,6 +815,10 @@ impl Templates {
         if all > 0 {
             why.push(reason(format!("{} usato {all} volte nel progetto{}", shape.method, if here > 0 { format!(", {here} in questo file") } else { String::new() }), 1.0));
         }
+        // a list asked for and only a call of one answering: written, but said, and less sure
+        if action == Action::Find && words::asks_for_many(tokens) && returns_many(&shape.ret) == Some(false) {
+            why.push(reason(format!("il comando chiede una lista, ma nessun metodo che ne dà una risponde: {} dà un solo risultato", shape.method), 0.6));
+        }
         let danger = action == Action::Delete && b.told.is_empty();
         if danger {
             why.push(reason("elimina TUTTO: nessun valore restringe il filtro", 0.5));
@@ -895,12 +932,15 @@ impl Templates {
 /// The command's word that names what the shape gives back (`messaggi` for a `List<Message>`): the number is the thing's,
 /// not the service's — a service is often named in the plural whatever its methods return.
 fn subject_word(shape: &Shape, tokens: &[String]) -> Option<String> {
-    let element = shape.ret.rsplit('<').next().unwrap_or(&shape.ret).trim_end_matches(['>', ']', '[']).trim();
-    if !element.starts_with(|c: char| c.is_ascii_uppercase()) {
-        return None;
-    }
-    let subject = subject_of(element);
+    let subject = subject_of(returned_element(&shape.ret)?);
     tokens.iter().find(|t| subject.iter().any(|s| names(t, s))).cloned()
+}
+
+/// The type a call gives back, inside its wrapper (`Comunicazione` of `Optional<Comunicazione>`, `PagedResult<Pratica>`, an
+/// array): `None` for a primitive or a lower-case name.
+fn returned_element(ret: &str) -> Option<&str> {
+    let element = ret.rsplit('<').next().unwrap_or(ret).trim_end_matches(['>', ']', '[']).trim();
+    element.starts_with(|c: char| c.is_ascii_uppercase()).then_some(element)
 }
 
 /// Whether the receiver is said in the plural.
@@ -914,6 +954,12 @@ pub fn returns_many(ret: &str) -> Option<bool> {
     let head = ret.split('<').next().unwrap_or(ret).trim();
     const MANY: &[&str] = &["List", "Set", "Collection", "Page", "Slice", "Stream", "Iterable", "Flux", "Iterator", "SortedSet", "Queue", "Deque"];
     if ret.ends_with("[]") || MANY.contains(&head) {
+        return Some(true);
+    }
+    // a project's own wrapper of several (`PagedResult<T>`, `PageDto<T>`, `ResultList<T>`, `ListaRisultati<T>`): generic, and
+    // its name says a page or a list
+    const MANY_WORDS: &[&str] = &["page", "paged", "pages", "pagina", "paginata", "paginato", "paginati", "list", "lista", "elenco", "slice", "collection", "results", "risultati", "items", "rows"];
+    if ret.contains('<') && subwords(head).iter().any(|w| MANY_WORDS.contains(&w.as_str())) {
         return Some(true);
     }
     if head == "Optional" || head == "Mono" {

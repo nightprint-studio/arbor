@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Corpus module at language level 8 WITH Lombok on the classpath and annotation processing on, holding the
+  MISTAKES that only exist because of Lombok: a `withX()` call on a class that never asked for `@With`, a
+  generated getter whose type does not fit the interface it implements. Each marked line is one javac error;
+  a Bennu miss is coverage, an error on a line javac did not mark is a false positive. The clean twin, with
+  the same shapes written correctly, is `lombok8`.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>dev.arbor.bennu.corpus</groupId>
+    <artifactId>bennu-check-corpus</artifactId>
+    <version>0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>corpus-lombok8bad</artifactId>
+
+  <properties>
+    <maven.compiler.release>8</maven.compiler.release>
+    <!-- Keep in step with LOMBOK_JAR in intel/tests/check_corpus.rs. -->
+    <lombok.version>1.18.34</lombok.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.projectlombok</groupId>
+      <artifactId>lombok</artifactId>
+      <version>${lombok.version}</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <!-- The aggregator turns processing off; Lombok IS the annotation processor here. -->
+          <proc>full</proc>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

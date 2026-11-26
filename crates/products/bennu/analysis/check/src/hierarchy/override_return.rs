@@ -41,36 +41,34 @@ pub fn override_return_errors_in(
     let bytes = source.as_bytes();
     let mut out = Vec::new();
     for &n in nodes {
-        if matches!(n.kind(), "class_declaration" | "enum_declaration") {
-            check_type(n, bytes, symbols, resolver, &mut out);
+        // Supertypes to scan: the explicit `extends` (if resolvable) + every `implements` interface. We do
+        // NOT seed `java/lang/Object` — its methods (`toString`/`equals`/…) are the covariant-legal cases a
+        // real override wants; only a declared supertype gives us a return type worth comparing. Resolved AT
+        // the declaration, so a name written inside it is read in that type's scope. Any shape that can
+        // override — class, enum, record, interface, anonymous class — is asked the same way.
+        if let Some((supers, body)) = crate::support::supertypes::override_site(n, bytes, symbols, resolver) {
+            check_body(&supers, body, bytes, symbols, resolver, &mut out);
         }
     }
     out
 }
 
-fn check_type(
-    n: Node,
+/// Judge each method of `body` against what the hierarchies of `supers` declare.
+fn check_body(
+    supers: &[String],
+    body: Node,
     bytes: &[u8],
     symbols: &FileSymbols,
     resolver: &dyn TypeResolver,
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(body) = n.child_by_field_name("body") else { return };
-
-    // Supertypes to scan: the explicit `extends` (if resolvable) + every `implements` interface. We do
-    // NOT seed `java/lang/Object` — its methods (`toString`/`equals`/…) are the covariant-legal cases a
-    // real override wants; only a declared supertype gives us a return type worth comparing.
-    // Resolved AT the class declaration, so a name written inside it is read in that class's scope.
-    // Without the node this asked the file at large, and a file that declares several types with
-    // several `Entry` in reach answered with whichever came first.
-    let supers = crate::support::supertypes::binaries(n, bytes, symbols, resolver);
     if supers.is_empty() {
         return;
     }
 
     // name → the set of (erased params, return binary) of overridable supertype methods.
     let mut inherited: HashMap<String, Vec<(Vec<String>, Returns)>> = HashMap::new();
-    for sup in &supers {
+    for sup in supers {
         for_each_supertype(resolver, sup, &mut |_bn, cm| {
             for m in &cm.methods {
                 let overridable = m.kind == MemberKind::Method
@@ -92,11 +90,7 @@ fn check_type(
         return;
     }
 
-    let mut bc = body.walk();
-    for m in body.named_children(&mut bc) {
-        if m.kind() != "method_declaration" {
-            continue;
-        }
+    for m in crate::support::supertypes::declared_methods(body) {
         if has_keyword(m, bytes, "static") || has_keyword(m, bytes, "private") {
             continue; // static / private methods don't override
         }
@@ -235,6 +229,21 @@ mod tests {
         let d = diags("class X extends NumericBase { public String getValue() { return \"\"; } }");
         assert_eq!(d.len(), 1, "{d:?}");
         assert!(d[0].contains("String") && d[0].contains("Number"), "{d:?}");
+    }
+
+    /// A record, an enum, an anonymous class and an interface override like a class does: a return type that
+    /// is no longer the inherited one is an error in each of them (and a legal one is not).
+    #[test]
+    fn records_enums_anonymous_classes_and_interfaces_are_judged_too() {
+        assert_eq!(diags("record R(int a) implements Producer { public int make() { return 0; } }").len(), 1);
+        assert_eq!(diags("enum E implements Producer { A; public int make() { return 0; } }").len(), 1);
+        assert_eq!(diags("class X { Object o = new Producer() { public int make() { return 0; } }; }").len(), 1);
+        assert_eq!(diags("interface I extends Producer { int make(); }").len(), 1);
+
+        assert!(diags("record R(int a) implements Producer { public String make() { return \"\"; } }").is_empty());
+        assert!(diags("enum E implements Producer { A; public String make() { return \"\"; } }").is_empty());
+        assert!(diags("class X { Object o = new Producer() { public String make() { return \"\"; } }; }").is_empty());
+        assert!(diags("interface I extends Producer { String make(); }").is_empty());
     }
 
     // ── negatives (must NEVER flag) ────────────────────────────────────────────

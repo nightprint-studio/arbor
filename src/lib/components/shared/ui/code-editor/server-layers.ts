@@ -18,7 +18,7 @@
 
 import { Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
-import { foldService } from '@codemirror/language';
+import { codeFolding, foldService } from '@codemirror/language';
 
 // ── document highlight ───────────────────────────────────────────────────────
 
@@ -167,6 +167,27 @@ export function serverFolding(): Extension {
     }),
   ];
 }
+
+/**
+ * `codeFolding()` options that draw the placeholder a provider gave a range (`FoldRange.placeholder`)
+ * in place of the bare `…`, so a collapsed block can say what it holds. A range without one keeps the
+ * default look. The text is read when the fold is made and kept with it, so a fold already closed does
+ * not change under a later answer.
+ */
+export const serverFoldPlaceholder: NonNullable<Parameters<typeof codeFolding>[0]> = {
+  preparePlaceholder(state, range) {
+    return state.field(foldField, false)?.find((r) => r.from === range.from)?.placeholder ?? '';
+  },
+  placeholderDOM(_view, onclick, prepared) {
+    const el = document.createElement('span');
+    el.className = 'cm-foldPlaceholder';
+    el.textContent = typeof prepared === 'string' && prepared ? prepared : '…';
+    el.title = 'Unfold';
+    el.setAttribute('aria-label', 'folded code');
+    el.onclick = onclick;
+    return el;
+  },
+};
 
 // ── unused declarations ──────────────────────────────────────────────────────
 

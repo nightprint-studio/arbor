@@ -222,6 +222,23 @@ impl Matcher {
         Self { needle, ci, whole_word: args.whole_word }
     }
 
+    /// Whether `text` can hold a match at all — one pass over the whole text, before any line is looked at.
+    ///
+    /// Most files of a project do not contain the query, and the per-line search lowers every line of a
+    /// file (an allocation each) to find that out. Asked of the text once instead, those files cost one
+    /// lowering and one substring search. Only ever a *necessary* condition: a text that passes still goes
+    /// line by line, which is where `whole_word` and the column are decided.
+    fn text_may_match(&self, text: &str) -> bool {
+        if self.needle.is_empty() {
+            return false;
+        }
+        if self.ci {
+            text.to_lowercase().contains(&self.needle)
+        } else {
+            text.contains(&self.needle)
+        }
+    }
+
     /// The byte offset of the first match of `needle` in `line`, or `None`. When
     /// case-insensitive, the search runs over a lowered copy of the line, but the returned
     /// offset is valid on the ORIGINAL line only when the lowering is length-preserving —
@@ -546,9 +563,13 @@ fn is_scannable(path: &Path) -> bool {
 /// Scan one file line-by-line for the matcher's needle, pushing each match into `sink` and
 /// flushing the batch at the end of the file (so its matches stream out together).
 fn scan_file(path: &Path, matcher: &Matcher, sink: &mut BatchSink) {
-    let Ok(source) = std::fs::read_to_string(path) else {
-        return; // unreadable / non-UTF-8 — skip
+    let Ok(bytes) = std::fs::read(path) else {
+        return; // unreadable — skip
     };
+    // Read the way the index reads a source: UTF-8 first, a legacy single-byte encoding when that fails. A
+    // Windows-1252 file with one accented letter used to be skipped whole, so a query that was plainly in
+    // the open file found nothing while every other query worked.
+    let source = crate::dep_classpath::jar_entry_text(&bytes);
     scan_text(&path.to_string_lossy().replace('\\', "/"), &source, matcher, sink);
 }
 
@@ -575,6 +596,9 @@ fn scan_text(id: &str, source: &str, matcher: &Matcher, sink: &mut BatchSink) {
 /// whether a text matched before deciding what the hits are filed under (a library class, whose
 /// view is written only when it does).
 fn line_hits(text: &str, matcher: &Matcher) -> Vec<(usize, usize, String)> {
+    if !matcher.text_may_match(text) {
+        return Vec::new();
+    }
     text.lines()
         .enumerate()
         .filter_map(|(idx, line)| {
@@ -606,6 +630,15 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_encoded_file_is_still_searched() {
+        // `caffè` in Windows-1252: not valid UTF-8, and the query is not the accented word.
+        let text = crate::dep_classpath::jar_entry_text(b"caff\xe8\nuse FooBar();\n");
+        let hits = line_hits(&text, &Matcher::new(&args("FooBar", false, true, false)));
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].0, 2);
+    }
+
+    #[test]
     fn each_source_says_which_halves_of_the_scan_run() {
         assert!(FindSources::Project.reads_project());
         assert!(!FindSources::Project.reads_dependencies());
@@ -614,6 +647,26 @@ mod tests {
         assert!(FindSources::Dependencies.reads_dependencies());
         // The case a `bool` could not express: the tree must NOT be walked at all.
         assert!(!FindSources::Dependencies.reads_project());
+    }
+
+    /// The whole-text pass only rules files OUT: what it lets through is still decided per line, so the
+    /// hits are exactly what the line-by-line search gave.
+    #[test]
+    fn the_whole_text_pass_skips_files_without_the_query_and_keeps_every_match() {
+        let ci = Matcher::new(&args("FooBar", false, false, false));
+        assert!(!ci.text_may_match("nothing here\nat all\n"));
+        assert!(ci.text_may_match("x\nuse foobar();\n"));
+        assert!(line_hits("nothing here\n", &ci).is_empty());
+        assert_eq!(line_hits("a\nuse foobar();\nb\nFOOBAR\n", &ci).iter().map(|h| h.0).collect::<Vec<_>>(), vec![2, 4]);
+
+        let exact = Matcher::new(&args("FooBar", false, true, false));
+        assert!(!exact.text_may_match("foobar"), "case-sensitive: the other case is not a candidate");
+        assert!(exact.text_may_match("a FooBar b"));
+
+        // A word-bounded query still needs the line pass: `Foo` is in `FooBar`, and is not a hit.
+        let word = Matcher::new(&args("Foo", false, true, true));
+        assert!(word.text_may_match("FooBar"));
+        assert!(line_hits("FooBar\n", &word).is_empty());
     }
 
     #[test]

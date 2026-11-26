@@ -394,9 +394,15 @@ pub fn parse_class_members(bytes: &[u8]) -> Result<ClassMembers, String> {
         parse_class(bytes).map_err(|e| format!("cafebabe parse failed: {e}"))?;
 
     let flags = decode_class_flags(&parsed);
+    // A bridge (or any synthetic method) is the compiler's own plumbing: javac emits one next to a
+    // covariant override (`sortBy(Sort)` returning the supertype's type) so that old callers still
+    // link. Source never names it, and keeping it makes the member list answer a call with the
+    // SUPERTYPE's return type — `query.sortBy(s)` read as `FluentQuery` instead of
+    // `FetchableFluentQuery`.
     let methods = parsed
         .methods
         .iter()
+        .filter(|m| !m.access_flags.contains(cafebabe::MethodAccessFlags::SYNTHETIC))
         .map(|m| decode_method(m, flags.is_interface))
         .collect();
     let fields = parsed.fields.iter().map(decode_field).collect();
@@ -954,6 +960,24 @@ mod tests {
         assert_eq!(max.visibility, Visibility::Public);
         assert_eq!(max.return_type.binary_name, "int");
         assert_eq!(max.kind, MemberKind::Field);
+    }
+
+    #[test]
+    fn a_covariant_overrides_bridge_method_is_not_a_member() {
+        let Ok(src) = resolve_jdk_classpath("21").or_else(|_| resolve_jdk_classpath("1.8")) else {
+            eprintln!("SKIP a_covariant_overrides_bridge_method_is_not_a_member: no JDK installed");
+            return;
+        };
+        let idx = SourceMemberIndex::new(src);
+        let sb = idx.members_of("java/lang/StringBuilder").unwrap();
+        // javac emits `Appendable append(CharSequence)` as a bridge next to the covariant
+        // `StringBuilder append(CharSequence)`; only the latter is something source can call.
+        let bridged: Vec<_> = sb
+            .methods
+            .iter()
+            .filter(|m| m.name == "append" && m.return_type.binary_name == "java/lang/Appendable")
+            .collect();
+        assert!(bridged.is_empty(), "bridge methods leaked into the member list");
     }
 
     #[test]

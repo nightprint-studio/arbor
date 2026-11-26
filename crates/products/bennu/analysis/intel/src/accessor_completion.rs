@@ -541,7 +541,7 @@ fn declares(decl: &TypeDecl, name: &str) -> bool {
 /// answer. The declaration NODE is returned rather than a boolean because that is what
 /// [`type_decl_at`] matches on: it keys the extracted model by the declaration's own start, so a
 /// descendant of it finds nothing.
-fn member_position_type<'t>(node: &Node<'t>) -> Option<Node<'t>> {
+pub(crate) fn member_position_type<'t>(node: &Node<'t>) -> Option<Node<'t>> {
     let mut cur = Some(*node);
     let mut in_body = false;
     while let Some(n) = cur {

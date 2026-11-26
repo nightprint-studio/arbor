@@ -100,6 +100,11 @@ pub struct AnnString {
     /// Byte span of the contents in the file.
     pub start: usize,
     pub end: usize,
+    /// Whether the literal is one operand of a `+` concatenation (`"'${" + KEY + "}'"`). Such a
+    /// literal is a FRAGMENT: its `${` may be closed by the next piece, so a check about the
+    /// text's own syntax (unclosed brace, unbalanced bracket) cannot judge it alone.
+    #[serde(default)]
+    pub fragment: bool,
 }
 
 /// One annotation written on a declaration.
@@ -1111,12 +1116,26 @@ fn collect_annotation_strings(node: &Node, bytes: &[u8], element: &str, out: &mu
     while let Some(n) = stack.pop() {
         if matches!(n.kind(), "string_literal" | "text_block") {
             if let Some((value, start, end)) = annotation_string_contents(&n, bytes) {
-                out.push(AnnString { element: element.to_string(), value, start, end });
+                let fragment = is_concatenation_operand(&n);
+                out.push(AnnString { element: element.to_string(), value, start, end, fragment });
             }
             continue;
         }
         push_named_children(&n, &mut stack);
     }
+}
+
+/// Whether `literal` is an operand of a `+` — directly, or through parentheses.
+fn is_concatenation_operand(literal: &Node) -> bool {
+    let mut cur = crate::parents::parent_of(*literal);
+    while let Some(p) = cur {
+        match p.kind() {
+            "parenthesized_expression" => cur = crate::parents::parent_of(p),
+            "binary_expression" => return true,
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// The contents of a `"…"` or `"""…"""` and their byte span — which is what a `${…}` or a `:param`

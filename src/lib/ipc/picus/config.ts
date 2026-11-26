@@ -47,12 +47,19 @@ export interface PicusQueryConfig {
   row_limit: number;
 }
 
+/** How the SQL editors behave. */
+export interface PicusEditorConfig {
+  /** Also fold multi-line subqueries and CTE bodies (object definitions and blocks always fold). */
+  fold_nested_queries: boolean;
+}
+
 /** Mirrors the BE `PicusConfig` (snake_case, section-for-section). */
 export interface PicusConfig {
   encoding: PicusEncodingConfig;
   writing: PicusWritingConfig;
   generation: PicusGenerationConfig;
   queries: PicusQueryConfig;
+  editor: PicusEditorConfig;
 }
 
 /** Read the typed picus config (BE returns defaults on a missing/corrupt file). */

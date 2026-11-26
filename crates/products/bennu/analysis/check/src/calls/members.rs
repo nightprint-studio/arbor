@@ -192,7 +192,11 @@ fn check_call(
     }
     // Shared, memoized hierarchy walk (see `InferCache::resolve_methods`): one traversal per
     // `(receiver type, method)` feeds this check + arity + argument-type, across every call site.
-    let res = cache.resolve_methods(resolver, &ty.binary_name, method);
+    //
+    // An ARRAY has the methods of `Object` (and `clone`), not those of its element: `names.length()` on a
+    // `String[]` must not be answered by `String.length()`.
+    let owner = if ty.dims > 0 && !is_type_ref { "java/lang/Object" } else { ty.binary_name.as_str() };
+    let res = cache.resolve_methods(resolver, owner, method);
     let has_super_child = {
         let mut cursor = n.walk();
         let found = n.children(&mut cursor).any(|child| child.kind() == "super");
@@ -204,7 +208,7 @@ fn check_call(
     if !has {
         out.push(crate::engine::check_id::CheckId::UnknownMember.at(
             name,
-            format!("Cannot resolve method `{method}` in `{}`", simple_name(&ty.binary_name)),
+            format!("Cannot resolve method `{method}` in `{}`", simple_name(owner)),
         ));
     } else if is_type_ref
         && res.complete

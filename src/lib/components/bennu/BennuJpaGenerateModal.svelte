@@ -36,7 +36,7 @@
   import { tooltip } from '$lib/actions/tooltip';
   import {
     Plus, Trash2, Search, Type, ListChecks, Box, FileText,
-    ArrowRight, ArrowLeft, ArrowLeftRight, Link2, Pencil, ListPlus, Archive, Layers, Zap, Bookmark,
+    ArrowRight, ArrowLeft, ArrowLeftRight, Link2, Pencil, ListPlus, Archive, Zap, Bookmark,
   } from 'lucide-svelte';
   import Modal from '$lib/components/shared/Modal.svelte';
   import ModalHeader from '$lib/components/shared/ModalHeader.svelte';
@@ -66,7 +66,6 @@
   import { projectStore } from '$lib/stores/bennu/project.svelte';
   import { bennuUiStore } from '$lib/stores/bennu/ui.svelte';
   import { toastStore } from '$lib/feedback/stores/toasts.svelte';
-  import { applyByteEdits } from './rename-apply';
   import { isSamePath } from '$lib/utils/paths';
   import { jpaActionSpec } from './jpa-actions';
   import { bennuPicusStore } from '$lib/stores/bennu/picus.svelte';
@@ -89,9 +88,6 @@
   let busy = $state(false);
 
   let base = $state('JpaRepository');
-  let projectionName = $state('');
-  let projectionFields = $state<string[]>([]);
-  let projectionNested = $state(false);
   let conditions = $state<JpaCondition[]>([]);
   let orders = $state<{ path: string; desc: boolean }[]>([]);
   /** Empty = the derived name. See the row that binds it. */
@@ -224,7 +220,7 @@
         if (!lifecycleEvent) lifecycleEvent = spec?.event || m.lifecycle[0]?.[0] || 'PrePersist';
       })
       .catch(() => {
-        model = { entities: [], repositories: [], subjects: [], keywords: [], lifecycle: [], relations: [] };
+        model = { entities: [], repositories: [], subjects: [], keywords: [], lifecycle: [], relations: [], queries: [] };
       });
   });
 
@@ -268,7 +264,6 @@
   $effect(() => {
     const e = entity;
     if (!e) return;
-    projectionName = `${e.simple}Summary`;
     resetSubjectFields();
     if (!entityRepos.some((r) => r.fqcn === repositoryFqcn)) {
       repositoryFqcn = entityRepos[0]?.fqcn ?? '';
@@ -279,7 +274,6 @@
    *  an entity change (a name written for one entity means nothing on another) and after *Add and
    *  continue*, which is the same situation: same target, next thing. */
   function resetSubjectFields() {
-    projectionFields = [];
     conditions = [];
     orders = [];
     assignments = [];
@@ -369,15 +363,6 @@
     const common = { root, entity: entityFqcn, open: openBuffer };
 
     if (s.form === 'repository') return { ...common, kind: 'repository', base };
-    if (s.form === 'projection') {
-      return {
-        ...common,
-        kind: 'projection',
-        name: projectionName,
-        fields: projectionFields,
-        repository: projectionNested ? repositoryFqcn : undefined,
-      };
-    }
     if (s.form === 'attribute') {
       if (!attrName.trim()) return null;
       return {
@@ -459,7 +444,7 @@
     return () => { cancelled = true; clearTimeout(t); };
   });
 
-  const writesFile = $derived(!!result?.file && !(body === 'projection' && projectionNested));
+  const writesFile = $derived(!!result?.file);
   const destination = $derived(
     writesFile && result?.file
       ? `new file · ${result.file[0].split('/').slice(-3).join('/')}`
@@ -519,11 +504,20 @@
         toastStore.show(`Created ${path.split('/').pop()}`, 'success');
       } else if (r.insertion) {
         await projectStore.openFile(r.insertion.file);
-        const current = projectStore.sourceOf(r.insertion.file);
-        const next = applyByteEdits(current, [
-          { start: r.insertion.offset, end: r.insertion.offset, new_text: r.insertion.text },
+        // Through the same path a rename or a quick fix takes: the file on screen receives the
+        // insertion as ONE editor transaction, so Ctrl+Z takes it back. Writing the spliced text
+        // with `saveText` swapped the whole document and emptied the undo history.
+        const failed = await projectStore.applyEdits([
+          { file: r.insertion.file, start: r.insertion.offset, end: r.insertion.offset, new_text: r.insertion.text },
+          // The imports the text needs, in the same undo step — without them the file does not compile.
+          ...(r.insertion.imports ?? []).map((i) => ({
+            file: r.insertion!.file, start: i.offset, end: i.offset, new_text: i.text,
+          })),
         ]);
-        await projectStore.saveText(r.insertion.file, next);
+        if (failed) {
+          toastStore.show('Could not add — the file changed under the offset', 'error');
+          return false;
+        }
         await projectStore.openFile(r.insertion.file);
         toastStore.show('Added', 'success');
       } else {
@@ -608,10 +602,9 @@
       modify: spec?.delete ? Trash2 : Pencil,
       attribute: ListPlus,
       repository: Archive,
-      projection: Layers,
       lifecycle: Zap,
       'named-query': Bookmark,
-    })[body] ?? Search,
+    } as Record<string, typeof Search>)[body] ?? Search,
   );
   /** What the header names, and the reason the pickers below can disappear. */
   const target = $derived(
@@ -627,12 +620,7 @@
   /** Whether the repository is still a choice: only when the dialog needs one and the file it came
    *  from did not supply it. */
   const asksForRepository = $derived(lockedTo !== 'repository');
-  /** The picker's own label, so one block serves both the projection and the update. */
-  const pickerTitle = $derived(body === 'modify' ? 'Set' : 'Expose');
-  const pickerHint = $derived(
-    body === 'modify' ? 'Each becomes one bound parameter' : 'Each property becomes one getter',
-  );
-  const picked = $derived(body === 'modify' ? assignments : projectionFields);
+  const picked = $derived(assignments);
   /** Whether *Add and continue* makes sense: it does for anything that splices into a file, and
    *  not for a generator whose whole output is one new file. */
   const repeatable = $derived(!writesFile && !!result?.insertion);
@@ -728,29 +716,6 @@
                 compact
                 text="A repository already manages this entity. A second one is legal — a read-only or projection-only repository beside the main one — but check that is what you meant."
               />
-            {/if}
-          </FormSection>
-
-        {:else if body === 'projection'}
-          <FormSection label="Projection" first={!asksForEntity}>
-            <FormRow label="Name" wideControl>
-              <Input value={projectionName} oninput={(v) => (projectionName = v)} />
-            </FormRow>
-            <FormRow label="Where" wideControl>
-              <Select
-                value={projectionNested ? 'nested' : 'file'}
-                options={[
-                  { value: 'file', label: 'Its own file' },
-                  { value: 'nested', label: 'Nested in the repository' },
-                ]}
-                disabled={entityRepos.length === 0}
-                onchange={(v) => (projectionNested = v === 'nested')}
-              />
-            </FormRow>
-            {#if projectionNested}
-              <FormRow label="Repository" wideControl>
-                <Select value={repositoryFqcn} options={repoOptions} searchable searchPlaceholder="Find a repository…" onchange={(v) => (repositoryFqcn = v)} />
-              </FormRow>
             {/if}
           </FormSection>
 
@@ -1050,11 +1015,10 @@
           {/if}
         {/if}
 
-        <!-- The property picker, shared by the projection and the bulk update: both are "choose
-             some of this entity's properties", and both are unusable without a filter on an entity
-             with forty fields. -->
-        {#if body === 'projection' || (body === 'modify' && spec && !spec.delete)}
-          <FormSection label={pickerTitle} hint={pickerHint}>
+        <!-- The property picker of the bulk update: "choose some of this entity's properties", unusable
+             without a filter on an entity with forty fields. -->
+        {#if body === 'modify' && spec && !spec.delete}
+          <FormSection label="Set" hint="Each becomes one bound parameter">
             {#snippet aside()}
               {#if picked.length > 0}
                 <Badge variant="count" label={String(picked.length)} />
@@ -1076,11 +1040,7 @@
                   <input
                     type="checkbox"
                     checked={picked.includes(p.path)}
-                    onchange={(e) => {
-                      const on = e.currentTarget.checked;
-                      if (body === 'modify') assignments = toggle(assignments, p.path, on);
-                      else projectionFields = toggle(projectionFields, p.path, on);
-                    }}
+                    onchange={(e) => (assignments = toggle(assignments, p.path, e.currentTarget.checked))}
                   />
                   <span class="jg-path">{p.path}</span>
                   <span class="jg-type">{p.type_text}</span>

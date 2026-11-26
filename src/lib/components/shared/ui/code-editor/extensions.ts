@@ -37,7 +37,7 @@ import {
 import { matchesName } from './name-match';
 import { COMPLETION_MOTION_CLASS } from './completion-theme';
 import { tooltipHost } from './tooltip-host';
-import { documentHighlights, foldRangesChanged, serverFolding, unusedDeclarations } from './server-layers';
+import { documentHighlights, foldRangesChanged, serverFoldPlaceholder, serverFolding, unusedDeclarations } from './server-layers';
 import { foldAnimation } from './fold-animation';
 import { inlayHints } from './inlay-hints';
 import { signatureHints } from './signature-hint';
@@ -395,7 +395,7 @@ export function createCodeEditorExtensions(
   // else, where a server folds by item. The ranges are pushed by the host; this installs the
   // machinery that uses them.
   if (lang.serverFold) {
-    foldingExts.push(codeFolding(), foldGutter({ markerDOM: foldMarkerDOM, foldingChanged: foldRangesChanged }), serverFolding(), foldAnimation());
+    foldingExts.push(codeFolding(serverFoldPlaceholder), foldGutter({ markerDOM: foldMarkerDOM, foldingChanged: foldRangesChanged }), serverFolding(), foldAnimation());
   }
 
   // The completion source a language brings, if it brings one. Read here because the popup's

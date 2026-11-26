@@ -34,6 +34,7 @@
   import { parseFaultStore } from '$lib/stores/picus/parse-faults.svelte';
   import { statementSpanStore } from '$lib/stores/picus/statement-spans.svelte';
   import { picusUiStore } from '$lib/stores/picus/ui.svelte';
+  import SqlFolds from './SqlFolds.svelte';
   import type { Dialect } from '$lib/types/picus';
 
   /** Structural, like the editor handles the other views bind: a host binds to the
@@ -41,6 +42,7 @@
   interface EditorHandle {
     selectByteRange: (startByte: number, endByte: number) => void;
     getValue: () => string;
+    setFoldRanges: (ranges: readonly { start: number; end: number; placeholder: string }[]) => void;
   }
 
   interface Props {
@@ -131,3 +133,6 @@
     statementSpanStore.clear();
   });
 </script>
+
+<!-- Folds are one more thing every editor host needs, and it reads the same two things. -->
+<SqlFolds {editor} {text} />

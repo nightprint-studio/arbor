@@ -475,6 +475,12 @@ pub(crate) fn is_value_position(ident: Node) -> bool {
     let Some(parent) = bennu_java::prelude::parent_of(ident) else { return false };
     let pkind = parent.kind();
 
+    // A name inside a `case` label's expression (`case A | B`, `case MAX - 1`) resolves against the selector, not the
+    // local scope: an enum constant is not a variable. `switch_label_type` judges those labels.
+    if in_case_label_expression(ident) {
+        return false;
+    }
+
     // The field this identifier fills in its parent, if any — the reliable slot discriminator.
     let field_of_parent = child_field_name(parent, ident);
 
@@ -526,6 +532,8 @@ pub(crate) fn is_value_position(ident: Node) -> bool {
         | "generic_type"
         | "array_type"
         | "cast_expression"
+        // `o instanceof Point(int x, …)`: the grammar reads the record's name as an identifier child.
+        | "record_pattern"
         | "object_creation_expression"
         | "type_arguments"
         | "annotation"
@@ -551,6 +559,22 @@ pub(crate) fn is_value_position(ident: Node) -> bool {
     // body and no lambda between the identifier and `top`. Either kind of intervening scope could
     // declare or capture a name we don't model → we must not judge identifiers inside them.
     true
+}
+
+/// Whether `ident` sits in the expression of a `case` label — through operators and parentheses only. A `when` guard
+/// is a different node (`guard`), so its names are still judged.
+fn in_case_label_expression(ident: Node) -> bool {
+    let mut cur = bennu_java::prelude::parent_of(ident);
+    while let Some(p) = cur {
+        match p.kind() {
+            "binary_expression" | "unary_expression" | "parenthesized_expression" | "ternary_expression" => {
+                cur = bennu_java::prelude::parent_of(p);
+            }
+            "switch_label" => return true,
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// A located top-level type: its CST node plus its declared simple name.
@@ -644,6 +668,40 @@ pub(crate) fn scope_is_top_across_lambdas(node: Node, top: Node) -> bool {
         }
     }
     false
+}
+
+/// The nested / local / anonymous TYPE scopes between `node` and `top`, nearest first — `Some(vec![])` when
+/// `node` sits directly in `top` (what [`scope_is_top_across_lambdas`] accepts), `None` when it is not under
+/// `top` or the way up crosses a scope this does not model (an annotation type, an enum constant's body).
+///
+/// For the checks that can read what such a scope adds — its own fields and its supertypes' — rather than
+/// refusing every name written inside one: a method of a subclass is where half of a legacy codebase lives.
+/// A named type is reported by its declaration node, an anonymous one by its `class_body`.
+pub(crate) fn type_scopes_between<'t>(node: Node<'t>, top: Node<'t>) -> Option<Vec<Node<'t>>> {
+    let top_body_id = top.child_by_field_name("body").map(|b| b.id());
+    let climbed: Vec<Node<'t>> = match ancestors_up_to(top, node) {
+        Some(a) => a,
+        None => std::iter::successors(bennu_java::prelude::parent_of(node), |p| bennu_java::prelude::parent_of(p)).collect(),
+    };
+    let mut scopes = Vec::new();
+    for p in climbed {
+        if p.id() == top.id() {
+            return Some(scopes);
+        }
+        match p.kind() {
+            "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration" => scopes.push(p),
+            "annotation_type_declaration" => return None,
+            // A body that is not `top`'s: a named type's (its declaration is already counted), an anonymous
+            // type's (counted here), or anything else — an enum constant's body — which is not modelled.
+            "class_body" if Some(p.id()) != top_body_id => match bennu_java::prelude::parent_of(p).map(|q| q.kind()) {
+                Some("object_creation_expression") => scopes.push(p),
+                Some("class_declaration" | "record_declaration") => {}
+                _ => return None,
+            },
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The declared type text of `name` as visible at `use_node`: a method or lambda parameter, a local

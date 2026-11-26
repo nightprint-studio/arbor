@@ -174,7 +174,7 @@ fn scan_tag(source: &str, open: usize) -> Option<(usize, Vec<JspActionRef>)> {
     if matches!(bytes[after], b'/' | b'%' | b'!') {
         return None;
     }
-    let close = find_from(source, after, ">")?;
+    let close = tag_close(source, after)?;
     // The tag's local name (strip an optional `prefix:`), lowercased for matching.
     let name = tag_local_name(source, after, close)?;
     if !ACTION_TAGS.contains(&name.as_str()) {
@@ -477,6 +477,52 @@ pub(crate) fn find_from(source: &str, from: usize, needle: &str) -> Option<usize
         return None;
     }
     source[from..].find(needle).map(|rel| from + rel)
+}
+
+/// [`masked_regions`] plus the page's **HTML comments** (`<!-- … -->`).
+///
+/// For the scanners that look for *markup the page really renders* — form fields, forms. Markup
+/// disabled with a comment is not one, and a field commented out is the commonest way legacy pages
+/// keep one around: it was linted as a property the action does not have. Not for the EL scans: a
+/// JSP evaluates an expression inside an HTML comment, so those references are real.
+pub(crate) fn masked_markup_regions(source: &str) -> Vec<(usize, usize)> {
+    let mut regions = masked_regions(source);
+    let mut from = 0usize;
+    while let Some(open) = find_from(source, from, "<!--") {
+        // One inside a JSP comment or a scriptlet is that block's text, not a comment of the page.
+        if region_covering(&regions, open).is_some() {
+            from = open + 4;
+            continue;
+        }
+        let end = find_from(source, open + 4, "-->").map_or(source.len(), |e| e + 3);
+        regions.push((open, end));
+        from = end;
+    }
+    regions.sort_unstable();
+    regions
+}
+
+/// The `>` that closes the tag whose inside starts at `from` — **not** one inside a quoted
+/// attribute value.
+///
+/// `<c:if test="${a > b}" var="x">` and `<s:if test="n > 0">` are ordinary legacy markup, and
+/// closing the tag at the first `>` cut every attribute after the comparison off (a `var=` that
+/// was never seen, an iterator mistaken for self-closing). A quote that never closes falls back
+/// to the first `>`, which is what the old rule did and the right guess for a half-typed tag.
+pub(crate) fn tag_close(source: &str, from: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let mut i = from;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'>' => return Some(i),
+            q @ (b'"' | b'\'') => match bytes[i + 1..].iter().position(|&b| b == q) {
+                Some(rel) => i += rel + 2,
+                None => return find_from(source, from, ">"),
+            },
+            _ => i += 1,
+        }
+    }
+    None
 }
 
 /// Case-insensitive search for `ident` (already lowercase) in `haystack` at or after

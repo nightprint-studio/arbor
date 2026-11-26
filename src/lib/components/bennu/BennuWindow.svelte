@@ -124,6 +124,7 @@
   import { bennuCommandsStore } from '$lib/stores/bennu/commands.svelte';
   import ShortCommandIcon from './commands/ShortCommandIcon.svelte';
   import { commandForget } from '$lib/ipc/bennu/commands';
+  import { extActions } from '$lib/ipc/bennu/ext';
   import BennuSettingsModal from './BennuSettingsModal.svelte';
   import BennuFindInFilesModal from './BennuFindInFilesModal.svelte';
   import BennuProjectConfigModal from './BennuProjectConfigModal.svelte';
@@ -151,7 +152,8 @@
   import GeneratorModals from './generate/GeneratorModals.svelte';
   import { generatorsStore } from '$lib/stores/bennu/generators.svelte';
   import type { GeneratorHost } from '$lib/stores/bennu/generator-session.svelte';
-  import { JPA_PALETTE_ACTIONS } from './jpa-actions';
+  import { JPA_PALETTE_ACTIONS, jpaActionSpec } from './jpa-actions';
+  import BennuProjectionModal from './projection/BennuProjectionModal.svelte';
   import BennuValidationModal from './BennuValidationModal.svelte';
   import BennuWorkspaceManagerModal from './BennuWorkspaceManagerModal.svelte';
   import BennuCargoAddModal from './BennuCargoAddModal.svelte';
@@ -166,9 +168,10 @@
   import { bennuNamingStore } from '$lib/stores/bennu/naming.svelte';
   import BennuRenameModal from './BennuRenameModal.svelte';
   import BennuAddParameterModal from './BennuAddParameterModal.svelte';
+  import BennuExtractInterfaceModal from './BennuExtractInterfaceModal.svelte';
   import BennuRegexModal from './BennuRegexModal.svelte';
   import BennuMoveTargetPicker from './BennuMoveTargetPicker.svelte';
-  import type { MoveTarget } from '$lib/ipc/bennu/refactor';
+  import type { MoveTarget, RefactorPlan } from '$lib/ipc/bennu/refactor';
   import BennuUsagesPopover from './BennuUsagesPopover.svelte';
   import BennuGotoModal from './BennuGotoModal.svelte';
   import BennuIndexInspectorModal from './BennuIndexInspectorModal.svelte';
@@ -205,7 +208,6 @@
   import { bennuNavStore } from '$lib/stores/bennu/nav-history.svelte';
   import type { GenerateMode } from './bennu-intentions';
   import { projectStore } from '$lib/stores/bennu/project.svelte';
-  import { rootOwning } from '$lib/utils/paths';
   import { watchRoots } from '$lib/ipc/bennu/tree-watch';
   import { bennuTreeSyncStore } from '$lib/stores/bennu/tree-sync.svelte';
   import { workspacesStore } from '$lib/stores/bennu/workspaces.svelte';
@@ -612,19 +614,21 @@
     }
   });
 
-  // The navigation history belongs to the WORKSPACE: switching between its projects keeps it, and Back
-  // into a file of the project you left switches to it (see `BennuEditor.stepHistory`). What goes is the
-  // stops of a project that is no longer open — replacing the workspace, closing a project — because
-  // stepping Back into one would open a file from somewhere else. It has to run for EVERY kind of project,
-  // Cargo and demo included, which is why it is not folded into the effect above (that one returns early
-  // for exactly those). It is session state: a restart starts with an empty history.
+  // The navigation history belongs to the PROJECT: each keeps its own while another is in front, so a fast
+  // switch away and back finds it as it was, and Back / Forward never leave the project. What goes is the
+  // history of a project that is no longer open. It has to run for EVERY kind of project, Cargo and demo
+  // included, which is why it is not folded into the effect above (that one returns early for exactly
+  // those). It is session state: a restart starts with an empty history.
   let lastNavRoot: string | null = null;
   $effect(() => {
     const root = projectStore.project?.root ?? null;
     if (root === lastNavRoot) return;
     lastNavRoot = root;
     const roots = [...projectStore.workspaceRoots];
-    untrack(() => bennuNavStore.retain((file) => rootOwning(roots, file) !== null));
+    untrack(() => {
+      bennuNavStore.activate(root);
+      bennuNavStore.prune(roots);
+    });
   });
 
   // The project's Java language level, for the editor decisions that are only correct with it —
@@ -900,6 +904,8 @@
     shrinkSelection: () => Promise<boolean>;
     getCaretLine: () => number;
     openSearch: (query?: string) => void;
+    /** Fold or unfold: the block at the caret, or every block in the file. */
+    runFold: (action: 'fold' | 'unfold' | 'foldAll' | 'unfoldAll') => void;
     focusEditor: () => void;
     requestCompletion: () => void;
     openIntentions: () => void;
@@ -908,6 +914,10 @@
     goToImplementation: () => Promise<void>;
     openRename: (suggested?: string) => void;
     openAddParameter: () => void;
+    openExtractInterface: () => void;
+    applyExtractInterface: (plan: RefactorPlan) => Promise<void>;
+    /** Runs the Alt+Enter intention `id` at the caret; `notHere` is said when it does not apply. */
+    runIntention: (id: string, notHere: string) => Promise<boolean>;
     findUsages: () => void;
     findComponentUsages: () => void;
     showCallHierarchy: () => void;
@@ -1232,6 +1242,20 @@
   const hasJpa = $derived(
     catalogIds.includes('jpaentities') || catalogIds.includes('jparepositories'),
   );
+  // *Check projections* is a verb of a repository, offered when the open file is one. The backend says
+  // so — its toolbar for a file offers the query methods only on a repository — rather than a file name
+  // being guessed at. The text is read untracked: a keystroke must not ask again.
+  let activeIsRepository = $state(false);
+  $effect(() => {
+    const path = projectStore.activeFilePath;
+    if (!hasJpa || !path || !/\.java$/i.test(path)) { activeIsRepository = false; return; }
+    let cancelled = false;
+    const source = untrack(() => projectStore.sourceOf(path) ?? '');
+    void extActions(path, source)
+      .then((a) => { if (!cancelled) activeIsRepository = a.some((x) => x.id === 'jpa.query'); })
+      .catch(() => { if (!cancelled) activeIsRepository = false; });
+    return () => { cancelled = true; };
+  });
   $effect(() => {
     const root = projectStore.project?.root ?? null;
     // Re-read when the index **stops**: that is exactly when new beans, new endpoints and new
@@ -1952,6 +1976,8 @@
         action: () => run(() => editor?.openRegexTester()), when: true },
       { id: 'add-parameter', title: 'Add parameter…', icon: 'ListPlus', shortcut: 'Ctrl+F6',
         action: () => run(() => editor?.openAddParameter()), when: isJava },
+      { id: 'extract-interface', title: 'Extract interface…', icon: 'Layers',
+        action: () => run(() => editor?.openExtractInterface()), when: isJava },
       { id: 'safedelete', title: 'Safe delete…', icon: 'Trash2', shortcut: 'Alt+Delete',
         action: () => run(() => void openSafeDelete()), when: isJava },
       // The bulk half of the naming check — always on offer, whether or not the project switched the
@@ -1976,6 +2002,16 @@
         action: () => run(saveActive), when: !!projectStore.activeFilePath },
       { id: 'find', title: 'Find in file', icon: 'Search', shortcut: 'Ctrl+F',
         action: () => run(() => editor?.openSearch()), when: !!projectStore.activeFilePath },
+      // CodeMirror's own fold keys; the entries are for finding them by name.
+      ...([
+        ['fold', 'Fold this block', 'Ctrl+Shift+[', 'Minimize2'],
+        ['unfold', 'Unfold this block', 'Ctrl+Shift+]', 'Maximize2'],
+        ['foldAll', 'Fold all blocks', 'Ctrl+Alt+[', 'Minimize2'],
+        ['unfoldAll', 'Unfold all blocks', 'Ctrl+Alt+]', 'Maximize2'],
+      ] as const).map(([action, title, shortcut, icon]) => ({
+        id: `fold-${action}`, title, icon, shortcut,
+        action: () => run(() => editor?.runFold(action)), when: !!projectStore.activeFilePath,
+      })),
       { id: 'findproj', title: 'Find in project', icon: 'Search', shortcut: 'Ctrl+Shift+F',
         action: () => run(() => bennuUiStore.openFind(editor?.getSelectedText() ?? '')), when: true },
       { id: 'reveal', title: 'Select opened file in tree', icon: 'FolderTree',
@@ -2363,6 +2399,15 @@
         action: () => run(() => bennuUiStore.openJpaGenerate(a.id, projectStore.activeFilePath)),
         when: hasJpa,
       })),
+      // Not on a toolbar: a repository's toolbar is for writing, and this one reads. Opens the projection
+      // window on its "Check existing" tab, for the repository in front.
+      {
+        id: 'jpa:projection-check',
+        title: 'Check projections',
+        icon: 'ListChecks',
+        action: () => run(() => bennuUiStore.openJpaGenerate('jpa.projection.audit', projectStore.activeFilePath)),
+        when: hasJpa && activeIsRepository,
+      },
     ];
     const idle = !!projectStore.project && !bennuRunStore.active;
     // A test run shares the backend's single-run lock with the build, so a test verb offered
@@ -2422,6 +2467,8 @@
         action: () => run(() => void bennuRunStore.rerunApp()), when: idle && bennuRunStore.canRerun },
       { id: 'stoprun', title: 'Stop the program', icon: 'Hammer',
         action: () => run(() => void bennuRunStore.stop()), when: bennuRunStore.canStop },
+      { id: 'clearconsole', title: 'Clear the console', icon: 'Eraser',
+        action: () => run(() => bennuRunStore.clearTabOutput()), when: (bennuRunStore.activeTab?.lines.length ?? 0) > 0 },
       { id: 'runcfg', title: 'Edit run configuration…', icon: 'SlidersHorizontal',
         action: () => run(() => bennuUiStore.openRunConfig()), when: !!projectStore.project },
       // One entry per cargo command, so every one is reachable by name from the keyboard rather
@@ -2662,6 +2709,24 @@
         bennuUiStore.openSsr();
         return true;
       case 'add-parameter': editor?.openAddParameter(); return true;
+      case 'extract-interface': editor?.openExtractInterface(); return true;
+      // the interface's fields turned into its getters: the Alt+Enter intention, run at the caret
+      case 'interface-getters':
+        void editor?.runIntention(
+          arg === 'default' ? 'interface-fields-to-default-getters' : 'interface-fields-to-getters',
+          'Bennu: il cursore non è in un’interfaccia con dei campi',
+        );
+        return true;
+      // the database's entity generator, on the table the command named (empty: the generator asks)
+      case 'entity-from-table':
+        if (!picusTools) {
+          toastStore.show('Bennu: per generare un’entity serve una connessione Picus al database', 'info');
+          return true;
+        }
+        if (bennuUiStore.rightPanel !== 'picus') bennuUiStore.toggleRight('picus');
+        bennuPicusStore.openGenerate(arg);
+        return true;
+      case 'generate-members': bennuUiStore.openGenerate(arg === 'constructor' ? 'constructor' : 'getters-setters'); return true;
       case 'usages':
       case 'callhierarchy':
       case 'test-class': void atSymbol(id, arg); return true;
@@ -2701,10 +2766,14 @@
 
   bennuCommandsStore.bindRunner((id, arg) => {
     if (id.startsWith('docs:')) {
-      bennuUiStore.openDocs(id.slice(5));
+      // a page by its id, or — from a docs index that does not know the id — by its title
+      const key = id.slice(5);
+      const page = docPages().find((p) => p.id === key || p.label.toLowerCase() === key.toLowerCase());
+      bennuUiStore.openDocs(page?.id ?? key);
       return true;
     }
-    if (arg && runWithArg(id, arg)) return true;
+    // an empty argument is still one (`genera entity da una tabella`: the generator opens on no table)
+    if (arg !== undefined && runWithArg(id, arg)) return true;
     return runPalette(id);
   });
 
@@ -3729,10 +3798,14 @@
 {/if}
 
 {#if bennuUiStore.jpaGenerateOpen}
-  <BennuJpaGenerateModal
-    action={bennuUiStore.jpaGenerateAction}
-    onClose={() => { bennuUiStore.closeJpaGenerate(); editor?.focusEditor(); }}
-  />
+  {#if jpaActionSpec(bennuUiStore.jpaGenerateAction)?.form === 'projection'}
+    <BennuProjectionModal onClose={() => { bennuUiStore.closeJpaGenerate(); editor?.focusEditor(); }} />
+  {:else}
+    <BennuJpaGenerateModal
+      action={bennuUiStore.jpaGenerateAction}
+      onClose={() => { bennuUiStore.closeJpaGenerate(); editor?.focusEditor(); }}
+    />
+  {/if}
 {/if}
 
 {#if bennuUiStore.validationCreatorOpen}
@@ -3806,6 +3879,12 @@
 
 {#if bennuRefactorStore.addParameterCtx}
   <BennuAddParameterModal onClose={() => { bennuRefactorStore.closeAddParameter(); editor?.focusEditor(); }} />
+{/if}
+{#if bennuRefactorStore.extractInterfaceCtx}
+  <BennuExtractInterfaceModal
+    onApply={(plan) => { void editor?.applyExtractInterface(plan).then(() => editor?.focusEditor()); }}
+    onClose={() => { bennuRefactorStore.closeExtractInterface(); editor?.focusEditor(); }}
+  />
 {/if}
 {#if bennuRefactorStore.renameOpen}
   <BennuRenameModal onClose={() => { bennuRefactorStore.closeRename(); editor?.focusEditor(); }} />

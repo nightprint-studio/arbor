@@ -69,6 +69,19 @@ pub fn provably_reaches(resolver: &dyn TypeResolver, from: &str, target: &str) -
     .is_some()
 }
 
+/// [`hierarchy_has`] for **fields**: a type whose member list is incomplete is not a reason to stay
+/// silent. What `has_hidden_members` stands for — a Lombok `@Delegate`'s forwards, a `@SuperBuilder`
+/// builder's setters — is always METHODS; neither can put a field on its owner. An unreadable
+/// supertype still answers yes, since that one could declare anything.
+pub fn hierarchy_has_field(
+    resolver: &dyn TypeResolver,
+    binary: &str,
+    matches: &dyn Fn(&ClassMembers) -> bool,
+) -> bool {
+    let walked = walk(resolver, &TypeRef::simple(binary), |a| matches(&a.members).then_some(()));
+    walked.found.is_some() || !walked.complete
+}
+
 /// Whether every class in `binary`'s hierarchy is resolvable (no `members_of` gap). Checks that want
 /// to make a *positive* assertion ("this class fails to implement X") need this: with an unknown
 /// supertype the assertion could be wrong, so they bail. `false` also when `binary` itself is unknown.

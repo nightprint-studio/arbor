@@ -28,7 +28,10 @@ use bennu_proto::prelude::Diagnostic;
 use tree_sitter::Node;
 
 use crate::engine::check_id::CheckId;
-use crate::hierarchy::obligations::{declared_provision, indexed_provision, obligations, unmet, Provision};
+use crate::hierarchy::obligations::{
+    declared_provision, indexed_params, indexed_provision, indexed_returns, obligations, params_match, returns_incompatible, unmet,
+    Provision, Requirement, Returns,
+};
 use crate::support::nodes::simple_name;
 use crate::support::supertypes;
 use crate::support::walk::hierarchy_fully_known;
@@ -187,6 +190,13 @@ pub fn missing_abstract_impls_in(
             "class_declaration" if !is_abstract(n, bytes) => {
                 check_missing_impls(n, bytes, symbols, resolver, &object_methods, &mut out)
             }
+            // A record and an enum are concrete too: neither may be `abstract`, so each owes every
+            // abstract method its interfaces declare. (An enum whose constants carry bodies may leave one
+            // to them — that is the one shape this does not judge.)
+            "record_declaration" => check_missing_impls(n, bytes, symbols, resolver, &object_methods, &mut out),
+            "enum_declaration" if !has_constant_bodies(n) => {
+                check_missing_impls(n, bytes, symbols, resolver, &object_methods, &mut out)
+            }
             "object_creation_expression" => {
                 check_anonymous_impls(n, bytes, symbols, resolver, &object_methods, &mut out)
             }
@@ -241,7 +251,18 @@ fn add_declared(
     provided: &mut HashMap<String, Vec<Provision>>,
 ) {
     let mut c = body.walk();
-    let methods: Vec<Node> = body.named_children(&mut c).filter(|m| m.kind() == "method_declaration").collect();
+    let mut methods: Vec<Node> = Vec::new();
+    for member in body.named_children(&mut c) {
+        match member.kind() {
+            "method_declaration" => methods.push(member),
+            // An enum's members sit one wrapper deeper than a class's.
+            "enum_body_declarations" => {
+                let mut ec = member.walk();
+                methods.extend(member.named_children(&mut ec).filter(|m| m.kind() == "method_declaration"));
+            }
+            _ => {}
+        }
+    }
     for member in methods {
         if let Some(name) = member.child_by_field_name("name").and_then(|m| m.utf8_text(bytes).ok()) {
             provided
@@ -287,12 +308,21 @@ fn check_missing_impls(
     // Direct supertypes (extends + implements) as binary names.
     // An unresolvable supertype → can't assert anything: it is exactly where the implementation
     // this is about to call missing might be declared.
-    let Some(supers) = supertypes::binaries_complete(n, bytes, symbols, resolver) else { return };
+    let Some(mut supers) = supertypes::binaries_complete(n, bytes, symbols, resolver) else { return };
     if supers.is_empty() || clause_kind_is_wrong(n, bytes, symbols, resolver) {
         // A class that `extends` an interface or `implements` a class has one error, and it is
         // that: reading the wrong clause's methods as obligations reports a second one javac
         // never gets to.
         return;
+    }
+    // The supertype nobody writes. `Enum` provides `name()` and `compareTo`, `Record` the accessors' base: an
+    // interface asking for `String name()` is met by an enum with no line of its own for it. Without them
+    // readable, what the type provides is not known, and nothing is said.
+    if let Some(implicit) = implicit_supertype(n) {
+        if resolver.members_of(implicit).is_none() {
+            return;
+        }
+        supers.push(implicit.to_string());
     }
     // Every reachable supertype must be known, else the requirement/provision sets are incomplete.
     if !supers.iter().all(|s| hierarchy_fully_known(resolver, s)) {
@@ -310,6 +340,10 @@ fn check_missing_impls(
     if let Some(body) = n.child_by_field_name("body") {
         add_declared(body, bytes, symbols, resolver, &mut provided);
     }
+    // A record's components ARE its accessors: `record R(String name) implements Named` owes no `name()`.
+    if n.kind() == "record_declaration" {
+        add_record_accessors(n, bytes, &mut provided);
+    }
     // And the members nobody wrote. A Lombok accessor exists only in the INDEX — `@Getter` with
     // `@Accessors(fluent = true)` on a field `alias` is the method `alias()`, and the tree above
     // has no trace of it — so a class implementing an interface through its generated accessors was
@@ -318,12 +352,14 @@ fn check_missing_impls(
     // Asked by the class's own fully-qualified name rather than by simple name: that is what keeps
     // the two `EntrySet`s of one file apart, which is the reason this reads the tree in the first
     // place.
+    let mut generated: Vec<Member> = Vec::new();
     if let Some(cm) = resolver.members_of(&td.fqn.replace('.', "/")) {
         // Only the names the body does not declare: for those the tree above already answered, with
         // their return types — the index's copy would count as a match whatever they return.
         let declared: HashSet<&str> = td.methods.iter().map(|m| m.name.as_str()).collect();
         for m in cm.methods.iter().filter(|m| !declared.contains(m.name.as_str())) {
             provided.entry(m.name.clone()).or_default().push(indexed_provision(m, resolver));
+            generated.push(m.clone());
         }
     } else if generates_methods(n, bytes) {
         // The index cannot answer for this class — a buffer that has not been indexed yet — and it
@@ -335,10 +371,103 @@ fn check_missing_impls(
     let name_node = n.child_by_field_name("name");
     let cls = class_name(n, bytes).unwrap_or("this class");
     for m in unmet(&required, &provided, resolver) {
+        // A method the CLASS generates (a Lombok getter) that has the right name and parameters and the
+        // wrong return type: javac says BOTH things — the class "does not override abstract method" (at
+        // its name) and the return type is incompatible (at the field) — so both are said, the second
+        // on the field that causes it, which is the one place the user can change.
+        if let Some(g) = generated.iter().find(|g| generated_clashes(g, m, resolver)) {
+            let (field, anchor) = backing_field(n, bytes, &g.name).unzip();
+            let field = field.unwrap_or_else(|| g.name.clone());
+            out.push(CheckId::CovariantReturn.at(
+                anchor.unwrap_or_else(|| name_node.unwrap_or(n)),
+                format!(
+                    "The accessor Lombok generates for `{field}` returns `{}`, which is not compatible with `{}` that `{}()` is declared to return",
+                    describe_return(&indexed_returns(g, resolver)),
+                    describe_return(&m.returns),
+                    m.name
+                ),
+            ));
+        }
         out.push(CheckId::MissingAbstractMethod.at(
             name_node.unwrap_or(n),
             format!("`{cls}` is not abstract and does not implement abstract method `{}()`", m.name),
         ));
+    }
+}
+
+/// Whether the generated method `g` is what `r` asks for by name and parameters, and only its return
+/// type stands in the way.
+fn generated_clashes(g: &Member, r: &Requirement, resolver: &dyn TypeResolver) -> bool {
+    if g.name != r.name {
+        return false;
+    }
+    let (Some(given), Some(wanted)) = (indexed_params(g, resolver), r.params.as_ref()) else { return false };
+    params_match(&given, wanted) && returns_incompatible(&indexed_returns(g, resolver), &r.returns, resolver)
+}
+
+/// A return type as a message names it.
+fn describe_return(r: &Returns) -> String {
+    match r {
+        Returns::Void => "void".to_string(),
+        Returns::Primitive(p) => p.clone(),
+        Returns::Reference(b) => b.rsplit(['/', '$']).next().unwrap_or(b).to_string(),
+        Returns::Unknown => "?".to_string(),
+    }
+}
+
+/// The field a generated accessor reads — `getName`/`isName` → `name`, a fluent `name` → `name` — with
+/// the node of its name in `decl`'s body, where a finding is anchored.
+fn backing_field<'t>(decl: Node<'t>, bytes: &[u8], accessor: &str) -> Option<(String, Node<'t>)> {
+    let lower_first = |s: &str| {
+        let mut c = s.chars();
+        c.next().map(|f| f.to_lowercase().collect::<String>() + c.as_str()).unwrap_or_default()
+    };
+    let mut candidates = Vec::new();
+    for prefix in ["get", "is"] {
+        if let Some(rest) = accessor.strip_prefix(prefix).filter(|r| r.chars().next().is_some_and(char::is_uppercase)) {
+            candidates.push(lower_first(rest));
+        }
+    }
+    candidates.push(accessor.to_string());
+    let body = decl.child_by_field_name("body")?;
+    let mut c = body.walk();
+    for member in body.named_children(&mut c).filter(|m| m.kind() == "field_declaration") {
+        let mut vc = member.walk();
+        for var in member.named_children(&mut vc).filter(|v| v.kind() == "variable_declarator") {
+            let Some(name) = var.child_by_field_name("name") else { continue };
+            let Ok(text) = name.utf8_text(bytes) else { continue };
+            if candidates.iter().any(|c| c == text) {
+                return Some((text.to_string(), name));
+            }
+        }
+    }
+    None
+}
+
+/// The class every enum / record extends without saying so.
+fn implicit_supertype(decl: Node) -> Option<&'static str> {
+    match decl.kind() {
+        "enum_declaration" => Some("java/lang/Enum"),
+        "record_declaration" => Some("java/lang/Record"),
+        _ => None,
+    }
+}
+
+/// Whether any constant of the enum `decl` has a body of its own — where an abstract method may be met
+/// constant by constant instead of by the enum.
+fn has_constant_bodies(decl: Node) -> bool {
+    let Some(body) = decl.child_by_field_name("body") else { return false };
+    let mut c = body.walk();
+    let found = body.named_children(&mut c).any(|k| k.kind() == "enum_constant" && class_body_of(k).is_some());
+    found
+}
+
+/// Each component of a record as the no-argument accessor it declares. The return type is left unread:
+/// the implicit accessor returns the component's type, and a mismatch with the interface's is a different
+/// error from the missing method this check is about.
+fn add_record_accessors(decl: Node, bytes: &[u8], provided: &mut HashMap<String, Vec<Provision>>) {
+    for name in supertypes::record_components(decl, bytes) {
+        provided.entry(name).or_default().push(Provision { params: Some(Vec::new()), returns: Returns::Unknown });
     }
 }
 
@@ -516,6 +645,22 @@ mod tests {
                 vec![m]
             }),
         );
+        // What every enum / record inherits: `Enum.name()` (concrete) and the `Record` base.
+        members.insert("java/lang/Enum".to_string(), cm(ClassFlags::default(), Some("java/lang/Object"), &[], {
+            let mut m = abstract_method("name");
+            m.is_abstract = false;
+            vec![m]
+        }));
+        members.insert("java/lang/Record".to_string(), cm(ClassFlags::default(), Some("java/lang/Object"), &[], vec![]));
+        // An interface asking for `name()` (which an enum already has) and one for `size()`.
+        members.insert(
+            "com/acme/Named".to_string(),
+            cm(flags(|f| f.is_interface = true), None, &[], vec![abstract_method("name")]),
+        );
+        members.insert(
+            "com/acme/Sized".to_string(),
+            cm(flags(|f| f.is_interface = true), None, &[], vec![abstract_method("size")]),
+        );
         members.insert(
             "com/acme/E".to_string(),
             cm(flags(|f| { f.is_enum = true; f.is_final = true; }), Some("java/lang/Enum"), &[], vec![]),
@@ -541,6 +686,8 @@ mod tests {
             ("Def", "com/acme/Def"),
             ("E", "com/acme/E"),
             ("R", "com/acme/R"),
+            ("Named", "com/acme/Named"),
+            ("Sized", "com/acme/Sized"),
             ("Object", "java/lang/Object"),
         ]
         .into_iter()
@@ -654,6 +801,63 @@ mod tests {
         assert!(abs("class X implements Task { public void run() {} }").is_empty());
     }
 
+    // ── records, enums and sealed hierarchies owe their interfaces' methods too ─────────────────
+
+    /// The reported shape: a method added to an interface, and an implementing RECORD that does not have it.
+    #[test]
+    fn a_record_missing_an_interface_method_is_flagged() {
+        let d = abs("package com.acme;\nrecord Point(int x) implements Task { }");
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].contains("`Point`") && d[0].contains("run()"), "{d:?}");
+    }
+
+    #[test]
+    fn a_record_that_implements_it_is_not() {
+        assert!(abs("record Point(int x) implements Task { public void run() { } }").is_empty());
+    }
+
+    /// A component is its own accessor: `record R(int size) implements Sized` owes no `size()`.
+    #[test]
+    fn a_record_component_is_the_accessor_of_the_interface() {
+        assert!(abs("record Box(int size) implements Sized { }").is_empty());
+        let d = abs("record Box(int other) implements Sized { }");
+        assert_eq!(d.len(), 1, "{d:?}");
+    }
+
+    #[test]
+    fn an_enum_missing_an_interface_method_is_flagged() {
+        let d = abs("package com.acme;\nenum Mode implements Task { ON, OFF }");
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].contains("`Mode`") && d[0].contains("run()"), "{d:?}");
+    }
+
+    #[test]
+    fn an_enum_that_implements_it_is_not() {
+        assert!(abs("enum Mode implements Task { ON, OFF; public void run() { } }").is_empty());
+    }
+
+    /// `Enum.name()` is already there: an interface asking for it is met by every enum.
+    #[test]
+    fn an_enum_gets_what_enum_provides() {
+        assert!(abs("enum Mode implements Named { ON, OFF }").is_empty());
+    }
+
+    /// Constants with bodies may carry the method one by one, which is legal: not judged.
+    #[test]
+    fn an_enum_whose_constants_have_bodies_is_left_alone() {
+        assert!(abs("enum Mode implements Task { ON { public void run() { } }, OFF { public void run() { } } }").is_empty());
+    }
+
+    /// A sealed interface's permitted classes, records and enums are ordinary concrete types to this check:
+    /// `permits` is not a supertype and `sealed` / `non-sealed` / `final` change nothing about what is owed.
+    #[test]
+    fn sealed_hierarchies_are_checked_member_by_member() {
+        let d = abs("package com.acme;\nfinal class A implements Task { }\nrecord B() implements Task { }\nenum C implements Task { X }");
+        assert_eq!(d.len(), 3, "{d:?}");
+        assert!(abs("non-sealed class A implements Task { public void run() { } }").is_empty());
+        assert!(abs("sealed abstract class S implements Task permits T { }").is_empty());
+    }
+
     #[test]
     fn abstract_class_need_not_implement() {
         assert!(abs("abstract class X implements Task {}").is_empty());
@@ -736,5 +940,87 @@ mod generic_throwable_tests {
     fn a_plain_exception_or_a_generic_non_throwable_is_ok() {
         assert!(messages("class Failure extends Exception { }").is_empty());
         assert!(messages("class Box<X> extends Object { }").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod generated_accessor_return_tests {
+    use super::*;
+    use bennu_java::prelude::{ClassFlags, Import, TypeRef};
+    use std::sync::Arc;
+
+    struct World(HashMap<String, ClassMembers>);
+    impl TypeResolver for World {
+        fn members_of(&self, binary: &str) -> Option<Arc<ClassMembers>> {
+            self.0.get(binary).cloned().map(Arc::new)
+        }
+        fn resolve_simple_name(&self, name: &str, _i: &[Import]) -> Option<String> {
+            self.0.keys().find(|k| k.rsplit('/').next() == Some(name)).cloned()
+        }
+    }
+
+    fn members(methods: Vec<Member>, interface: bool, ifaces: &[&str]) -> ClassMembers {
+        let mut flags = ClassFlags::default();
+        flags.is_interface = interface;
+        flags.is_abstract = interface;
+        ClassMembers {
+            superclass: (!interface).then(|| TypeRef::simple("java/lang/Object")),
+            interfaces: ifaces.iter().map(|i| TypeRef::simple(*i)).collect(),
+            methods,
+            fields: Vec::new(),
+            flags,
+            type_params: Vec::new(),
+        }
+    }
+
+    fn abstract_getter(name: &str, ret: &str) -> Member {
+        let mut m = Member::method(name, TypeRef::simple(ret), Vec::new());
+        m.is_abstract = true;
+        m
+    }
+
+    /// `com.acme.Person` has `Integer getAge()`; the class `Adult` (index) generates `getAge()` returning `int`.
+    fn world(generated_return: &str) -> World {
+        let mut m = HashMap::new();
+        m.insert("java/lang/Object".to_string(), members(vec![], false, &[]));
+        m.insert("java/lang/Integer".to_string(), members(vec![], false, &[]));
+        m.insert("java/lang/Long".to_string(), members(vec![], false, &[]));
+        m.insert("com/acme/Person".to_string(), members(vec![abstract_getter("getAge", "java/lang/Integer")], true, &[]));
+        m.insert(
+            "com/acme/Adult".to_string(),
+            members(vec![Member::method("getAge", TypeRef::simple(generated_return), Vec::new())], false, &["com/acme/Person"]),
+        );
+        World(m)
+    }
+
+    fn report(generated_return: &str) -> Vec<String> {
+        let src = "package com.acme;\nimport lombok.Getter;\nclass Adult implements Person {\n    @Getter private int age;\n}\n";
+        missing_abstract_impls(src, &world(generated_return)).into_iter().map(|d| d.message).collect()
+    }
+
+    #[test]
+    fn a_generated_getter_of_another_type_is_reported_as_javac_reports_it() {
+        let d = report("int");
+        // As javac says it: the field's return type, and the abstract method the class therefore does not override.
+        assert_eq!(d.len(), 2, "{d:?}");
+        assert!(d.iter().any(|m| m.contains("Lombok") && m.contains("`age`") && m.contains("int") && m.contains("Integer")), "{d:?}");
+        assert!(d.iter().any(|m| m.contains("does not implement") && m.contains("getAge")), "{d:?}");
+    }
+
+    #[test]
+    fn a_generated_getter_of_the_right_type_is_not() {
+        assert!(report("java/lang/Integer").is_empty());
+    }
+
+    #[test]
+    fn a_return_the_index_cannot_read_is_left_alone() {
+        // A type variable / an unresolved name is `Unknown`: compatible with everything.
+        assert!(report("T").is_empty());
+        assert!(report("com/nowhere/Gone").is_empty());
+    }
+
+    #[test]
+    fn two_reference_types_that_are_unrelated_are_reported_too() {
+        assert_eq!(report("java/lang/Long").len(), 2);
     }
 }

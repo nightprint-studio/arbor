@@ -54,7 +54,8 @@
   <dd>Start the name of a method the class has to implement or may override — <code>compa</code>, <code>int compareTo(</code> — and the whole declaration is drawn, <code>@Override</code>
     above and a body that compiles (<code>return 0;</code>, <code>null</code>, nothing for <code>void</code>). The list is the one behind <em>Implement / override methods</em>; abstract
     methods come first, a method that is only overridable needs its full name, and one the class already declares is not offered again. A method whose types the file would need an
-    import for is left to that dialog.</dd>
+    import for is left to that dialog. If you do not remember the name, write <code>@Override</code> alone: the first method still to implement (else the first overridable one) is
+    drawn under it.</dd>
   <dt>A test for a method</dt>
   <dd>In <code>OrderTest</code>, start <code>total</code>, <code>testTotal</code> or <code>void total</code> and a <code>@Test</code> method is drawn that builds an <code>Order</code> and calls
     <code>total()</code> with the default of each parameter's type. The class under test is the one the file name points to under <code>src/main/java</code>; the assertions are yours. Private
@@ -102,7 +103,7 @@
   <dd>In a call's parentheses, when other files always pass the same argument at that place (at least three, and most of them), its text is drawn after the caret, or completes what you have typed
     (<code>filter(Boo</code> → <code>Boolean.FALSE::equals</code>), and the completion list puts it first. A local variable or parameter inside the argument is not part of the habit: <code>new Factory().create(v1)</code> and <code>new Factory().create(v2)</code> are counted as one, <code>new Factory().create($0:Order)</code> (the slot is the variable's declared type), and drawn with the nearest variable in scope of that type; with none, nothing is drawn. The <em>What Bennu has learned</em> window shows the template, and hiding a row hides the template. Held in memory only, never saved. Where the parameter is a type variable (<code>.field(helper(</code> with <code>&lt;T&gt; Matcher&lt;T&gt; helper(T value)</code>), the call around it decides what <code>T</code> is: a usual argument of another type (a constant of the wrong enum) is not offered, and when nothing settles <code>T</code> it is drawn fainter and listed after the other rows.</dd>
   <dt>What you pick</dt>
-  <dd>After a type (<code>list.</code>) or in an argument of a call, the entries you chose at least twice there are put first in the list, the one you chose most often preselected when it was at least three picks and half of them.
+  <dd>After a type (<code>list.</code>), in an argument of a call, after an <code>@</code> and where a class name is written, the entries you chose at least twice there are put first in the list, the one you chose most often preselected when it was at least three picks and half of them. Annotations and class names are counted by their first letter, so each letter keeps its own fifty.
     Only the names and the counts are kept, in your Arbor data folder; the switch is <em>Count how often suggestions are taken</em>, and <em>Forget</em> deletes them.</dd>
   <dt>What Bennu remembers</dt>
   <dd>Argument habits, annotation shapes and variable names are saved per project in your Arbor data folder (short pieces of code, never in a repository, never sent anywhere), and where a project has seen too little they
@@ -140,16 +141,18 @@
 <p>A simple name usually resolves to several types, so type names get two terms of their own:</p>
 <dl class="meta-grid">
   <dt>What this file has said</dt>
-  <dd>Nothing outranks it: a type the file imports, then a package it wildcard-imports, then its own package, which needs no import.</dd>
+  <dd>Nothing outranks it: a type the file imports, then a package it wildcard-imports, then its own package, then <code>java.lang</code> — the two that need no import. The JDK's internal classes (<code>sun.*</code>, <code>com.sun.*</code>, <code>jdk.internal.*</code>) come after everything else unless the file imports them.</dd>
   <dt>Accepting a type name imports it</dt>
   <dd>
     With <em>Auto-import on accept</em> on, the import is added when you accept a type name from the list — after <code>new</code>, in a
     declaration, a generic, a cast, an annotation, a <code>catch</code>, a <code>throws</code> — and a single <kbd>Ctrl</kbd> + <kbd>Z</kbd>
     takes back the name and the import together. A name several packages share is imported when the ranking above has a clear winner and the
-    file reaches none of them yet; on a tie nothing is imported and <kbd>Alt</kbd> + <kbd>Enter</kbd> asks which.
+    file reaches none of them yet; on a tie nothing is imported and <kbd>Alt</kbd> + <kbd>Enter</kbd> asks which. After an <code>@</code> the
+    nearest is imported even on a tie, since an annotation left unimported is an error on every accept. The package shown beside a name is
+    always the one that would be imported.
   </dd>
   <dt>What the project imports</dt>
-  <dd>Every <code>import</code> in the codebase is somebody choosing a candidate, and the aggregate predicts the next choice. It is weighed against <strong>distance</strong> — the nearest package by shared prefix, so a sibling beats a cousin — with the JDK ahead of the rest of the classpath, because a name matching both a JDK type and something in a jar you never opened is almost always the JDK one.</dd>
+  <dd>Every <code>import</code> in the codebase is somebody choosing a candidate, and the aggregate predicts the next choice. It is weighed against <strong>distance</strong> — the nearest package by shared prefix, so a sibling beats a cousin — with the JDK ahead of the rest of the classpath, because a name matching both a JDK type and something in a jar you never opened is almost always the JDK one. A type nobody imports yet still borrows some weight from its package and its library: in a project full of <code>org.springframework</code> imports, Spring's <code>@Transactional</code> comes before <code>jakarta.transaction</code>'s, and <code>@PatchMapping</code> ranks near the <code>@GetMapping</code> you already use.</dd>
 </dl>
 <p>
   The two are weighed, not ordered, and the balance is the point: <code>java.util.List</code> imported in four hundred files beats an
@@ -196,4 +199,11 @@
   <dd>On an empty line after the last arm of a <code>switch</code> over an enum, the first constant not yet covered, in declaration order, written in the
     style of the arms already there (<code>case X:</code> or <code>case X -&gt;</code>). Not drawn when there is a <code>default</code>, a pattern or
     <code>null</code> label, an arm that falls through, or a selector whose enum cannot be read.</dd>
+  <dt>The next getter of an interface</dt>
+  <dd>On an empty line after the last member of an <code>interface</code> that already has an accessor, the getter of the next field of the class it mirrors —
+    <code>String getCodiceFiscale();</code>, no body. The class is the one that <code>implements</code> the interface, or, when none does, the one matching at least two of the
+    accessors written. The next field is the first one <em>after</em> the last field already covered, in declaration order, among those the class exposes (a record component, a field with a
+    getter, a field under Lombok's <code>@Getter</code>). It follows the interface's own style — <code>name()</code> beside a record's accessors, <code>isName()</code> for a primitive
+    <code>boolean</code> — and the first letters of the declaration may be typed. Silent for an empty interface, when two candidate classes disagree, and when the type would need an import the
+    interface file does not have.</dd>
 </dl>

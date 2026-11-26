@@ -3,6 +3,7 @@
 pub use crate::actions::{match_actions, ActionItem};
 pub use crate::decl::{classes_in, Class, Decls, Kind, Method};
 pub use crate::catalog::{with_entry, Catalog, Entry};
+pub use crate::docs::{has_docs, is_question, search as search_docs, use_docs, DocHit, DocSection};
 pub use crate::engine::{answer, answer_in, correction_in, explain_in, scope};
 pub use crate::layout::layout;
 pub use crate::expr::gives_wrapper;

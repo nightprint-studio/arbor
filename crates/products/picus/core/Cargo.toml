@@ -21,6 +21,8 @@ picus-db-api = { path = "../db-provider/api" }
 # which the project file can override per folder role and this crate's own config
 # carries the user's default for. One type for both tiers, so they cannot disagree.
 picus-project = { path = "../project" }
+# The SQL formatter's style: persisted here (global and per project), applied in picus-be.
+picus-format  = { path = "../format" }
 serde      = { workspace = true }
 serde_json = { workspace = true }
 # The typed product config (`config.toml`) is round-tripped through `toml`.
