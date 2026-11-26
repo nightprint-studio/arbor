@@ -5,7 +5,8 @@
 //! supports both:
 //!
 //! * the fulcrum **`dev` channel** (`bennu_link::dev::DevChannelLink`) — the one our own games speak
-//!   (Voriz: `--dev-channel`): console commands, HUD, chat, mods, world, screenshot, input;
+//!   (`--dev-channel`): console commands, HUD, chat, mods, world, screenshot, input. Only with the `fulcrum`
+//!   feature (default): without it the link is a stub that never opens, and `auto` falls through to BRP;
 //! * the **Bevy Remote Protocol** (`crate::brp::link::BrpLink`) — any Bevy game with `RemotePlugin`: the ECS,
 //!   resources, states, and (with the `arbor-bevy-remote` companion) screenshot, input, stats, actions.
 //!
@@ -15,6 +16,7 @@
 //! | `connect.rs` | `bevy_game_connect` / `_disconnect` / `_status`: the one gesture that attaches, whichever wire |
 //! | `debugger.rs` | [`debugger::DebuggerTarget`]: a debug session as a `LiveTarget`, for the listing |
 //! | `tools.rs` | the neutral MCP tools (`bevy_game_*`) and their handlers |
+//! | `files.rs` | the tools that read a file with fulcrum and need no game (`map_scheda`, `map_percorso`, `image_analyze`) — feature `fulcrum` only |
 //!
 //! ## Why a trait, here, now
 //!
@@ -32,6 +34,8 @@
 pub(crate) mod connect;
 pub(crate) mod debugger;
 pub(crate) mod tools;
+#[cfg(feature = "fulcrum")]
+pub(crate) mod files;
 
 use std::sync::Arc;
 

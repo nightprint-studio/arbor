@@ -20,20 +20,39 @@ tokio      = { workspace = true }
 # Screenshots cross the seam as base64 PNG, the shape the BRP companion already uses.
 base64     = { workspace = true }
 
-# The `dev` channel — client side. Path dependencies OUTSIDE this workspace, on the fulcrum checkout that sits
-# beside it (`rust/engine/fulcrum`): the protocol types and the loopback client are fulcrum's and are NOT copied
+# ── Feature `fulcrum` ─────────────────────────────────────────────────────────────────────────────────────────
+# Everything below is optional and comes in with the feature. They are path dependencies OUTSIDE this
+# workspace, on the fulcrum checkout that sits beside it (`rust/engine/fulcrum`).
+#
+# ⚠️ With the feature off no code uses them, but cargo still reads the manifest of every path dependency,
+# optional or not, to resolve the lockfile: a checkout of Arbor WITHOUT fulcrum beside it does not resolve
+# until these become `git` (or registry) dependencies. The feature is the half of the cut that is code.
+#
+# The `dev` channel — client side. The protocol types and the loopback client are fulcrum's and are NOT copied
 # here, so a protocol change is one `cargo` error in this crate rather than a silent drift. Pure Rust, no Bevy.
-fulcrum-debug-channel = { path = "../../../../../../../engine/fulcrum/crates/core/fulcrum-debug-channel" }
-fulcrum-dev-channel   = { path = "../../../../../../../engine/fulcrum/crates/core/fulcrum-dev-channel" }
+fulcrum-debug-channel = { path = "../../../../../../../engine/fulcrum/crates/core/fulcrum-debug-channel", optional = true }
+fulcrum-dev-channel   = { path = "../../../../../../../engine/fulcrum/crates/core/fulcrum-dev-channel", optional = true }
 # Image analysis (`stats`, `palette`, `edges`, `diff`…): the operations are fulcrum's, parsed and shaped here; the game runs them for a
 # screenshot (`Query::Image`) and Arbor runs them itself for a PNG on disk. Pure Rust, no Bevy, no ML.
-fulcrum-vision        = { path = "../../../../../../../engine/fulcrum/crates/core/fulcrum-vision" }
+fulcrum-vision        = { path = "../../../../../../../engine/fulcrum/crates/core/fulcrum-vision", optional = true }
 # Numeric traces (`bevy_game_pose`): the series and the summary (peak, overshoot, settling) are fulcrum's, computed here from the samples the game
 # returns. Pure Rust, no dependencies of its own.
-fulcrum-trace         = { path = "../../../../../../../engine/fulcrum/crates/core/fulcrum-trace" }
+fulcrum-trace         = { path = "../../../../../../../engine/fulcrum/crates/core/fulcrum-trace", optional = true }
 # The map as numbers (`bevy_game_region`, `map_scheda`, `map_percorso`): the summary types the game answers a region with, and — with `doc` — the reader
 # of a map file on disk. Pure Rust, no Bevy.
-fulcrum-map-scan      = { path = "../../../../../../../engine/fulcrum/crates/core/grid/fulcrum-map-scan", features = ["doc"] }
+fulcrum-map-scan      = { path = "../../../../../../../engine/fulcrum/crates/core/grid/fulcrum-map-scan", features = ["doc"], optional = true }
+
+[features]
+# The fulcrum `dev` channel link, image analysis, pose traces and map scan (`dev`, `vision`, `pose`, `numbers`).
+# On by default; off, `dev` is the stub in `dev_off.rs` and no code reaches outside this repository.
+default = ["fulcrum"]
+fulcrum = [
+    "dep:fulcrum-debug-channel",
+    "dep:fulcrum-dev-channel",
+    "dep:fulcrum-vision",
+    "dep:fulcrum-trace",
+    "dep:fulcrum-map-scan",
+]
 
 [dev-dependencies]
 # Only the fake game of the tests decodes the client's messages (the real client never needs it): the same

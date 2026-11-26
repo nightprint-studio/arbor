@@ -22,7 +22,7 @@
 //! made in the gap fails with a sentence that says to try again; nothing here caches a reply.
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -36,7 +36,6 @@ use fulcrum_dev_channel::message::{
     Caller, HudEntry, HudValue, ImageSource, Input, KeyAction, KeyPress, MouseButton, MouseOp, Query, Request, Response,
 };
 use fulcrum_dev_channel::TOPIC;
-use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::args::{ActionArgs, AnalyzeArgs, CommandArgs, KeyArgs, MouseArgs, PoseArgs, PropsArgs, RegionArgs, ScreenshotArgs, TextArgs, UiArgs};
@@ -56,29 +55,7 @@ const MAX_DRAG_STEPS: u32 = 100;
 const DEFAULT_DRAG_MS: u64 = 300;
 const MAX_DRAG_MS: u64 = 10_000;
 
-/// Which game to attach to.
-#[derive(Debug, Clone, Default)]
-pub struct DevTarget {
-    /// The game's id in its discovery file (`voriz`). Needed only when more than one game is listening.
-    pub game: Option<String>,
-    /// Skip the discovery folder and connect to this loopback port.
-    pub port: Option<u16>,
-    /// A discovery folder other than `<tmp>/fulcrum-debug` (tests; a game started with another one).
-    pub dir: Option<PathBuf>,
-}
-
-/// A game found in the discovery folder and verified alive with a hello.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct FoundDevGame {
-    pub game: String,
-    pub name: String,
-    pub port: u16,
-    pub pid: u32,
-    /// `false`: it answers, but speaks another version of the `dev` topic.
-    pub compatible: bool,
-    /// What it hosts, as `ai=13,dev=1`.
-    pub topics: String,
-}
+pub use crate::dev_target::{DevTarget, FoundDevGame};
 
 fn discover_config(dir: Option<&Path>) -> DiscoverConfig {
     match dir {

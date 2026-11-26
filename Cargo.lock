@@ -1344,6 +1344,7 @@ dependencies = [
  "bennu-ext",
  "bennu-facts",
  "bennu-proto",
+ "picus-parse",
  "serde",
 ]
 
@@ -7277,6 +7278,7 @@ dependencies = [
  "picus-db-api",
  "picus-db-postgres",
  "picus-emit",
+ "picus-format",
  "picus-inventory",
  "picus-lineage",
  "picus-parse",
@@ -7295,6 +7297,7 @@ dependencies = [
  "arbor-core",
  "arbor-ipc",
  "picus-db-api",
+ "picus-format",
  "picus-project",
  "serde",
  "serde_json",
@@ -7344,6 +7347,16 @@ dependencies = [
  "picus-ast",
  "picus-types",
  "serde",
+]
+
+[[package]]
+name = "picus-format"
+version = "0.3.0"
+dependencies = [
+ "picus-parse",
+ "serde",
+ "serde_json",
+ "tree-sitter",
 ]
 
 [[package]]

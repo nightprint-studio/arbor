@@ -227,7 +227,7 @@ bennu-live = { path = "../live" }
 # What a running game is to Arbor, whichever wire it speaks: the `GameLink` trait the MCP `bevy_game_*` tools and Imber
 # call through, the link over the fulcrum `dev` channel, and the capability vocabulary the debugger shares. The Bevy
 # Remote Protocol link implements the same trait from `brp/link.rs`.
-bennu-link = { path = "../link" }
+bennu-link = { path = "../link", default-features = false }
 # `#[async_trait]` on the `GameLink` impl of the Remote Protocol (`brp/link.rs`): the trait is declared with it in `bennu-link`.
 async-trait = { workspace = true }
 
@@ -276,6 +276,13 @@ regex      = { workspace = true }
 arbor-fs   = { path = "../../../../foundation/fs" }
 # Digest of the samply download (already a workspace dependency; arbor-auth pins the same one).
 sha2       = { workspace = true }
+
+[features]
+# The fulcrum `dev` channel and the tools built on fulcrum (`map_scheda`, `map_percorso`, `image_analyze`):
+# forwarded to `bennu-link`, where the path dependencies on the fulcrum checkout live. Off, the game tools
+# speak the Bevy Remote Protocol only and those three tools are not registered.
+default = ["fulcrum"]
+fulcrum = ["bennu-link/fulcrum"]
 
 # `setrlimit(RLIMIT_NOFILE)` at start-up — see `fd_limit.rs`. macOS hands a GUI app a soft limit
 # of 256 open files, and a project with 150 dependency jars holds every one of them open for the

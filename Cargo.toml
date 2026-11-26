@@ -106,7 +106,8 @@ members = [
     # Std-only (threads, TcpStream) — the assistant tools and the Live panel are thin glue over it.
     "crates/products/bennu/runtime/live",
     # What a running thing Arbor attaches to declares it can do (debugger or game), the `GameLink` trait, and the
-    # link over the fulcrum `dev` channel. Depends on the fulcrum checkout beside this repo (`rust/engine/fulcrum`).
+    # link over the fulcrum `dev` channel. Depends on the fulcrum checkout beside this repo (`rust/engine/fulcrum`),
+    # behind the default feature `fulcrum` (off: BRP only, no map/image tools).
     "crates/products/bennu/runtime/link",
     # The expression language the Java (JDWP) and Rust (DAP) debuggers share for watches and
     # breakpoint conditions: lexer, parser, AST and an evaluator generic over a `DebugTarget`. Pure.
