@@ -215,12 +215,11 @@ struct SweepJob {
 }
 
 impl SweepJob {
-    /// Read the dependents of `touched` (other than `edited`) off the live state. Cost: the index
-    /// lookup plus one copy of each dependent's text — no parsing.
-    fn capture(live: &Live, touched: &HashSet<String>, edited: &str) -> Self {
-        let files = live
-            .index
-            .dependents_of(touched, edited)
+    /// Read the files to re-walk off the live state: the dependents of `touched` (other than
+    /// `edited`), and the files whose text names one of `appeared` — see [`files_naming`]. Cost: the
+    /// index lookup, a text scan when a type appeared, and one copy of each file's text — no parsing.
+    fn capture(live: &Live, touched: &HashSet<String>, appeared: &[String], edited: &str) -> Self {
+        let files = sweep_paths(live, touched, appeared, edited)
             .into_iter()
             .filter_map(|dep| live.slots.get(&dep).map(|&slot| live.java_files[slot].clone()))
             .collect();
@@ -232,6 +231,39 @@ impl SweepJob {
     fn walk(&self, resolver: &(dyn TypeResolver + Send + Sync)) -> Vec<FileContribution> {
         parallel_map(&self.files, |f| walk_file(&f.path, &f.source, resolver, &self.project_types))
     }
+}
+
+/// The files a declaration change has to re-walk: those holding an edge to one of `touched`, and —
+/// when a type **appeared** (added, or renamed into being) — those whose text names it.
+///
+/// The second set is the one the index cannot find by itself. A file walked while the type did not
+/// exist yet resolved its uses to nothing, so it holds no edge to the type and is nobody's dependent;
+/// and in a rename, the files that use the class are typically re-walked *before* the class's own file
+/// (their text changed too, and the order is the editor's). Without this they keep their unresolved
+/// uses until a full rebuild — every member of the renamed class reads as unused. A word scan of the
+/// project's text is the price, paid only when a type name appears, never on a body edit.
+fn sweep_paths(live: &Live, touched: &HashSet<String>, appeared: &[String], edited: &str) -> Vec<String> {
+    let mut paths = live.index.dependents_of(touched, edited);
+    if !appeared.is_empty() {
+        let mut seen: HashSet<String> = paths.iter().cloned().collect();
+        for f in live.java_files.iter() {
+            if f.path != edited && !seen.contains(&f.path) && appeared.iter().any(|name| contains_word(&f.source, name)) {
+                seen.insert(f.path.clone());
+                paths.push(f.path.clone());
+            }
+        }
+        paths.sort_unstable();
+    }
+    paths
+}
+
+/// The simple names of the types in `after` that are not in `before` — types that came into being.
+fn appeared_types(before: &[String], after: &[String]) -> Vec<String> {
+    after
+        .iter()
+        .filter(|b| !before.contains(b))
+        .filter_map(|b| b.rsplit(['/', '$']).next().map(str::to_string))
+        .collect()
 }
 
 /// A resolver over the persisted project index ALONE — no JDK, no dependencies. The fallback for
@@ -464,7 +496,7 @@ impl SemanticEngine {
     /// re-walked in parallel against a snapshot with no lock held, so go-to, hover and find-usages keep
     /// answering while a declaration change fans out, and only the swap-in takes the lock again.
     pub fn refresh_file(&self, file: &str, source: Option<&str>) -> usize {
-        let touched = {
+        let (touched, appeared) = {
             let mut guard = self.live.write().unwrap_or_else(|p| p.into_inner());
             // Reborrow as a plain `&mut Live` so the fields below can be borrowed apart — the index
             // mutably while the type map is read. Through the guard's `DerefMut` they cannot be.
@@ -516,15 +548,17 @@ impl SemanticEngine {
             }
 
             // Whatever this file declared before or declares now: a type that disappeared invalidates
-            // its referrers exactly as much as one that appeared.
+            // its referrers exactly as much as one that appeared. A type that appeared also has
+            // referrers the index does not know of yet — see `sweep_paths`.
+            let appeared = appeared_types(&before_types, &after_types);
             let mut touched: HashSet<String> = before_types.into_iter().collect();
             touched.extend(after_types);
-            touched
+            (touched, appeared)
         };
         if touched.is_empty() {
             return 1;
         }
-        1 + self.rewalk_dependents(&touched, file)
+        1 + self.rewalk_dependents(&touched, &appeared, file)
     }
 
     /// Re-walk every file that resolves against one of `touched` (other than `edited`) and swap the
@@ -535,10 +569,10 @@ impl SemanticEngine {
     /// landed in between, the snapshot may have resolved names against a stale type map, so it is
     /// redone from the new state; after a few lost races it is done serially under the write lock —
     /// the old behaviour — so the result is always correct, merely not always concurrent.
-    fn rewalk_dependents(&self, touched: &HashSet<String>, edited: &str) -> usize {
+    fn rewalk_dependents(&self, touched: &HashSet<String>, appeared: &[String], edited: &str) -> usize {
         const OPTIMISTIC_ATTEMPTS: usize = 3;
         for _ in 0..OPTIMISTIC_ATTEMPTS {
-            let job = SweepJob::capture(&self.live(), touched, edited);
+            let job = SweepJob::capture(&self.live(), touched, appeared, edited);
             if job.files.is_empty() {
                 return 0;
             }
@@ -566,7 +600,7 @@ impl SemanticEngine {
         let mut guard = self.live.write().unwrap_or_else(|p| p.into_inner());
         let live = &mut *guard;
         let mut swapped = 0;
-        for dep in live.index.dependents_of(touched, edited) {
+        for dep in sweep_paths(live, touched, appeared, edited) {
             let Some(&slot) = live.slots.get(&dep) else {
                 continue; // not a project source we hold — nothing to re-walk it from
             };
@@ -1220,7 +1254,16 @@ fn contains_word(text: &str, word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::contains_word;
+    use super::{appeared_types, contains_word};
+
+    #[test]
+    fn a_renamed_or_added_type_appears_and_a_kept_one_does_not() {
+        let before = vec!["p/Foo".to_string(), "p/Keep".to_string()];
+        let after = vec!["p/Bar".to_string(), "p/Keep".to_string(), "p/Bar$Inner".to_string()];
+        assert_eq!(appeared_types(&before, &after), vec!["Bar".to_string(), "Inner".to_string()]);
+        assert!(appeared_types(&after, &after).is_empty(), "a body edit makes nothing appear");
+        assert!(appeared_types(&before, &[]).is_empty(), "a delete makes nothing appear");
+    }
 
     #[test]
     fn a_word_match_is_bounded_by_identifier_characters() {

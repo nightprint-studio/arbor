@@ -25,7 +25,7 @@
    * and a field that silently re-syncs after you edited it is worse than one that never did.
    *
    * Keyboard-first: the name field auto-focuses, Ctrl/Cmd+Enter creates from anywhere in the form,
-   * Enter creates from a single-line field, Esc cancels (Modal owns it).
+   * Esc cancels (Modal owns it).
    */
   import { Boxes, TriangleAlert } from 'lucide-svelte';
   import Modal from '$lib/components/shared/Modal.svelte';

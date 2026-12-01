@@ -17,3 +17,6 @@ pub use crate::catalog::{BundleCatalog, Declaration};
 
 // Where a key is read.
 pub use crate::refs::{is_scannable, key_at, key_prefix_at, keys_in, KeyRef};
+
+// Which language a value is written in, and the values left untranslated.
+pub use crate::untranslated::{check as untranslated_values, locale_language, text_language, CODE as UNTRANSLATED_CODE};

@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use crate::calendar::{parse_clock, parse_local_datetime, parse_weekday, Recurrence};
+use crate::calendar::{next_after, parse_clock, parse_local_datetime, parse_weekday, Recurrence};
 
 /// The friendly form (`{"kind":"weekly","days":["mon","fri"],"time":"09:00"}`) as a [`Recurrence`].
 /// `now_ms` anchors an interval: it first runs one interval from now.
@@ -33,7 +33,38 @@ pub fn when_to_recurrence(when: &Value, now_ms: i64) -> Result<Recurrence, Strin
             Ok(Recurrence::Interval { secs: minutes.saturating_mul(60), anchor_ms: now_ms })
         }
         "cron" => Ok(Recurrence::Cron { expr: text("expr").ok_or("give the 6-field cron expression as `expr`")?.to_string() }),
-        other => Err(format!("unknown kind '{other}' (once, daily, weekly, every, cron)")),
+        // the forms a sentence gives (`tra mezz'ora`, `domani alle 9`): relative to now, so they become one instant
+        "in" => {
+            let minutes = when.get("minutes").and_then(Value::as_u64).filter(|m| *m > 0).ok_or("give the delay as `minutes`")?;
+            Ok(Recurrence::Once { at_ms: now_ms.saturating_add((minutes as i64).saturating_mul(60_000)) })
+        }
+        "next" => {
+            let (hour, minute) = clock()?;
+            next_at(hour, minute, text("day"), now_ms).map(|at_ms| Recurrence::Once { at_ms })
+        }
+        other => Err(format!("unknown kind '{other}' (once, daily, weekly, every, cron, in, next)")),
+    }
+}
+
+/// The next `hour:minute` on `day` — `tomorrow`, `after_tomorrow`, a weekday — or, with no day, the next time the
+/// clock shows it (today, or tomorrow when it has passed).
+fn next_at(hour: u8, minute: u8, day: Option<&str>, now_ms: i64) -> Result<i64, String> {
+    let at = |r: Recurrence, after: i64| next_after(&r, after)?.ok_or_else(|| "no such time".to_string());
+    let daily = Recurrence::Daily { hour, minute };
+    match day {
+        None => at(daily, now_ms),
+        Some("tomorrow") | Some("after_tomorrow") => {
+            // midnight of the day after, then the time that day: local days, whatever their length
+            let mut midnight = at(Recurrence::Daily { hour: 0, minute: 0 }, now_ms)?;
+            if day == Some("after_tomorrow") {
+                midnight = at(Recurrence::Daily { hour: 0, minute: 0 }, midnight)?;
+            }
+            at(daily, midnight - 1)
+        }
+        Some(name) => {
+            let weekday = parse_weekday(name).ok_or_else(|| format!("'{name}' is not a day"))?;
+            at(Recurrence::Weekly { days: vec![weekday], hour, minute }, now_ms)
+        }
     }
 }
 
@@ -57,6 +88,22 @@ mod tests {
             Ok(Recurrence::Once { at_ms }) => assert!((1_793_000_000_000..1_794_000_000_000).contains(&at_ms), "{at_ms}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_time_from_a_sentence_is_one_instant_from_now() {
+        let local = |s: &str| parse_local_datetime(s).unwrap();
+        let now = local("2026-11-05T10:00"); // a Thursday
+        let at = |v: Value| match when_to_recurrence(&v, now) {
+            Ok(Recurrence::Once { at_ms }) => at_ms,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(at(json!({"kind": "in", "minutes": 30})), now + 30 * 60_000);
+        assert_eq!(at(json!({"kind": "next", "time": "18:00"})), local("2026-11-05T18:00"));
+        assert_eq!(at(json!({"kind": "next", "time": "09:00"})), local("2026-11-06T09:00"), "already past today");
+        assert_eq!(at(json!({"kind": "next", "time": "09:00", "day": "tomorrow"})), local("2026-11-06T09:00"));
+        assert_eq!(at(json!({"kind": "next", "time": "18:00", "day": "after_tomorrow"})), local("2026-11-07T18:00"));
+        assert_eq!(at(json!({"kind": "next", "time": "09:00", "day": "mon"})), local("2026-11-09T09:00"));
     }
 
     #[test]

@@ -32,32 +32,29 @@ impl StyleFacts {
     /// locals are final. Both facts are gated on the project where they are read, so neither is written where
     /// it would not compile.
     pub fn local(&self, type_name: &str) -> String {
-        match (self.lombok_val, self.local_var) {
-            (true, _) => "val".to_string(),
-            (false, true) => format!("{}var", self.final_keyword()),
-            (false, false) => format!("{}{}", self.final_keyword(), type_name.trim()),
-        }
+        self.java().local(type_name)
     }
 
     /// A parameter's type, `final` when parameters are.
     pub fn param(&self, type_name: &str) -> String {
-        format!("{}{}", self.final_keyword(), type_name.trim())
+        self.java().typed_local(type_name)
     }
 
     /// A one-line body in its braces — `{ return x; }` or `{return x;}` — and `{}` for no body at all.
     pub fn braces(&self, body: &str) -> String {
-        match (body.trim(), self.space_in_braces) {
-            ("", _) => "{}".to_string(),
-            (body, true) => format!("{{ {body} }}"),
-            (body, false) => format!("{{{body}}}"),
-        }
+        self.java().braces(body)
     }
 
-    fn final_keyword(&self) -> &'static str {
-        if self.final_params {
-            "final "
-        } else {
-            ""
+    /// The Java half as every other generator reads it — the rules above live there, written once,
+    /// so a template and a quick fix cannot spell a declaration two ways.
+    pub fn java(&self) -> bennu_java::prelude::JavaCodeStyle {
+        bennu_java::prelude::JavaCodeStyle {
+            final_params: self.final_params,
+            lombok_val: self.lombok_val,
+            local_var: self.local_var,
+            switch_with_return: self.switch_with_return,
+            space_in_braces: self.space_in_braces,
+            blank_line_between_members: self.blank_line_between_members,
         }
     }
 }

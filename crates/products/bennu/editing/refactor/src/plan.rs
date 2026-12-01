@@ -484,6 +484,30 @@ pub struct TypeSlot {
     /// What the caller must do when it cannot name the type.
     #[serde(default)]
     pub need: TypeNeed,
+    /// The slot declares a LOCAL the plan introduced (*Extract variable*): how it is declared is the
+    /// code style's — `val`, `var`, `final` — and not only the type's. See [`TypeSlot::declaration`].
+    /// A field, or a `var` the user is asking to spell out, is `false`: those write the type.
+    #[serde(default)]
+    pub local: bool,
+}
+
+impl TypeSlot {
+    /// What fills this slot, given the type the resolver named (`None`: nothing was inferred, the
+    /// placeholder stands) — Settings › Java › Code Style for a local, the type alone otherwise.
+    ///
+    /// In a target-typed position the type is kept whatever the style says: there `val` and `var`
+    /// re-infer the expression without the type it was given (`Collectors.toList()` turns into a
+    /// collector over `Object`), which is what [`TypeNeed::RequiredOnceInferred`] exists to stop.
+    pub fn declaration(&self, style: &bennu_java::prelude::JavaCodeStyle, written: Option<&str>) -> String {
+        let ty = written.unwrap_or(&self.placeholder);
+        if !self.local {
+            return ty.to_string();
+        }
+        match (written, self.need) {
+            (Some(written), TypeNeed::RequiredOnceInferred) => style.typed_local(written),
+            _ => style.local(ty),
+        }
+    }
 }
 
 /// How much the plan needs the type actually written.
@@ -738,11 +762,43 @@ mod tests {
                 at: 0,
                 placeholder: "var".to_string(),
                             need: TypeNeed::Optional,
+                local: false,
             });
         plan.fill_type("List<String>");
         assert_eq!(plan.edits[0].text, "List<String> name = x;");
         assert_eq!(plan.caret, Some(10 + "List<String> ".len()));
         assert!(plan.type_slot.is_none());
+    }
+
+    /// An extracted local is declared as Code Style says; a field slot or a target-typed position
+    /// writes the type.
+    #[test]
+    fn a_local_slot_follows_the_code_style() {
+        use bennu_java::prelude::JavaCodeStyle;
+        let slot = |need: TypeNeed, local: bool| TypeSlot {
+            start: 0,
+            end: 1,
+            edit_index: 0,
+            at: 0,
+            placeholder: "var".to_string(),
+            need,
+            local,
+        };
+        let finals = JavaCodeStyle { final_params: true, ..JavaCodeStyle::default() };
+        let vars = JavaCodeStyle { local_var: true, final_params: true, ..JavaCodeStyle::default() };
+        let vals = JavaCodeStyle { lombok_val: true, ..JavaCodeStyle::default() };
+        let local = slot(TypeNeed::Optional, true);
+        assert_eq!(local.declaration(&finals, Some("Order")), "final Order");
+        assert_eq!(local.declaration(&vars, Some("Order")), "final var");
+        assert_eq!(local.declaration(&vals, Some("Order")), "val");
+        assert_eq!(local.declaration(&JavaCodeStyle::default(), Some("Order")), "Order");
+        // Nothing inferred: the placeholder, still `final` when locals are.
+        assert_eq!(local.declaration(&finals, None), "final var");
+        // Target-typed: the type, `final` kept, never `var`/`val`.
+        assert_eq!(slot(TypeNeed::RequiredOnceInferred, true).declaration(&vals, Some("List<String>")), "List<String>");
+        assert_eq!(slot(TypeNeed::RequiredOnceInferred, true).declaration(&vars, Some("List<String>")), "final List<String>");
+        // A field: the type and nothing else.
+        assert_eq!(slot(TypeNeed::Required, false).declaration(&finals, Some("Order")), "Order");
     }
 
     /// A consumer that appends an edit and reorders must not leave the selection on the wrong one.

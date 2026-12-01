@@ -4,11 +4,16 @@
   import { graphStore } from '$lib/stores/corvus/graph.svelte';
   import { tabsStore } from '$lib/stores/corvus/tabs.svelte';
   import { uiStore } from '$lib/stores/ui.svelte';
-  import { searchCommits } from '$lib/ipc/corvus/remote';
+  import { searchCommits, searchWordsRead } from '$lib/ipc/corvus/remote';
+  import Badge from '$lib/components/shared/ui/Badge.svelte';
   import { tooltip } from '$lib/actions/tooltip';
 
   let query = $state('');
   let searching = $state(false);
+  /** Why a search said in words (`? commit di Mario…`) was not understood — shown instead of "No results". */
+  let wordsError = $state('');
+  /** The typing errors a search in words was read past (`clineti → clienti`), shown so a corrected word is never a surprise. */
+  let readAs = $state('');
   let wrapEl = $state<HTMLElement | null>(null);
   let debounceTimer: ReturnType<typeof setTimeout>;
 
@@ -19,6 +24,8 @@
   async function handleInput() {
     graphStore.setSearch(query);
 
+    wordsError = '';
+    readAs = '';
     if (!query.trim() || !tabsStore.activeTab) {
       graphStore.setHighlighted([]);
       return;
@@ -34,7 +41,18 @@
           limit: 500,
         });
         graphStore.setHighlighted(results.map(r => r.oid));
-      } catch { /* ignore */ }
+        if (query.trimStart().startsWith('?')) {
+          const read = await searchWordsRead(query).catch(() => []);
+          readAs = read.map((c) => `${c.from} → ${c.to}`).join(', ');
+        }
+      } catch (e) {
+        // A plain search failing is a git hiccup and says nothing useful; a search in words that was
+        // not understood says exactly what to change.
+        if (query.trimStart().startsWith('?')) {
+          wordsError = String(e).replace(/^.*?Error:s*/, '');
+          graphStore.setHighlighted([]);
+        }
+      }
       finally { searching = false; }
     }, 220);
   }
@@ -73,7 +91,7 @@
 
   <input
     class="input search-input"
-    placeholder="Search commits, SHA, author…"
+    placeholder="Search commits, SHA, author… or ? in words"
     bind:value={query}
     oninput={handleInput}
     onkeydown={(e) => {
@@ -108,7 +126,13 @@
     >
       <ChevronDown size={12} />
     </button>
-  {:else if query && !searching}
+  {/if}
+  {#if readAs && !wordsError}
+    <Badge variant="tone" tone="info" size="sm" tooltip="Read as — typing errors in the search, corrected">{readAs}</Badge>
+  {/if}
+  {#if !hasMatches && wordsError}
+    <span class="no-match" use:tooltip={wordsError}>Not understood</span>
+  {:else if !hasMatches && query && !searching}
     <span class="no-match">No results</span>
   {/if}
 </div>

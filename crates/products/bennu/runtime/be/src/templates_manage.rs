@@ -45,7 +45,7 @@ pub struct KindTemplates {
 }
 
 /// List the code templates Bennu generates from, by kind: New file templates, templates that generate
-/// from a class (a builder, a repository for an entity), configuration properties for a
+/// from a class (a builder, a mapper), repositories, entities from a table, configuration properties for a
 /// `@ConfigurationProperties` class, the DTO Lab's validation tests, abbreviations and postfix templates. Each template
 /// comes with its description and whether it is built in; with a project, the one that project uses.
 ///

@@ -2,7 +2,7 @@
 //!
 //! The transform is the pure `bennu-refactor` crate (`extract_interface`); what it cannot do on its
 //! own is here: know **where the project's source root is** (a package is a directory under it),
-//! which packages exist, and which names the class reaches through its own package — the part of a
+//! and which names the class reaches through its own package — the part of a
 //! signature's imports a parse of one file cannot answer.
 //!
 //! Nothing is written here. The plan comes back in the shape every refactoring uses
@@ -16,6 +16,7 @@ use bennu_refactor::prelude::{
 use serde::{Deserialize, Serialize};
 
 use crate::index_service::IndexService;
+use crate::packages::source_root_of;
 use crate::refactor::{NewFileDto, RefactorEditDto, RefactorPlanDto};
 
 /// Args for [`bennu_extract_interface_model`].
@@ -38,8 +39,6 @@ pub struct ModelView {
     /// file's folder does not end in its package path, in which case the dialog cannot place a new
     /// package and says so.
     pub source_root: String,
-    /// The packages the project declares, the type's own first.
-    pub packages: Vec<String>,
 }
 
 /// The methods the type under the caret can give to an interface, or `None` when the caret is not in
@@ -54,8 +53,7 @@ pub(crate) fn bennu_extract_interface_model(
         return Ok(None);
     };
     let source_root = source_root_of(&args.file, &model.package).unwrap_or_default();
-    let packages = packages_of(&args.file, &model.package);
-    Ok(Some(ModelView { model, source_root, packages }))
+    Ok(Some(ModelView { model, source_root }))
 }
 
 /// Args for [`bennu_extract_interface_plan`].
@@ -177,19 +175,6 @@ pub(crate) fn package_in(source: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The source root a file sits under: its folder minus its package path. Read from where the type
-/// actually is rather than assumed to be `src/main/java`, which a multi-module tree does not use.
-fn source_root_of(file: &str, package: &str) -> Option<String> {
-    let file = norm(file);
-    let dir = file.rsplit_once('/')?.0;
-    let path = package.replace('.', "/");
-    if path.is_empty() {
-        return Some(dir.to_string());
-    }
-    let root = dir.strip_suffix(path.as_str())?.trim_end_matches('/');
-    (!root.is_empty()).then(|| root.to_string())
-}
-
 /// `<root>/<package as a path>`.
 fn package_folder(root: &str, package: &str) -> String {
     let root = norm(root);
@@ -207,25 +192,6 @@ fn types_in_package(file: &str, package: &str) -> Vec<String> {
         .filter(|e| e.fqcn.rsplit_once('.').map(|(p, _)| p).unwrap_or("") == package)
         .map(|e| e.simple)
         .collect()
-}
-
-/// The packages the project declares, the type's own first, sorted after it.
-fn packages_of(file: &str, own: &str) -> Vec<String> {
-    let service = IndexService::global();
-    let mut found: Vec<String> = service
-        .root_for_file(file)
-        .and_then(|root| service.class_index(&root))
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|e| e.fqcn.rsplit_once('.').map(|(p, _)| p.to_string()))
-        .collect();
-    found.sort();
-    found.dedup();
-    found.retain(|p| p != own);
-    if !own.is_empty() {
-        found.insert(0, own.to_string());
-    }
-    found
 }
 
 #[cfg(test)]

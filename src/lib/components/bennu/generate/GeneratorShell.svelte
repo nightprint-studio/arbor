@@ -101,27 +101,30 @@
   let formEl = $state<HTMLElement | null>(null);
   let leadEl = $state<HTMLElement | null>(null);
   let focused = false;
+  /** Where the caret goes, most telling first: what the form declares, then a text field (a name, a
+   *  source to paste — what the dialog is for), and only then any control (a kind picker, a tab). */
+  const FIRST_FIELD = [
+    '[data-modal-autofocus]',
+    'input:not([type=checkbox]):not([type=radio]):not([disabled]), textarea:not([disabled])',
+    'input:not([disabled]), button:not([disabled]), [tabindex="0"]',
+  ];
   $effect(() => {
     const first = lead ? leadEl : formEl;
     if (!opened || !first || focused) return;
     focused = true;
-    first.querySelector<HTMLElement>('input:not([disabled]), button:not([disabled]), [tabindex="0"]')?.focus();
+    for (const selector of FIRST_FIELD) {
+      const el = first.querySelector<HTMLElement>(selector);
+      if (el) { el.focus(); return; }
+    }
   });
 
   async function generate() {
     if (!session.canApply) return;
     if (await session.apply()) onClose();
   }
-
-  function onKey(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-      e.preventDefault();
-      void generate();
-    }
-  }
 </script>
 
-<Modal {onClose} {width} {height} padBody={false} bodyBorder ariaLabel={title}>
+<Modal {onClose} {width} {height} padBody={false} bodyBorder ariaLabel={title} onSubmit={() => void generate()}>
   {#snippet header()}
     <ModalHeader {onClose}>
       <Icon size={14} />
@@ -130,7 +133,7 @@
     </ModalHeader>
   {/snippet}
 
-  <div class="gs" class:has-lead={!!lead} onkeydown={onKey} role="presentation">
+  <div class="gs" class:has-lead={!!lead}>
     {#if lead && opened}
       <div class="gs-lead" bind:this={leadEl}>{@render lead()}</div>
     {/if}

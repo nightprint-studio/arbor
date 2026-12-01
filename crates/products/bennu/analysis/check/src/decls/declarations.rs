@@ -345,7 +345,8 @@ fn check_enum(n: Node, bytes: &[u8], imports: &[ParsedImport], out: &mut Vec<Dia
         }
     }
     if let (Some(constant), false) = (arg_constant, has_ctor) {
-        out.push(err(
+        // an argument count that fits no constructor, like `calls::arity`'s for the enums that declare some
+        out.push(crate::engine::check_id::CheckId::WrongArgumentCount.at(
             name_span(constant),
             "Enum constant has arguments but the enum declares no matching constructor",
         ));

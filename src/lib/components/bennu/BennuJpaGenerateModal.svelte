@@ -33,7 +33,9 @@
    * **Nothing is written until the button.** A result that lands in an existing file goes through
    * the ordinary edit path, so it is undoable like any other edit.
    */
+  import { tick } from 'svelte';
   import { tooltip } from '$lib/actions/tooltip';
+  import { listNav } from '$lib/components/shared/ui/list-nav';
   import {
     Plus, Trash2, Search, Type, ListChecks, Box, FileText,
     ArrowRight, ArrowLeft, ArrowLeftRight, Link2, Pencil, ListPlus, Archive, Zap, Bookmark,
@@ -68,6 +70,7 @@
   import { toastStore } from '$lib/feedback/stores/toasts.svelte';
   import { isSamePath } from '$lib/utils/paths';
   import { jpaActionSpec } from './jpa-actions';
+  import JpaRepositoryForm, { type RepositoryChoice } from './jpa/JpaRepositoryForm.svelte';
   import { bennuPicusStore } from '$lib/stores/bennu/picus.svelte';
   import { nameKey, toSnake } from './picus/entity-check';
   import { javaTypeOf, toCamel } from './picus/entity-generate';
@@ -87,7 +90,8 @@
   let repositoryFqcn = $state('');
   let busy = $state(false);
 
-  let base = $state('JpaRepository');
+  /** What the repository form has chosen; `null` until it has the project's defaults. */
+  let repositoryChoice = $state<RepositoryChoice | null>(null);
   let conditions = $state<JpaCondition[]>([]);
   let orders = $state<{ path: string; desc: boolean }[]>([]);
   /** Empty = the derived name. See the row that binds it. */
@@ -362,7 +366,11 @@
     if (!s || !root || !entityFqcn) return null;
     const common = { root, entity: entityFqcn, open: openBuffer };
 
-    if (s.form === 'repository') return { ...common, kind: 'repository', base };
+    if (s.form === 'repository') {
+      const c = repositoryChoice;
+      if (!c) return null;
+      return { ...common, kind: 'repository', base: c.base, package: c.package, name: c.name || undefined, specification: c.specification, annotate: c.annotate, methods: c.methods };
+    }
     if (s.form === 'attribute') {
       if (!attrName.trim()) return null;
       return {
@@ -543,11 +551,29 @@
    *  reopening the dialog four times means re-choosing the entity, the type and the constraints
    *  each time. The target stays, the thing you were describing does not. */
   async function generateAndContinue() {
-    if (await apply()) resetSubjectFields();
+    if (!(await apply())) return;
+    resetSubjectFields();
+    // The next one starts where this one did — the first field of the form — not on a footer button
+    // that was disabled while writing, which leaves the focus on the page.
+    await tick();
+    if (jgEl && !jgEl.contains(document.activeElement)) {
+      (jgEl.querySelector<HTMLElement>('[data-modal-autofocus]')
+        ?? jgEl.querySelector<HTMLElement>('input:not([type=checkbox]):not([type=radio]):not([disabled]), textarea:not([disabled])'))?.focus();
+    }
   }
 
+  /** Ctrl/Cmd+Enter writes; with Shift it writes and stays, where that makes sense. Through the Modal,
+   *  so a nested picker's own Ctrl+Enter never reaches here and a key pressed on the footer does. */
+  function onSubmit(e: KeyboardEvent) {
+    if (!result || busy) return;
+    if (e.shiftKey && repeatable) void generateAndContinue();
+    else void generate();
+  }
+
+  let jgEl = $state<HTMLElement | null>(null);
+  let setRowsEl = $state<HTMLElement | null>(null);
+
   function onKeydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void generate(); }
     // The reference's own binding for adding a row, and the one that makes the rows usable
     // without reaching for the mouse.
     if (e.altKey && e.key === 'Insert' && hasConditions) {
@@ -658,7 +684,7 @@
   const isFinder = $derived(subject === 'find');
 </script>
 
-<Modal {onClose} width="min(1080px, 94vw)" height="min(640px, 92vh)" padBody={false} ariaLabel={title}>
+<Modal {onClose} width="min(1080px, 94vw)" height="min(640px, 92vh)" padBody={false} ariaLabel={title} {onSubmit}>
   {#snippet header()}
     <ModalHeader {onClose}>
       {@const Crest = crestIcon}
@@ -675,7 +701,7 @@
   {/snippet}
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="jg" onkeydown={onKeydown}>
+  <div class="jg" onkeydown={onKeydown} bind:this={jgEl}>
     {#if !spec}
       <EmptyState
         message="Unknown action"
@@ -698,26 +724,14 @@
         {/if}
 
         {#if body === 'repository'}
-          <FormSection label="Repository" first={!asksForEntity}>
-            <FormRow label="Extends" wideControl>
-              <Select
-                value={base}
-                options={[
-                  { value: 'JpaRepository', label: 'JpaRepository' },
-                  { value: 'CrudRepository', label: 'CrudRepository' },
-                  { value: 'PagingAndSortingRepository', label: 'PagingAndSortingRepository' },
-                ]}
-                onchange={(v) => (base = v)}
-              />
-            </FormRow>
-            {#if entity?.has_repository}
-              <Alert
-                variant="info"
-                compact
-                text="A repository already manages this entity. A second one is legal — a read-only or projection-only repository beside the main one — but check that is what you meant."
-              />
-            {/if}
-          </FormSection>
+          <JpaRepositoryForm
+            {root}
+            entity={entityFqcn}
+            entityName={entity?.simple ?? ''}
+            hasRepository={!!entity?.has_repository}
+            first={!asksForEntity}
+            bind:choice={repositoryChoice}
+          />
 
         {:else if body === 'attribute'}
           <FormSection label="What it maps to" first={!asksForEntity}>
@@ -755,7 +769,8 @@
 
           <FormSection label="Definition">
             <FormRow label="Field name" wideControl>
-              <Input value={attrName} placeholder="createdAt" oninput={(v) => (attrName = v)} />
+              <!-- The point of the dialog, not the kind segment above it: the caret goes here. -->
+              <Input value={attrName} placeholder="createdAt" oninput={(v) => (attrName = v)} attrs={{ 'data-modal-autofocus': '' }} />
             </FormRow>
             {#if attrRelation}
               <FormRow label="Target entity" wideControl>
@@ -1031,10 +1046,21 @@
                   value={propertyFilter}
                   aria-label="Filter properties"
                   oninput={(e) => (propertyFilter = e.currentTarget.value)}
+                  onkeydown={(e) => {
+                    // ↓ goes from the filter into what it filtered.
+                    if (e.key !== 'ArrowDown' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+                    const box = setRowsEl?.querySelector<HTMLElement>('input[type=checkbox][tabindex="0"]');
+                    if (box) { e.preventDefault(); box.focus(); }
+                  }}
                 />
               </div>
             {/snippet}
-            <div class="jg-rows">
+            <!-- One Tab stop for forty properties: ↑↓ walk them, Space ticks, Ctrl+A all. -->
+            <div
+              class="jg-rows"
+              bind:this={setRowsEl}
+              use:listNav={{ selector: 'input[type=checkbox]', roving: true, toggleAll: true, pageKeys: true }}
+            >
               {#each visibleProperties as p (p.path)}
                 <label class="jg-check">
                   <input
@@ -1247,6 +1273,7 @@
     <ModalFooter>
       <span class="jg-hints">
         <Kbd keys={['Ctrl', 'Enter']} /> confirm
+        {#if repeatable}<Kbd keys={['Ctrl', 'Shift', 'Enter']} /> add and continue{/if}
         {#if hasConditions}<Kbd keys={['Alt', 'Ins']} /> condition{/if}
         <Kbd keys={['Esc']} /> close
       </span>

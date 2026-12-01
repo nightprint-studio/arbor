@@ -11,7 +11,7 @@
 
 mod beans;
 mod conflicts;
-mod endpoints;
+pub(crate) mod endpoints;
 mod entities;
 mod jobs;
 mod properties;

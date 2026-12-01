@@ -33,9 +33,37 @@
   before you accept.
 </p>
 <p>
-  The first field has the focus when it opens; <kbd>Tab</kbd> walks the options, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>
-  generates, <kbd>Esc</kbd> cancels. A file that already exists is never overwritten: the dialog says so and
-  waits for another name or package.
+  The field the dialog is about — a name, a source to paste, an address — has the focus when it opens; <kbd>Tab</kbd>
+  walks the options, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> generates from anywhere in the dialog, footer included, and
+  <kbd>Esc</kbd> cancels. A file that already exists is never overwritten: the dialog says so and waits for another
+  name or package.
+</p>
+<p>
+  A list of fields, endpoints, tables or methods to tick is <strong>one</strong> <kbd>Tab</kbd> stop, however long:
+  <kbd>↑</kbd> <kbd>↓</kbd> (and <kbd>Home</kbd> <kbd>End</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd>) move through it, <kbd>Space</kbd>
+  ticks, <kbd>Ctrl</kbd>+<kbd>A</kbd> ticks all or clears them; where a filter sits above it, <kbd>↓</kbd> goes from the filter
+  into the list. Rows you add take the caret, and removing one leaves it on the row that took its place. Tabbing through a
+  filled package field leaves it as it is — <kbd>Tab</kbd> accepts a suggestion only once you have typed or moved to one.
+</p>
+<p>
+  A row of choices — <em>Bodies</em>, <em>Authentication</em>, a scenario card — is one <kbd>Tab</kbd> stop too: <kbd>←</kbd> <kbd>→</kbd>
+  (or <kbd>↑</kbd> <kbd>↓</kbd>) change the choice. The preview's file tabs are one stop: <kbd>←</kbd> <kbd>→</kbd> move along them,
+  <kbd>Enter</kbd> shows the one focused. In an open list without a search box, typing a letter jumps to the first entry that starts
+  with it, and the same letter again to the next.
+</p>
+
+<h2>The package field</h2>
+<p>
+  Every dialog that writes a class — the generators, Generate repository and entity, Extract interface, Projection,
+  Configuration class — asks for its package the same way. The packages the dialog thinks right come first, each with
+  why (<em>beside the entity</em>, <em>12 entities</em>); typing completes the project's packages, empty folders included;
+  a name that is not a package is said under the field.
+</p>
+<p>
+  <strong>…</strong> or <kbd>Shift</kbd>+<kbd>Enter</kbd> opens the whole tree, with chains of empty packages compacted into one row
+  (<code>it.acme.geneweb</code>): type to filter, <kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>→</kbd> <kbd>←</kbd> to open and close,
+  <kbd>Enter</kbd> to choose. <kbd>Alt</kbd>+<kbd>Insert</kbd> makes a new package under the selected one — only a name until a file is
+  written into it, so a dialog closed without generating leaves no empty folder behind.
 </p>
 
 <h2>What it reads from the project</h2>

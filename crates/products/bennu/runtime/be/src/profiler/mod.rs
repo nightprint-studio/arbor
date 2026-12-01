@@ -18,7 +18,7 @@ mod detect;
 mod parse;
 mod prefs;
 mod samply;
-mod store;
+pub(crate) mod store;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

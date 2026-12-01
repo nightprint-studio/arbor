@@ -261,8 +261,9 @@ fn zero_of(ty: &str) -> &'static str {
     }
 }
 
-/// The getters one declaration becomes, each on its own line at `indent`.
-fn getters(p: &Parsed, indent: &str, with_default: bool) -> String {
+/// The getters one declaration becomes, each on its own line at `indent` — a blank line between
+/// them when `blank_line` (Code Style's *Blank line between members*).
+fn getters(p: &Parsed, indent: &str, with_default: bool, blank_line: bool) -> String {
     let mut out = Vec::new();
     for (name, init) in &p.declarators {
         let spec = FieldSpec { name: getter_base(name), type_text: p.ty.clone(), is_static: false, is_final: false, owner: String::new() };
@@ -276,7 +277,8 @@ fn getters(p: &Parsed, indent: &str, with_default: bool) -> String {
         }
         out.push(lines.join(&format!("\n{indent}")));
     }
-    out.join(&format!("\n{indent}"))
+    let gap = if blank_line { "\n\n" } else { "\n" };
+    out.join(&format!("{gap}{indent}"))
 }
 
 /// The property a field's name says: a constant's `NUMERO_PLICO` is `numeroPlico`, a field's own name stays.
@@ -303,7 +305,11 @@ fn getter_base(name: &str) -> String {
 /// The interface around `offset` with its fields turned into getters: abstract ones, or — with
 /// `with_default` — `default` ones returning what the field held. `None` when the caret is in no
 /// interface, or the interface has no field.
-pub fn fields_to_getters(source: &str, offset: usize, with_default: bool) -> Option<Edit> {
+///
+/// `blank_line` is Code Style's *Blank line between members*: fields written on consecutive lines
+/// become getters with a blank line between them. Whatever stood between two fields otherwise — a
+/// comment, blank lines already there — stays as it was.
+pub fn fields_to_getters(source: &str, offset: usize, with_default: bool, blank_line: bool) -> Option<Edit> {
     let m = masked(source);
     let (open, close) = interface_body(&m, offset.min(source.len()))?;
     let fields = field_decls(&m, open, close);
@@ -312,10 +318,14 @@ pub fn fields_to_getters(source: &str, offset: usize, with_default: bool) -> Opt
     let mut out = String::new();
     let mut at = first;
     for (f, p) in &parsed {
-        out.push_str(&source[at..f.start]);
+        let gap = &source[at..f.start];
+        if blank_line && at != first && gap.trim().is_empty() && gap.matches('\n').count() == 1 {
+            out.push_str(if gap.contains("\r\n") { "\r\n" } else { "\n" });
+        }
+        out.push_str(gap);
         let line_start = source[..f.start].rfind('\n').map_or(0, |i| i + 1);
         let indent: String = source[line_start..f.start].chars().take_while(|c| c.is_whitespace()).collect();
-        out.push_str(&getters(p, &indent, with_default));
+        out.push_str(&getters(p, &indent, with_default, blank_line));
         at = f.end;
     }
     Some(Edit { start: first, end: last, replacement: out })
@@ -326,9 +336,29 @@ mod tests {
     use super::*;
 
     fn apply(src: &str, with_default: bool) -> Option<String> {
+        apply_spaced(src, with_default, false)
+    }
+
+    fn apply_spaced(src: &str, with_default: bool, blank_line: bool) -> Option<String> {
         let at = src.find("CARET").unwrap_or(0);
         let src = src.replace("CARET", "");
-        fields_to_getters(&src, at, with_default).map(|e| format!("{}{}{}", &src[..e.start], e.replacement, &src[e.end..]))
+        fields_to_getters(&src, at, with_default, blank_line)
+            .map(|e| format!("{}{}{}", &src[..e.start], e.replacement, &src[e.end..]))
+    }
+
+    /// Code Style's blank line between members separates the getters; a comment between fields stays.
+    #[test]
+    fn a_blank_line_separates_the_getters_when_the_style_asks() {
+        let src = "interface Plico {\n    CARETString nome;\n    // the date\n    int anno, mese;\n}\n";
+        assert_eq!(
+            apply_spaced(src, false, true).unwrap(),
+            "interface Plico {\n    String getNome();\n    // the date\n    int getAnno();\n\n    int getMese();\n}\n"
+        );
+        let plain = "interface Plico {\n    CARETString nome;\n    String cognome;\n}\n";
+        assert_eq!(
+            apply_spaced(plain, false, true).unwrap(),
+            "interface Plico {\n    String getNome();\n\n    String getCognome();\n}\n"
+        );
     }
 
     #[test]

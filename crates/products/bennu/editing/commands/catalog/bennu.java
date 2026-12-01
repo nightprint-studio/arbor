@@ -191,10 +191,10 @@ private static <T> List<T> bubbleSort(List<T> items, Comparator<? super T> order
 //@ jpa.op.ending words: finisce finiscono ends keyword=EndingWith params=1
 ⦃path⦄ like concat('%', :⦃p⦄)
 
-//@ jpa.op.greater words: maggiore maggiori sopra oltre greater above keyword=GreaterThan params=1
+//@ jpa.op.greater words: maggiore maggiori sopra oltre più piu greater above more over keyword=GreaterThan params=1
 ⦃path⦄ > :⦃p⦄
 
-//@ jpa.op.less words: minore minori sotto less below keyword=LessThan params=1
+//@ jpa.op.less words: minore minori sotto meno less below under fewer keyword=LessThan params=1
 ⦃path⦄ < :⦃p⦄
 
 //@ jpa.op.after words: dopo after keyword=After params=1
@@ -217,6 +217,19 @@ private static <T> List<T> bubbleSort(List<T> items, Comparator<? super T> order
 
 //@ jpa.op.false keyword=False params=0
 ⦃path⦄ = false
+
+//@ jpa.op.notempty keyword=IsNotEmpty params=0
+⦃path⦄ is not empty
+
+//@ jpa.op.empty keyword=IsEmpty params=0
+⦃path⦄ is empty
+
+// How many related rows: no derived name says it, so the method carries its `@Query`.
+//@ jpa.op.sizegreater keyword=SizeGreaterThan params=1
+size(⦃path⦄) > :⦃p⦄
+
+//@ jpa.op.sizeless keyword=SizeLessThan params=1
+size(⦃path⦄) < :⦃p⦄
 
 //@ jpa.signature
 ⦃type⦄ ⦃name⦄(⦃params⦄);
@@ -309,6 +322,155 @@ new ⦃type⦄()
 //@ cond.and
  && 
 
+// ─── A whole request on a list: filtered, sorted, cut, summed — one pipeline (`constructs/pipeline`) ─────────────────────
+//@ pipeline.stream
+⦃list⦄.stream()
+
+//@ pipeline.filter
+.filter(⦃item⦄ -> ⦃cond⦄)
+
+//@ pipeline.limit
+.limit(⦃n⦄)
+
+//@ pipeline.distinct
+.distinct()
+
+//@ pipeline.first
+.findFirst()
+
+//@ pipeline.count
+.count()
+
+//@ pipeline.any
+.anyMatch(⦃item⦄ -> ⦃cond⦄)
+
+//@ pipeline.sum
+.mapTo⦃kind⦄(⦃ref⦄).sum()
+
+//@ pipeline.sum.decimal
+.map(⦃ref⦄).reduce(BigDecimal.ZERO, BigDecimal::add)
+
+//@ pipeline.average
+.mapTo⦃kind⦄(⦃ref⦄).average().orElse(0)
+
+//@ pipeline.max
+.map(⦃ref⦄).max(Comparator.naturalOrder())
+
+//@ pipeline.min
+.map(⦃ref⦄).min(Comparator.naturalOrder())
+
+//@ pipeline.group
+.collect(Collectors.groupingBy(⦃key⦄))
+
+//@ pipeline.countby
+.collect(Collectors.groupingBy(⦃key⦄, Collectors.counting()))
+
+//@ pipeline.group.sum
+.collect(Collectors.groupingBy(⦃key⦄, Collectors.summing⦃kind⦄(⦃ref⦄)))
+
+//@ pipeline.group.sum.decimal
+.collect(Collectors.groupingBy(⦃key⦄, Collectors.reducing(BigDecimal.ZERO, ⦃ref⦄, BigDecimal::add)))
+
+//@ pipeline.group.average
+.collect(Collectors.groupingBy(⦃key⦄, Collectors.averagingDouble(⦃ref⦄)))
+
+//@ pipeline.map
+.map(⦃ref⦄)
+
+//@ pipeline.flatmap
+.flatMap(⦃item⦄ -> ⦃get⦄.stream())
+
+//@ pipeline.order.size
+Comparator.comparingInt((⦃type⦄ ⦃item⦄) -> ⦃get⦄.size())
+
+//@ pipeline.reversed
+.reversed()
+
+//@ cond.or
+ || 
+
+//@ cond.group
+(⦃cond⦄)
+
+//@ cond.compare
+⦃get⦄ ⦃op⦄ ⦃value⦄
+
+//@ cond.compare.decimal
+⦃get⦄.compareTo(new BigDecimal("⦃value⦄")) ⦃op⦄ 0
+
+//@ cond.text.equals
+"⦃value⦄".equalsIgnoreCase(⦃get⦄)
+
+//@ cond.text.contains
+⦃get⦄ != null && ⦃get⦄.toLowerCase().contains("⦃value⦄")
+
+//@ cond.text.starts
+⦃get⦄ != null && ⦃get⦄.toLowerCase().startsWith("⦃value⦄")
+
+//@ cond.text.ends
+⦃get⦄ != null && ⦃get⦄.toLowerCase().endsWith("⦃value⦄")
+
+//@ cond.null
+⦃get⦄ == null
+
+//@ cond.notnull
+⦃get⦄ != null
+
+//@ cond.empty
+⦃get⦄.isEmpty()
+
+//@ cond.size
+⦃get⦄.size() ⦃op⦄ ⦃n⦄
+
+//@ cond.any
+⦃get⦄.stream().anyMatch(⦃inner⦄ -> ⦃cond⦄)
+
+//@ cond.param
+⦃name⦄.equals(⦃get⦄)
+
+// A date between two bounds, as `LocalDate`s: `⦃d⦄` is the field read as a date.
+//@ date.from
+!⦃d⦄.isBefore(⦃from⦄)
+
+//@ date.to
+⦃d⦄.isBefore(⦃to⦄)
+
+//@ date.parse
+LocalDate.parse("⦃iso⦄")
+
+//@ date.ago
+LocalDate.now().minus⦃unit⦄(⦃n⦄)
+
+//@ date.of.datetime
+⦃get⦄.toLocalDate()
+
+//@ date.plus
+⦃base⦄.plus⦃unit⦄(⦃n⦄)
+
+//@ date.minus
+⦃base⦄.minus⦃unit⦄(⦃n⦄)
+
+//@ date.start.day
+LocalDate.now()
+
+//@ date.start.week
+LocalDate.now().with(DayOfWeek.MONDAY)
+
+//@ date.start.month
+LocalDate.now().withDayOfMonth(1)
+
+//@ date.start.year
+LocalDate.now().withDayOfYear(1)
+
+//@ date.month
+LocalDate.now().withDayOfYear(1).withMonth(⦃month⦄)
+
+//@ date.key.month
+YearMonth.from(⦃d⦄)
+
+//@ date.key.year
+⦃d⦄.getYear()
+
 // ─── Absence: a value that may not be there ────────────────────────────────────────────────────────────────────────────
 
 //@ absent.throw words: errore eccezione throw error exception fallisci
@@ -332,6 +494,24 @@ Objects.requireNonNull(⦃var⦄, "⦃var⦄");
 // `Preconditions.checkNotNull`), or an `if` that throws its exception
 //@ guard.null.call check=notnull|nonnull
 ⦃check⦄(⦃var⦄, ⦃message⦄);
+
+// A condition on an object in scope, said in words (`constructs/conditional`): `se l'ordine è evaso …`.
+//@ flow.if
+if (⦃cond⦄) {
+⦃body⦄
+}
+
+//@ flow.if.else
+if (⦃cond⦄) {
+⦃body⦄
+} else {
+⦃other⦄
+}
+
+//@ flow.validate
+if (!(⦃cond⦄)) {
+    throw new ⦃exception⦄(⦃message⦄);
+}
 
 //@ guard.null.if
 if (⦃var⦄ == null) {
@@ -417,3 +597,211 @@ private ⦃type⦄ ⦃name⦄;
 
 //@ member.constant words: costante constant
 private static final ⦃type⦄ ⦃name⦄ = ⦃value⦄;
+
+// ─── Standard algorithms ───────────────────────────────────────────────────────────────────────────────────────────────
+// `crea metodo fibonacci`, `scrivi un metodo che calcola il fattoriale`, `metodo per verificare se un numero è primo`.
+// `words:` names the algorithm (any one of them); `with=` lists word groups that must all be said too (`|` between the
+// ways of saying one, `,` between groups), `also=` words that may be said around it. Written as a member of the class.
+
+//@ std.algo.fibonacci words: fibonacci fibo also=numero,n,esimo,ennesimo,nth,serie,successione,sequenza,sequence,number say=Fibonacci
+public static long fibonacci(int n) {
+    if (n < 0) {
+        throw new IllegalArgumentException("n must be >= 0: " + n);
+    }
+    long previous = 0;
+    long current = 1;
+    for (int i = 0; i < n; i++) {
+        long next = previous + current;
+        previous = current;
+        current = next;
+    }
+    return previous;
+}
+
+//@ std.algo.factorial words: fattoriale factorial also=numero,n,number say=fattoriale
+public static long factorial(int n) {
+    if (n < 0) {
+        throw new IllegalArgumentException("n must be >= 0: " + n);
+    }
+    long result = 1;
+    for (int i = 2; i <= n; i++) {
+        result = Math.multiplyExact(result, i);
+    }
+    return result;
+}
+
+//@ std.algo.gcd words: mcd gcd divisore with=mcd|gcd|divisore also=massimo,comun,comune,greatest,common,divisor,due,numeri,two,numbers say=massimo_comun_divisore
+public static long gcd(long a, long b) {
+    a = Math.abs(a);
+    b = Math.abs(b);
+    while (b != 0) {
+        long rest = a % b;
+        a = b;
+        b = rest;
+    }
+    return a;
+}
+
+//@ std.algo.lcm words: mcm lcm multiplo with=mcm|lcm|multiplo also=minimo,comune,least,common,multiple,due,numeri,two,numbers say=minimo_comune_multiplo
+public static long lcm(long a, long b) {
+    if (a == 0 || b == 0) {
+        return 0;
+    }
+    long x = Math.abs(a);
+    long y = Math.abs(b);
+    long gcd = x;
+    for (long rest = y; rest != 0; ) {
+        long t = gcd % rest;
+        gcd = rest;
+        rest = t;
+    }
+    return x / gcd * y;
+}
+
+//@ std.algo.prime words: primo prime isprime primalità primalita with=numero|number|primalità|primalita|isprime|se|is|verifica|controlla|check also=numero,number,se,è,un,is,a,verifica,verificare,controlla,controllare,check say=numero_primo
+public static boolean isPrime(long n) {
+    if (n < 2) {
+        return false;
+    }
+    if (n % 2 == 0) {
+        return n == 2;
+    }
+    for (long d = 3; d * d <= n; d += 2) {
+        if (n % d == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+//@ std.algo.binarysearch words: binaria binary dicotomica with=ricerca|search|cerca|trova|find also=ricerca,search,cerca,trova,find,array,vettore,ordinato,sorted,in,un,elemento,element say=ricerca_binaria
+public static int binarySearch(int[] sorted, int wanted) {
+    int low = 0;
+    int high = sorted.length - 1;
+    while (low <= high) {
+        int mid = (low + high) >>> 1;
+        if (sorted[mid] < wanted) {
+            low = mid + 1;
+        } else if (sorted[mid] > wanted) {
+            high = mid - 1;
+        } else {
+            return mid;
+        }
+    }
+    return -1;
+}
+
+//@ std.algo.reverse words: inverti invertire rovescia rovesciare reverse with=stringa|string|testo|text also=stringa,string,testo,text,una,a say=inversione_di_una_stringa
+public static String reverse(String text) {
+    return text == null ? null : new StringBuilder(text).reverse().toString();
+}
+
+//@ std.algo.palindrome words: palindromo palindroma palindrome also=stringa,string,parola,word,testo,text,se,è,una,is,a,verifica,controlla,check say=palindromo
+public static boolean isPalindrome(String text) {
+    if (text == null) {
+        return false;
+    }
+    String letters = text.replaceAll("[^\\p{L}\\p{N}]", "").toLowerCase();
+    return new StringBuilder(letters).reverse().toString().equals(letters);
+}
+
+//@ std.algo.power words: potenza power elevamento also=di,un,numero,number,elevato,base,esponente,exponent say=potenza_intera
+public static long power(long base, int exponent) {
+    if (exponent < 0) {
+        throw new IllegalArgumentException("exponent must be >= 0: " + exponent);
+    }
+    long result = 1;
+    long factor = base;
+    for (int e = exponent; e > 0; e >>= 1) {
+        if ((e & 1) == 1) {
+            result = Math.multiplyExact(result, factor);
+        }
+        if (e > 1) {
+            factor = Math.multiplyExact(factor, factor);
+        }
+    }
+    return result;
+}
+
+//@ std.algo.leapyear words: bisestile leap with=anno|year|bisestile|leap also=anno,year,se,è,un,is,a,verifica,controlla,check say=anno_bisestile
+public static boolean isLeapYear(int year) {
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+//@ std.algo.digitsum words: cifre digits with=somma|sum|sommare also=somma,sum,sommare,delle,di,un,numero,number,the,of say=somma_delle_cifre
+public static int digitSum(long n) {
+    int sum = 0;
+    for (long rest = Math.abs(n); rest > 0; rest /= 10) {
+        sum += (int) (rest % 10);
+    }
+    return sum;
+}
+
+//@ std.algo.maxarray words: massimo max maggiore with=array|vettore|elementi|numeri also=array,vettore,elementi,numeri,di,un,in,elemento,the,of,an,valore,value say=massimo_di_un_array
+public static int max(int[] values) {
+    if (values.length == 0) {
+        throw new IllegalArgumentException("no values");
+    }
+    int max = values[0];
+    for (int v : values) {
+        max = Math.max(max, v);
+    }
+    return max;
+}
+
+//@ std.algo.fizzbuzz words: fizzbuzz say=FizzBuzz
+public static String fizzBuzz(int n) {
+    if (n % 15 == 0) {
+        return "FizzBuzz";
+    }
+    if (n % 3 == 0) {
+        return "Fizz";
+    }
+    return n % 5 == 0 ? "Buzz" : String.valueOf(n);
+}
+
+// ─── Standard expressions ──────────────────────────────────────────────────────────────────────────────────────────────
+// `nome classe corrente`, `data di oggi`, `uuid casuale`, `numero casuale tra 1 e 10`: what Java writes for them, at the
+// caret. `⦃n1⦄` / `⦃n2⦄` are the numbers the command says, else `n1=` / `n2=`.
+
+//@ std.expr.classname words: classe class with=nome|name also=corrente,attuale,questa,this,current,della,del,di,the,of,semplice,simple say=nome_della_classe_corrente
+getClass().getSimpleName()
+
+//@ std.expr.classfullname words: classe class with=nome|name,completo|qualificato|full|qualified also=corrente,attuale,questa,this,current,della,del,di,the,of say=nome_completo_della_classe
+getClass().getName()
+
+//@ std.expr.methodname words: metodo method with=nome|name,corrente|attuale|questo|current|this also=corrente,attuale,questo,current,this,del,di,the,of say=nome_del_metodo_corrente
+new Object() {}.getClass().getEnclosingMethod().getName()
+
+//@ std.expr.today words: oggi today also=data,date,di,del,giorno,day,the,of,corrente,attuale,current say=data_di_oggi imports=java.time.LocalDate
+LocalDate.now()
+
+//@ std.expr.now words: adesso ora now orario also=data,date,ora,time,e,and,corrente,attuale,current,di,the say=data_e_ora_correnti imports=java.time.LocalDateTime
+LocalDateTime.now()
+
+//@ std.expr.timestamp words: timestamp millisecondi millis epoch also=corrente,attuale,current,in,di,the,unix,ora,now,tempo,time say=timestamp_in_millisecondi
+System.currentTimeMillis()
+
+//@ std.expr.nanotime words: nanosecondi nanos nanotime also=corrente,attuale,current,in,di,the,tempo,time say=tempo_in_nanosecondi
+System.nanoTime()
+
+//@ std.expr.uuid words: uuid guid also=casuale,random,nuovo,new,un,a,genera,generate,univoco,unique,identificativo,id say=UUID_casuale imports=java.util.UUID
+UUID.randomUUID().toString()
+
+//@ std.expr.random words: casuale random caso with=numero|number|intero|int also=numero,number,intero,int,tra,between,e,and,da,from,a,to,un,al say=numero_casuale_nell_intervallo n1=0 n2=100 imports=java.util.concurrent.ThreadLocalRandom
+ThreadLocalRandom.current().nextInt(⦃n1⦄, ⦃n2⦄ + 1)
+
+//@ std.expr.thread words: thread with=nome|name|corrente|current also=nome,name,corrente,attuale,current,del,di,the,of say=nome_del_thread_corrente
+Thread.currentThread().getName()
+
+//@ std.expr.workdir words: directory cartella dir with=corrente|attuale|lavoro|working|current also=corrente,attuale,di,lavoro,working,current,the say=cartella_di_lavoro
+System.getProperty("user.dir")
+
+//@ std.expr.homedir words: home with=directory|cartella|dir|utente|user also=directory,cartella,dir,utente,user,dell,della,the,di say=cartella_home_dell_utente
+System.getProperty("user.home")
+
+//@ std.expr.newline words: separatore separator acapo newline also=di,riga,line,the,sistema,system say=separatore_di_riga
+System.lineSeparator()
+
+//@ std.expr.username words: utente user with=nome|name also=nome,name,dell,del,di,the,of,corrente,current,sistema,system say=nome_dell_utente
+System.getProperty("user.name")

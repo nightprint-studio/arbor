@@ -37,7 +37,7 @@ pub fn notify(app: &AppHandle, program: &str, payload: &Value) {
 
 /// The windows that show `program`: its own (`bennu`, `bennu-2`, …) first, then the workspace window that can host
 /// any product.
-fn windows_of(app: &AppHandle, program: &str) -> Vec<WebviewWindow> {
+pub(crate) fn windows_of(app: &AppHandle, program: &str) -> Vec<WebviewWindow> {
     let prefix = format!("{program}-");
     let mut own = Vec::new();
     let mut hosts = Vec::new();

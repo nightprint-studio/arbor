@@ -108,6 +108,25 @@ pub struct Resolution {
     /// `group:name` declared with no usable version — a BOM, a dynamic selector or an unexpanded
     /// variable decides it, and a download would not help.
     pub unversioned: Vec<String>,
+    /// What each project of the build compiles against — see [`ModuleClasspath`].
+    pub module_jars: Vec<ModuleClasspath>,
+}
+
+/// One Gradle project's share of a [`Resolution`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModuleClasspath {
+    /// The project directory.
+    pub dir: PathBuf,
+    /// Indices into [`Resolution::jars`]: what it declares (or inherits), plus what the projects it
+    /// depends on declare as `api`.
+    pub jars: Vec<usize>,
+    /// The directories of the projects it depends on through `project(…)`, and theirs in turn.
+    pub modules: Vec<PathBuf>,
+}
+
+/// Configurations whose dependencies a consumer of the project compiles against too.
+fn exported(configuration: &str) -> bool {
+    matches!(configuration, "api" | "compile")
 }
 
 impl Resolution {
@@ -123,38 +142,80 @@ impl Resolution {
 /// contribute; `project(…)` dependencies are the build's own output.
 pub fn resolve_declared(project: &GradleProject) -> Resolution {
     let mut out = Resolution::default();
-    let mut seen: Vec<String> = Vec::new();
+    // What each key resolved to, so a jar two projects declare is looked up once and the report
+    // names a coordinate once.
+    let mut resolved: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+    // Per project: (every jar it declares, the ones it exports, the projects it depends on).
+    let mut own: Vec<(Vec<usize>, Vec<usize>, Vec<usize>)> = Vec::with_capacity(project.modules.len());
     for module in &project.modules {
-        let own = module.info.dependencies.iter();
+        let mut jars = Vec::new();
+        let mut exports = Vec::new();
+        let mut deps = Vec::new();
+        let declared = module.info.dependencies.iter();
         let inherited = project.inherited_dependencies(module).into_iter().map(|(d, _)| d);
-        for dep in own.chain(inherited) {
-            if !dep.project.is_empty() || dep.kind == "platform" || dep.name.is_empty() {
+        for dep in declared.chain(inherited) {
+            if !dep.project.is_empty() {
+                if let Some(at) = project.modules.iter().position(|m| m.path == dep.project) {
+                    deps.push(at);
+                }
+                continue;
+            }
+            if dep.kind == "platform" || dep.name.is_empty() {
                 continue;
             }
             let key = format!("{}:{}:{}", dep.group, dep.name, dep.version);
-            if seen.contains(&key) {
-                continue;
-            }
-            seen.push(key.clone());
-            if !is_fixed_version(&dep.version) {
-                out.unversioned.push(format!("{}:{}", dep.group, dep.name));
-                continue;
-            }
-            let mut found = jars_of(&dep.group, &dep.name, &dep.version);
-            if found.is_empty() {
-                found = maven_local_jar(&dep.group, &dep.name, &dep.version).into_iter().collect();
-            }
-            if found.is_empty() {
-                out.missing.push(key);
-            } else {
-                for jar in found {
-                    if !out.jars.contains(&jar) {
-                        out.jars.push(jar);
-                    }
+            let indices = resolved.entry(key.clone()).or_insert_with(|| {
+                if !is_fixed_version(&dep.version) {
+                    out.unversioned.push(format!("{}:{}", dep.group, dep.name));
+                    return Vec::new();
                 }
+                let mut found = jars_of(&dep.group, &dep.name, &dep.version);
+                if found.is_empty() {
+                    found = maven_local_jar(&dep.group, &dep.name, &dep.version).into_iter().collect();
+                }
+                if found.is_empty() {
+                    out.missing.push(key.clone());
+                }
+                found
+                    .into_iter()
+                    .map(|jar| match out.jars.iter().position(|j| *j == jar) {
+                        Some(i) => i,
+                        None => {
+                            out.jars.push(jar);
+                            out.jars.len() - 1
+                        }
+                    })
+                    .collect()
+            });
+            jars.extend(indices.iter().copied());
+            if exported(&dep.configuration) {
+                exports.extend(indices.iter().copied());
             }
         }
+        own.push((jars, exports, deps));
     }
+    out.module_jars = project
+        .modules
+        .iter()
+        .enumerate()
+        .map(|(mi, module)| {
+            let mut jars: std::collections::BTreeSet<usize> = own[mi].0.iter().copied().collect();
+            let mut seen = std::collections::BTreeSet::new();
+            let mut stack = own[mi].2.clone();
+            while let Some(t) = stack.pop() {
+                if t == mi || !seen.insert(t) {
+                    continue;
+                }
+                jars.extend(own[t].1.iter().copied());
+                stack.extend(own[t].2.iter().copied());
+            }
+            ModuleClasspath {
+                dir: module.dir.clone(),
+                jars: jars.into_iter().collect(),
+                modules: seen.into_iter().map(|t| project.modules[t].dir.clone()).collect(),
+            }
+        })
+        .collect();
     out
 }
 

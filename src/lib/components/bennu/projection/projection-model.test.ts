@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  boxedType, createLabel, defaultName, entityRows, fixesDiff, flatName, isNestedRow, packageOfFolder, queryRows, toSpec, type ModalChoices, type PropRow,
+  boxedType, createLabel, defaultName, entityRows, fixesDiff, flatName, isNestedRow, queryRows, toSpec, type ModalChoices, type PropRow,
 } from './projection-model';
 import type { JpaQueryAnalysis, JpaQuerySource } from '$lib/ipc/bennu/jpa';
 
@@ -111,24 +111,6 @@ describe('the request', () => {
     const plan = { files: [], insertion: { file: 'R.java', offset: 0, text: '' }, edits: [], java: '', repository: '', query: '', checks: [], summary: '', blocked: false };
     expect(createLabel(plan)).toBe('Add to the repository');
     expect(createLabel({ ...plan, files: [{ path: 'A.java', content: '' }] })).toBe('Create projection');
-  });
-});
-
-describe('packageOfFolder', () => {
-  it('names the package a folder is, under the source root', () => {
-    const root = String.raw`C:\proj\mod\src\main\java`;
-    expect(packageOfFolder(root, 'C:/proj/mod/src/main/java/com/acme/dto')).toBe('com.acme.dto');
-    // The drive letter's case and the separators are the picker's business, and a trailing one is dropped.
-    expect(packageOfFolder(root, String.raw`c:\proj\mod\src\main\java\com\acme`)).toBe('com.acme');
-    expect(packageOfFolder(root, 'C:/proj/mod/src/main/java/com/acme/')).toBe('com.acme');
-  });
-
-  it('is empty for the root itself and null for a folder outside it', () => {
-    expect(packageOfFolder('/p/src/main/java', '/p/src/main/java')).toBe('');
-    expect(packageOfFolder('/p/src/main/java', '/p/src/main/resources/x')).toBeNull();
-    // A sibling that merely starts with the same letters is not inside it.
-    expect(packageOfFolder('/p/src/main/java', '/p/src/main/javascript/x')).toBeNull();
-    expect(packageOfFolder('', '/p/x')).toBeNull();
   });
 });
 

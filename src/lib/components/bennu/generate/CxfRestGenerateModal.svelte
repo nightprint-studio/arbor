@@ -16,6 +16,7 @@
   import Textarea from '$lib/components/shared/ui/Textarea.svelte';
   import { createGeneratorSession, type GeneratorHost } from '$lib/stores/bennu/generator-session.svelte';
   import GeneratorShell from './GeneratorShell.svelte';
+  import PackageField from '../packages/PackageField.svelte';
 
   interface Options {
     source: string;
@@ -92,7 +93,7 @@
     <FormSection label={rust ? 'Rust file' : 'Class'}>
       <FormField label="Name"><Input block size="sm" placeholder="derived from the interface" ariaLabel="Client name" bind:value={o.class_name} /></FormField>
       {#if !rust}
-        <FormField label="Package"><Input block size="sm" ariaLabel="Package" bind:value={o.package} /></FormField>
+        <FormField label="Package"><PackageField value={o.package} onchange={(p) => (o.package = p)} /></FormField>
       {/if}
     </FormSection>
   {/snippet}

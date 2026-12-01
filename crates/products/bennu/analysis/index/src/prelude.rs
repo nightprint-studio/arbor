@@ -22,7 +22,7 @@ pub use crate::builder::{IndexBuilder, IndexRecord, PersistedIndex};
 
 // Modules: which module a source file belongs to, and the alias key a type declared in more than one
 // module is additionally filed under — so each module reads its own copy.
-pub use crate::module::{module_alias_key, module_of, ModuleCache, ALIAS_MARK};
+pub use crate::module::{is_module_dir, module_alias_key, module_id, module_of, ModuleCache, ALIAS_MARK};
 
 // Relations: the config-graph / type-hierarchy edge store (write side + read side).
 pub use crate::relations::{serialize_relation, RelationReader, RelationWriter};

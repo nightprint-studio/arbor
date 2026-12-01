@@ -39,14 +39,34 @@ function createJavaKindStore() {
   }
 
   return {
-    /** A `.java` file was saved: take its kind from the text, ahead of (and over) the index. */
+    /** A file is being written: when it is a `.java`, take its kind from the text, ahead of (and
+     *  over) the index. Call it BEFORE the write — the file watcher can show the new row first.
+     *  Anything else is ignored, so a writer need not check the extension. */
     observe(path: string, text: string): void {
       const key = path.replace(/\\/g, '/');
+      if (!key.toLowerCase().endsWith('.java')) return;
       const stem = key.split('/').pop()?.replace(/\.java$/, '') ?? '';
       const kind = declaredKind(text, stem);
       if (!kind || observed.get(key) === kind) return;
       observed.set(key, kind);
       kinds.set(key, kind);
+    },
+
+    /** A file (or a folder, and every file under it) moved from `from` to `to`: what is known about
+     *  it moves too. The map is keyed by path, so without this a moved `@interface` — or any
+     *  non-class — wore the default class icon at its new place until the next reindex. */
+    moved(from: string, to: string): void {
+      const src = from.replace(/\\/g, '/');
+      const dst = to.replace(/\\/g, '/');
+      if (src === dst) return;
+      for (const table of [kinds, announced, observed] as Map<string, string>[]) {
+        for (const [key, kind] of [...table]) {
+          const inside = key === src ? '' : key.startsWith(`${src}/`) ? key.slice(src.length) : null;
+          if (inside === null) continue;
+          table.delete(key);
+          table.set(dst + inside, kind);
+        }
+      }
     },
 
     /** Record the kind of a file that was just created, before the index has seen it. */

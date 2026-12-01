@@ -8,6 +8,8 @@ authors.workspace      = true
 description  = "Bennu code-intel query engine — the read-only resolver + member-access completion. Unifies the persisted symbol index (bennu-index) and the JDK/library bytecode index (bennu-classpath) behind bennu-java's TypeResolver seam. The layer five editor features (completion, find-usages, rename, hover, inherited) resolve against; depends only on the base crates."
 
 [dependencies]
+# Plurals and singulars: one answer for every crate (dictionaries, then endings).
+arbor-phrase = { path = "../../../../foundation/phrase" }
 # The mmap'd project symbol index the resolver reads source-declared types from.
 bennu-index = { path = "../index" }
 # The bytecode member index (JDK / library jars) the resolver falls through to.

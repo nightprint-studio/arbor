@@ -10,7 +10,7 @@
 //! does not remove the red squiggle, and the user is left pressing Alt+Enter on a fix that "doesn't
 //! work". One source of truth, two renderings of it.
 
-use bennu_java::prelude::{InferCache, TypeResolver};
+use bennu_java::prelude::{InferCache, JavaCodeStyle, TypeResolver};
 use bennu_refactor::prelude::{EditSelection, Plan};
 
 use crate::index_service::IndexService;
@@ -31,6 +31,7 @@ pub(crate) fn resolver_fixes(
     start: usize,
     end: usize,
     resolver: &dyn TypeResolver,
+    style: &JavaCodeStyle,
 ) -> Vec<OfferWire> {
     match code {
         "unhandled-checked-exception" => unhandled_exception_fixes(source, start, end, resolver),
@@ -40,14 +41,14 @@ pub(crate) fn resolver_fixes(
         // The same code marks `this::total`, whose signature only the resolver can read.
         "unknown-member" => {
             let mut out = create_in_receiver_fixes(source, start, end, resolver);
-            out.extend(create_for_reference_fixes(source, start, end, resolver));
-            out.extend(create_method_typed_fix(source, start, end, resolver));
+            out.extend(create_for_reference_fixes(source, start, end, resolver, style));
+            out.extend(create_method_typed_fix(source, start, end, resolver, style));
             out
         }
         // The bare call — `report(x)` in the class being written. [`tree_fixes`] offers the same
         // fix from the text alone; this one replaces it (see `prefer_typed_create`) when there is a
         // resolver, because it can write the types the text cannot declare.
-        "unresolved-call" | "unresolved-symbol" => create_method_typed_fix(source, start, end, resolver),
+        "unresolved-call" | "unresolved-symbol" => create_method_typed_fix(source, start, end, resolver, style),
         _ => Vec::new(),
     }
 }
@@ -82,13 +83,14 @@ fn create_method_typed_fix(
     start: usize,
     end: usize,
     resolver: &dyn TypeResolver,
+    style: &JavaCodeStyle,
 ) -> Vec<OfferWire> {
     let Some(tree) = bennu_java::prelude::parse_java(source) else { return Vec::new() };
     let root = tree.root_node();
     let symbols = bennu_java::prelude::extract_symbols(source);
     let cache = InferCache::new();
     let types = bennu_intel::prelude::ResolverCallTypes::new(root, source, &symbols, resolver, &cache);
-    let Some(Ok(plan)) = bennu_refactor::prelude::create_method_with(root, source, start, end, &types)
+    let Some(Ok(plan)) = bennu_refactor::prelude::create_method_with(root, source, start, end, &types, style)
     else {
         return Vec::new(); // a refusal is about another file, which `create_in_receiver_fixes` handles
     };
@@ -134,6 +136,7 @@ fn create_for_reference_fixes(
     start: usize,
     end: usize,
     resolver: &dyn TypeResolver,
+    style: &JavaCodeStyle,
 ) -> Vec<OfferWire> {
     let Some(tree) = bennu_java::prelude::parse_java(source) else { return Vec::new() };
     let root = tree.root_node();
@@ -153,7 +156,7 @@ fn create_for_reference_fixes(
         return Vec::new();
     };
     let Some(plan) =
-        bennu_refactor::prelude::declare_local_method(root, source, reference.start, &referenced.call)
+        bennu_refactor::prelude::declare_local_method(root, source, reference.start, &referenced.call, style)
     else {
         return Vec::new();
     };
@@ -229,7 +232,7 @@ fn create_in_receiver_fixes(
 /// and nothing here could answer it. The diagnostic already did, by existing. So this renders the
 /// repair for the span it points at and asks no questions of its own — which is also why it is
 /// offered on a cold index, when `resolver_fixes` cannot run at all.
-pub(crate) fn tree_fixes(code: &str, source: &str, start: usize, end: usize) -> Vec<OfferWire> {
+pub(crate) fn tree_fixes(code: &str, source: &str, start: usize, end: usize, style: &JavaCodeStyle) -> Vec<OfferWire> {
     // `unresolved-call` is the one that matters most: it is the BARE call — `report()` in the class
     // you are writing — which is where a method gets written before it exists. `unknown-member`
     // covers `this.report()` and the qualified calls, which mostly end in a refusal about another
@@ -258,7 +261,9 @@ pub(crate) fn tree_fixes(code: &str, source: &str, start: usize, end: usize) -> 
             .into_iter()
             .collect();
     }
-    let Some(Ok(plan)) = bennu_refactor::prelude::create_method(tree.root_node(), source, start, end)
+    let types = bennu_refactor::prelude::NoTypes;
+    let Some(Ok(plan)) =
+        bennu_refactor::prelude::create_method_with(tree.root_node(), source, start, end, &types, style)
     else {
         return Vec::new(); // a refusal here is about another file; the menu says nothing
     };
@@ -488,6 +493,7 @@ fn line_indent(source: &str, offset: usize) -> String {
 mod tests {
     use super::{missing_cases_offer, plan_offer, surround_with_try, tree_fixes};
     use crate::intentions::{EditWire, OfferWire};
+    use bennu_java::prelude::JavaCodeStyle;
     use bennu_refactor::prelude::{declare_local_method, LocalCall};
 
     /// The text an offer's selection covers inside the edit it names: `edits[edit]`, or the
@@ -502,7 +508,7 @@ mod tests {
     fn create_method_reaches_the_offer_with_its_placeholder_selected() {
         let source = "class A {\n    void f() {\n        report();\n    }\n}\n";
         let at = source.find("report").unwrap();
-        let offers = tree_fixes("unresolved-call", source, at, at + "report".len());
+        let offers = tree_fixes("unresolved-call", source, at, at + "report".len(), &JavaCodeStyle::default());
         let [offer] = offers.as_slice() else { panic!("one offer: {offers:?}") };
         assert_eq!(offer.id, "create-method");
         assert_eq!(selected(offer), "throw new UnsupportedOperationException(\"TODO: report\");");
@@ -521,7 +527,7 @@ mod tests {
             returns: "Object".to_string(),
             is_static: false,
         };
-        let plan = declare_local_method(tree.root_node(), source, source.find("this::shout").unwrap(), &call)
+        let plan = declare_local_method(tree.root_node(), source, source.find("this::shout").unwrap(), &call, &JavaCodeStyle::default())
             .expect("a plan");
         let import = EditWire { start: 0, end: 0, text: "import java.util.List;\n".to_string() };
         let offer = plan_offer(&plan, vec![import]).expect("an offer");

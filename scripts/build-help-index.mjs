@@ -33,7 +33,10 @@ function toText(html) {
     .replace(/\{@html[^}]*\}/g, '')
     .replace(/\{[#/:][^}]*\}/g, '')
     .replace(/<kbd>\s*([^<]*?)\s*<\/kbd>(\s*\+\s*)?/g, (_m, k, plus) => (plus ? `${k}+` : k))
-    .replace(/<\/?(strong|em|code|b|i|span|a|abbr|small)(\s[^>]*)?>/g, '')
+    // inline code stays marked: an example in it (`come rinomino un metodo`) is not the page talking, and the search
+    // weighs it less
+    .replace(/<code(\s[^>]*)?>([\s\S]*?)<\/code>/g, (_m, _a, inner) => '`' + inner.replace(/`/g, "'") + '`')
+    .replace(/<\/?(strong|em|b|i|span|a|abbr|small)(\s[^>]*)?>/g, '')
     .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/g, '\n\u0001H1 $1\n')
     .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/g, '\n\u0001H2 $1\n')
     .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/g, '\n\u0001H3 $1\n')
@@ -111,14 +114,25 @@ for (const file of pages) {
   chunks.push(...chunksOf(page, text).map((c) => (id ? { ...c, id } : c)));
 }
 
-// Arbor's own pages (the shell every product shares: settings, plugins, Git): searched too, shown without a page to open
-// in Bennu's panel.
+// Arbor's own pages (the shell every product shares: settings, plugins, Git): searched too, with an id `arbor:<topic>` —
+// the topic of Arbor's documentation panel, read from that panel's own imports and section map, which Bennu opens them in.
 const sharedDir = path.join(root, 'src/lib/components/shared/docs');
+const sharedIds = (() => {
+  const panel = fs.readFileSync(path.join(root, 'src/lib/components/shared/DocsPanel.svelte'), 'utf8');
+  const fileOf = new Map([...panel.matchAll(/import\s+(\w+)\s+from\s+'\.\/docs\/([^']+\.svelte)'/g)].map((m) => [m[1], m[2]]));
+  const ids = new Map();
+  for (const m of panel.matchAll(/^\s*'([a-z0-9-]+)':\s*(\w+),/gm)) {
+    const file = fileOf.get(m[2]);
+    if (file && !ids.has(file)) ids.set(file, m[1]);
+  }
+  return ids;
+})();
 for (const file of fs.readdirSync(sharedDir).filter((f) => f.endsWith('.svelte')).sort()) {
   const text = toText(fs.readFileSync(path.join(sharedDir, file), 'utf8'));
   const h1 = text.match(/^\u0001H1 (.*)$/m)?.[1];
   const page = `Arbor › ${h1 ?? file.replace(/\.svelte$/, '').replace(/([a-z])([A-Z])/g, '$1 $2')}`;
-  chunks.push(...chunksOf(page, text));
+  const topic = sharedIds.get(file);
+  chunks.push(...chunksOf(page, text).map((c) => (topic ? { ...c, id: `arbor:${topic}` } : c)));
 }
 
 // The window's own layout: which button opens which panel, and its shortcut, read from the window's source

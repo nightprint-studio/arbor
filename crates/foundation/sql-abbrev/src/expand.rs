@@ -10,11 +10,11 @@ use crate::error::AbbrevError;
 use crate::join;
 use crate::numbering::number;
 use crate::parse::parse;
-use crate::resolve::Chain;
+use crate::resolve::{Chain, Preferred};
 use crate::schema::SchemaView;
 use crate::statement::{
-    Assignment, ColumnChange, ColumnRef, InsertRow, Join, JoinCondition, Operator, Predicate,
-    Statement, Value,
+    Aggregate, Assignment, ColumnChange, ColumnRef, HavingCondition, InsertRow, Join, JoinCondition, JoinKind,
+    Operator, OrderKey, OrderTarget, Predicate, SelectExpr, SelectItem, Statement, Value,
 };
 use crate::syntax::{Block, ChangeKind, ColItem, Parsed, PredItem, RawValue, Verb};
 
@@ -44,6 +44,9 @@ pub fn expand(input: &str, schema: &SchemaView) -> Result<Statement, AbbrevError
     // rather than in six places that would each have to remember.
     if verb != Verb::Alter && !parsed.changes.is_empty() {
         return Err(AbbrevError::ChangesNotAllowed { verb });
+    }
+    if !matches!(verb, Verb::Select | Verb::ForCursor) {
+        reject_query_parts(&parsed, verb)?;
     }
     match verb {
         Verb::Select => select(&parsed, &chain),
@@ -109,40 +112,243 @@ fn select_as(parsed: &Parsed, chain: &Chain<'_>, verb: Verb) -> Result<Statement
     reject_multiplier(parsed, verb)?;
     reject_template(parsed, verb)?;
 
-    let mut columns = Vec::new();
-    for item in live(&parsed.cols) {
-        if item.eq.is_some() {
-            return Err(AbbrevError::AssignmentNotAllowed {
-                verb,
-                column: item.name.text.clone(),
-            });
-        }
-        columns.push(chain.column(&item.name.text)?);
-    }
-
-    let mut joins = Vec::new();
-    for (index, link) in parsed.chain.iter().enumerate() {
-        let left = &chain.bounds[index];
-        let right = &chain.bounds[index + 1];
-        let pick = link.column.as_ref().map(|c| c.text.as_str());
-        let key = join::resolve(left.meta, right.meta, pick)?;
-        let on = key
-            .oriented(&left.meta.name)
-            .into_iter()
-            .map(|(near, far)| JoinCondition {
-                left: chain.key_column(index, &near),
-                right: chain.key_column(index + 1, &far),
+    let columns = select_items(parsed, chain, verb)?;
+    let joins = joins(parsed, chain)?;
+    let (predicates, having) = query_conditions(parsed, chain, &columns)?;
+    // Grouping is never written: with an aggregate in the list, every plain column beside it is
+    // grouped on — the one reading of `(cliente, count(*))` that a database will run.
+    let group_by = if columns.iter().any(SelectItem::is_aggregate) {
+        columns
+            .iter()
+            .filter_map(|item| match &item.expr {
+                SelectExpr::Column { column } => Some(column.clone()),
+                SelectExpr::Aggregate { .. } => None,
             })
-            .collect();
-        joins.push(Join { table: index + 1, to: index, on });
-    }
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     Ok(Statement::Select {
         tables: chain.table_refs(),
         joins,
         columns,
-        predicates: predicates(parsed, chain)?,
+        predicates,
+        group_by,
+        having,
+        order_by: order_by(parsed, chain, &columns_aliases(parsed))?,
+        limit: limit(parsed)?,
     })
+}
+
+/// The `(...)` of a query: columns and aggregates, each with its alias.
+fn select_items(parsed: &Parsed, chain: &Chain<'_>, verb: Verb) -> Result<Vec<SelectItem>, AbbrevError> {
+    let mut items = Vec::new();
+    for item in live(&parsed.cols) {
+        if item.eq.is_some() {
+            return Err(AbbrevError::AssignmentNotAllowed { verb, column: item.name.text.clone() });
+        }
+        let alias = item.alias.as_ref().filter(|a| !a.is_blank()).map(|a| a.text.clone());
+        let expr = match &item.call {
+            None => SelectExpr::Column { column: chain.column(&item.name.text)? },
+            Some(call) => {
+                let func = Aggregate::from_name(&item.name.text)
+                    .ok_or_else(|| AbbrevError::UnknownFunction { name: item.name.text.clone() })?;
+                let arg = call.arg.text.trim();
+                let column = match arg {
+                    "*" if func == Aggregate::Count && !call.distinct => None,
+                    "*" => return Err(AbbrevError::StarOutsideCount { func: item.name.text.to_lowercase() }),
+                    "" => {
+                        return Err(AbbrevError::Syntax {
+                            at: call.arg.span.start,
+                            message: format!("`{}()` needs `*` or a column between the parentheses", item.name.text),
+                        })
+                    }
+                    name => Some(chain.column(name)?),
+                };
+                SelectExpr::Aggregate { func, column, distinct: call.distinct }
+            }
+        };
+        items.push(SelectItem { expr, alias });
+    }
+    Ok(items)
+}
+
+/// The aliases written in the `(...)`, lower-cased, with the item each names.
+fn columns_aliases(parsed: &Parsed) -> Vec<String> {
+    live(&parsed.cols)
+        .filter_map(|i| i.alias.as_ref().filter(|a| !a.is_blank()).map(|a| a.text.to_lowercase()))
+        .collect()
+}
+
+/// How each table of the chain attaches: from a foreign key, from the user's `@[…]`, or both.
+///
+/// `@[…]` is read by what it holds. A condition between two **columns** writes the join itself, and
+/// then no foreign key is consulted — the user said what the tables are joined on. Conditions with a
+/// **value** on the right only narrow it, so on their own they are added to the foreign key's
+/// equality: `>clienti@[attivo=1]` is the usual join, restricted to active customers.
+fn joins(parsed: &Parsed, chain: &Chain<'_>) -> Result<Vec<Join>, AbbrevError> {
+    let mut joins = Vec::new();
+    for (index, link) in parsed.chain.iter().enumerate() {
+        let kind = if link.left { JoinKind::Left } else { JoinKind::Inner };
+        let mut written: Vec<JoinCondition> = Vec::new();
+        let mut filters: Vec<Predicate> = Vec::new();
+        for item in live(&link.on) {
+            let (op, raw) = condition_parts(item)?;
+            let left = chain.column_for_join(&item.name.text, index + 1, Preferred::Earlier)?;
+            if raw.quoted || !looks_like_a_name(&raw.slot.text) {
+                filters.push(Predicate { column: left, op, value: value_of(raw) });
+                continue;
+            }
+            let right = chain
+                .column_for_join(raw.slot.text.trim(), index + 1, Preferred::Joined)
+                .map_err(|_| AbbrevError::JoinValueNotAColumn { text: raw.slot.text.trim().to_string() })?;
+            // Written the way round the reader expects: the table already there on the left.
+            let joined = &chain.bounds[index + 1].meta.name;
+            let (left, right, op) = if left.table == *joined && right.table != *joined {
+                (right, left, flipped(op))
+            } else {
+                (left, right, op)
+            };
+            written.push(JoinCondition { left, right, op });
+        }
+        let on = if written.is_empty() {
+            let near = &chain.bounds[index];
+            let far = &chain.bounds[index + 1];
+            let pick = link.column.as_ref().map(|c| c.text.as_str());
+            let key = join::resolve(near.meta, far.meta, pick)?;
+            key.oriented(&near.meta.name)
+                .into_iter()
+                .map(|(l, r)| JoinCondition {
+                    left: chain.key_column(index, &l),
+                    right: chain.key_column(index + 1, &r),
+                    op: Operator::Eq,
+                })
+                .collect()
+        } else {
+            written
+        };
+        joins.push(Join { table: index + 1, to: index, kind, on, filters });
+    }
+    Ok(joins)
+}
+
+/// The same comparison read from the other side: `a < b` is `b > a`.
+fn flipped(op: Operator) -> Operator {
+    match op {
+        Operator::Lt => Operator::Gt,
+        Operator::LtEq => Operator::GtEq,
+        Operator::Gt => Operator::Lt,
+        Operator::GtEq => Operator::LtEq,
+        other => other,
+    }
+}
+
+/// Whether a bare right-hand side is written like a column name — a word, maybe qualified — rather
+/// than a number or one of the keywords a value can be.
+fn looks_like_a_name(text: &str) -> bool {
+    let t = text.trim();
+    let starts = t.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_');
+    let keyword = matches!(
+        t.to_ascii_uppercase().as_str(),
+        "NULL" | "TRUE" | "FALSE" | "DEFAULT" | "SYSDATE" | "CURRENT_DATE" | "CURRENT_TIME" | "CURRENT_TIMESTAMP" | "LOCALTIMESTAMP"
+    );
+    starts && !keyword && t.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | '.'))
+}
+
+/// A query's `[...]`: what goes in `WHERE`, and what — being about an aggregate's alias — has to go
+/// in `HAVING`.
+fn query_conditions(
+    parsed: &Parsed,
+    chain: &Chain<'_>,
+    items: &[SelectItem],
+) -> Result<(Vec<Predicate>, Vec<HavingCondition>), AbbrevError> {
+    let mut predicates = Vec::new();
+    let mut having = Vec::new();
+    for item in live(&parsed.preds) {
+        let (op, raw) = condition_parts(item)?;
+        let named = items
+            .iter()
+            .find(|i| i.alias.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(item.name.text.trim())));
+        match named {
+            Some(selected) if selected.is_aggregate() => {
+                having.push(HavingCondition { item: selected.clone(), op, value: value_of(raw) });
+            }
+            // An alias of a plain column stands for the column: a WHERE cannot name aliases.
+            Some(SelectItem { expr: SelectExpr::Column { column }, .. }) => {
+                predicates.push(Predicate { column: column.clone(), op, value: value_of(raw) });
+            }
+            _ => predicates.push(Predicate { column: chain.column(&item.name.text)?, op, value: value_of(raw) }),
+        }
+    }
+    Ok((predicates, having))
+}
+
+/// The checks every condition shares, wherever it is written: a column, an operator this language
+/// knows, a value.
+fn condition_parts(item: &PredItem) -> Result<(Operator, &RawValue), AbbrevError> {
+    if item.name.is_blank() {
+        return Err(AbbrevError::Syntax {
+            at: item.name.span.start,
+            message: "a condition starts with a column name".to_string(),
+        });
+    }
+    if item.op.is_blank() {
+        return Err(AbbrevError::MissingOperator { column: item.name.text.clone() });
+    }
+    let op = Operator::from_symbol(&item.op.text)
+        .ok_or_else(|| AbbrevError::UnknownOperator { symbol: item.op.text.clone() })?;
+    if item.value.is_blank() {
+        return Err(AbbrevError::MissingValue { column: item.name.text.clone() });
+    }
+    Ok((op, &item.value))
+}
+
+/// `^a,-b`: each key a column, or an alias of the `(...)`.
+fn order_by(parsed: &Parsed, chain: &Chain<'_>, aliases: &[String]) -> Result<Vec<OrderKey>, AbbrevError> {
+    let mut keys = Vec::new();
+    for item in &parsed.order {
+        let name = item.name.text.trim();
+        if name.is_empty() {
+            return Err(AbbrevError::Syntax {
+                at: item.name.span.start,
+                message: "`^` is followed by what to sort by — a column, `-` before it for descending".to_string(),
+            });
+        }
+        let target = if aliases.iter().any(|a| a.eq_ignore_ascii_case(name)) {
+            OrderTarget::Alias { alias: name.to_string() }
+        } else {
+            OrderTarget::Column { column: chain.column(name)? }
+        };
+        keys.push(OrderKey { target, descending: item.descending });
+    }
+    Ok(keys)
+}
+
+fn limit(parsed: &Parsed) -> Result<Option<u64>, AbbrevError> {
+    let Some(slot) = &parsed.limit else { return Ok(None) };
+    match slot.text.parse::<u64>() {
+        Ok(n) if n > 0 => Ok(Some(n)),
+        _ => Err(AbbrevError::BadLimit { text: slot.text.clone() }),
+    }
+}
+
+/// Aggregates, aliases, `^`, `!`, `>?` and `@[…]` belong to queries.
+fn reject_query_parts(parsed: &Parsed, verb: Verb) -> Result<(), AbbrevError> {
+    let refuse = |what: &str| Err(AbbrevError::QueryOnly { what: what.to_string(), verb });
+    if live(&parsed.cols).any(|i| i.call.is_some()) {
+        return refuse("aggregates like `count(*)`");
+    }
+    if live(&parsed.cols).any(|i| i.alias.is_some()) {
+        return refuse("aliases (`:name`)");
+    }
+    if parsed.caret.is_some() {
+        return refuse("an order (`^`)");
+    }
+    if parsed.limit.is_some() {
+        return refuse("a row limit (`!`)");
+    }
+    Ok(())
 }
 
 fn insert(parsed: &Parsed, chain: &Chain<'_>) -> Result<Statement, AbbrevError> {
@@ -453,21 +659,8 @@ fn value_of(raw: &RawValue) -> Value {
 fn predicates(parsed: &Parsed, chain: &Chain<'_>) -> Result<Vec<Predicate>, AbbrevError> {
     let mut out = Vec::new();
     for item in live(&parsed.preds) {
-        if item.name.is_blank() {
-            return Err(AbbrevError::Syntax {
-                at: item.name.span.start,
-                message: "a condition starts with a column name".to_string(),
-            });
-        }
-        if item.op.is_blank() {
-            return Err(AbbrevError::MissingOperator { column: item.name.text.clone() });
-        }
-        let op = Operator::from_symbol(&item.op.text)
-            .ok_or_else(|| AbbrevError::UnknownOperator { symbol: item.op.text.clone() })?;
-        if item.value.is_blank() {
-            return Err(AbbrevError::MissingValue { column: item.name.text.clone() });
-        }
-        out.push(Predicate { column: chain.column(&item.name.text)?, op, value: value_of(&item.value) });
+        let (op, raw) = condition_parts(item)?;
+        out.push(Predicate { column: chain.column(&item.name.text)?, op, value: value_of(raw) });
     }
     Ok(out)
 }

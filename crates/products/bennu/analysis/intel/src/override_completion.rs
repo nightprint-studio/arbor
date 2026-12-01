@@ -25,6 +25,7 @@ pub fn override_completions(
     offset: usize,
     resolver: &dyn TypeResolver,
     case: MatchCase,
+    final_params: bool,
 ) -> Vec<CompletionItem> {
     let mut at = offset.min(source.len());
     while at > 0 && !source.is_char_boundary(at) {
@@ -65,7 +66,7 @@ pub fn override_completions(
             if missing.len() > 1 {
                 return None;
             }
-            let text = declaration_below_annotation(o, indent);
+            let text = declaration_below_annotation(o, indent, final_params);
             Some(CompletionItem {
                 label: o.name.clone(),
                 kind: "generate".to_string(),
@@ -89,7 +90,7 @@ fn override_line_above(source: &str, line_start: usize) -> Option<usize> {
 
 /// The declaration with its `@Override` line left out (it is already written) and its first line unindented
 /// (the caret is already there).
-fn declaration_below_annotation(o: &Overridable, indent: &str) -> String {
+fn declaration_below_annotation(o: &Overridable, indent: &str, final_params: bool) -> String {
     let full = render_override(
         &OverrideSpec {
             name: o.name.clone(),
@@ -100,6 +101,7 @@ fn declaration_below_annotation(o: &Overridable, indent: &str) -> String {
             throws: o.throws.clone(),
         },
         indent,
+        final_params,
     );
     let rest = full.split_once('\n').map_or(full.as_str(), |(_, rest)| rest);
     rest.strip_prefix(indent).unwrap_or(rest).to_string()
@@ -162,7 +164,7 @@ mod tests {
             signature: "void run()".into(),
             types: vec![],
         };
-        let text = declaration_below_annotation(&o, "    ");
+        let text = declaration_below_annotation(&o, "    ", false);
         assert!(text.starts_with("public void run() {"), "{text}");
         assert!(!text.contains("@Override"), "{text}");
         assert!(text.lines().nth(1).is_some_and(|l| l.starts_with("        ")), "{text}");

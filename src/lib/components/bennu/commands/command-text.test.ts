@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyChip, cost, fillTemplate, level, lineIndent, planInsert } from './command-text';
+import { applyChip, correctionKey, cost, fillTemplate, level, lineIndent, planInsert } from './command-text';
 import type { CommandAsk, CommandCode } from '$lib/ipc/bennu/commands';
 
 const ask = (labels: string[], preselect = 0): CommandAsk => ({
@@ -136,5 +136,12 @@ describe('planInsert', () => {
     const at = new TextEncoder().encode(src.slice(0, src.indexOf('}'))).length;
     const p = planInsert(code({ template: 'void x();', placement: 'member', member_at: at }), [], src, 0, '    ');
     expect(apply(src, p.changes)).toBe('// città\npublic interface R {\n    void x();\n}\n');
+  });
+});
+
+describe('the key a correction is remembered under', () => {
+  it('compares the words as the reader does', () => {
+    expect(correctionKey('action', '  Apri   problemi? ')).toBe('action:apri problemi');
+    expect(correctionKey('rephrase', 'Mostrami i rotti!!')).toBe('rephrase:mostrami i rotti');
   });
 });

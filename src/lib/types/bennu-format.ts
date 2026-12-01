@@ -8,6 +8,10 @@
 export type BraceStyle = 'preserve' | 'same_line' | 'next_line';
 /** Braces around the one-statement body of an if / else / for / while. */
 export type BodyBraces = 'preserve' | 'add' | 'remove';
+/** The braces of a one-statement for / while body, when loops have a rule of their own. */
+export type LoopBraces = 'as_if' | 'preserve' | 'add' | 'remove';
+/** A lambda whose body is one statement. */
+export type LambdaBody = 'preserve' | 'expression';
 /** Where the body of a control statement without braces sits. */
 export type BodyPlacement = 'preserve' | 'same_line' | 'next_line';
 /** A method whose body is one statement. */
@@ -34,6 +38,7 @@ export interface FormatStyle {
   blank_lines_before_member: number;
   blank_lines_after_class_header: number;
   blank_lines_after_static_fields: number;
+  blank_lines_around_injected_fields: number;
   // Braces
   brace_type: BraceStyle;
   brace_method: BraceStyle;
@@ -41,6 +46,8 @@ export interface FormatStyle {
   brace_continuation: BraceStyle;
   force_braces: boolean;
   braces_single_statement: BodyBraces;
+  braces_single_statement_loops: LoopBraces;
+  lambda_single_statement: LambdaBody;
   placement_single_statement: BodyPlacement;
   method_single_statement: MethodBody;
   // Spacing (only when `normalize_spacing` is on)
@@ -125,9 +132,17 @@ export interface FormatEvidence {
   samples: number;
 }
 
+/** A key that was measured but left out of the patch, and why. */
+export interface FormatUndecided extends FormatEvidence {
+  /** Fewer than 30 occurrences, or no value with 80 % of them. */
+  reason: 'few_samples' | 'no_majority';
+}
+
 export interface FormatDetection {
   patch: FormatPatch;
   evidence: FormatEvidence[];
+  /** What was measured and not proposed. */
+  undecided: FormatUndecided[];
   /** How many files were measured. */
   files: number;
 }

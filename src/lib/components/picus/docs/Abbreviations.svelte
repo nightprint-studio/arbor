@@ -20,7 +20,7 @@
 </p>
 
 <h2>The shape</h2>
-<pre><code>&lt;verb&gt;#&lt;table&gt; &gt;&lt;joined&gt; +add:type ~retype:type (columns) [conditions] *n &lbrace;row template&rbrace;</code></pre>
+<pre><code>&lt;verb&gt;#&lt;table&gt; &gt;&lt;joined&gt;@[on] +add:type ~retype:type (columns) [conditions] ^order !limit *n &lbrace;row template&rbrace;</code></pre>
 <table>
   <thead>
     <tr><th>Verb</th><th>Means</th><th><code>(…)</code></th><th><code>[…]</code></th><th>Also</th></tr>
@@ -28,9 +28,9 @@
   <tbody>
     <tr>
       <td><code>s</code></td><td>SELECT</td>
-      <td>column names — every column when left out</td>
+      <td>columns and aggregates, each with an optional <code>:alias</code> — every column when left out</td>
       <td>optional, any operator</td>
-      <td><code>&gt;</code> joins</td>
+      <td><code>&gt;</code> / <code>&gt;?</code> joins, <code>@[…]</code>, <code>^</code> order, <code>!n</code> limit</td>
     </tr>
     <tr>
       <td><code>i</code></td><td>INSERT</td>
@@ -102,6 +102,91 @@
 <p>
   Each link joins the one before it: <code>a&gt;b&gt;c</code> joins <code>c</code> to
   <code>b</code>, never back to <code>a</code>.
+</p>
+
+<h2>What a query returns, in what order, how many</h2>
+<p>
+  The <code>(…)</code> of a query takes the aggregates <code>count</code>, <code>sum</code>,
+  <code>avg</code>, <code>min</code> and <code>max</code> beside plain columns —
+  <code>count(*)</code>, <code>count(distinct cliente)</code> — and any entry can be named with
+  <code>:alias</code>. With an aggregate in the list, every plain column beside it is grouped
+  on: there is no <code>GROUP BY</code> to write, because there is only one that runs.
+</p>
+<p>
+  In <code>[…]</code>, a condition on an aggregate&apos;s alias becomes a <code>HAVING</code>
+  (written with the aggregate itself, which is what both engines require). <code>^</code> orders
+  by columns or aliases, <code>-</code> before one for descending; <code>!n</code> keeps the
+  first <i>n</i> rows, as <code>FETCH FIRST n ROWS ONLY</code>, which PostgreSQL and Oracle
+  12c+ both accept.
+</p>
+<pre><code>s#ordini&gt;clienti(clienti.nome,count(*):n)[evaso=false,n&gt;5]^-n!10
+  → SELECT C.NOME, COUNT(*) AS n
+      FROM ORDINI O JOIN CLIENTI C ON O.ID_CLIENTE = C.ID
+     WHERE O.EVASO = false
+     GROUP BY C.NOME HAVING COUNT(*) &gt; 5
+     ORDER BY n DESC FETCH FIRST 10 ROWS ONLY</code></pre>
+
+<h2><code>&gt;?</code> and <code>@[…]</code> — left joins, and joins you write</h2>
+<p>
+  <code>&gt;?</code> instead of <code>&gt;</code> keeps the rows that have no match
+  (<code>LEFT JOIN</code>). <code>@[…]</code> right after a joined table holds conditions of
+  its <code>ON</code>, and what you put there decides how it combines with the foreign key:
+</p>
+<ul>
+  <li><b>Only values</b> (<code>@[attivo=1]</code>): the foreign key&apos;s join, narrowed. On a
+    left join this is not the same as a <code>WHERE</code> — the unmatched rows stay.</li>
+  <li><b>Column against column</b> (<code>@[id_cliente_fatt=id]</code>): you are writing the
+    join, so no foreign key is read — which also settles two keys between the same tables, or
+    joins tables that have none. Any operator works, <code>@[data&gt;=inizio]</code>.</li>
+</ul>
+<p>
+  On the left of a condition a name is looked for in the tables already joined, on the right in
+  the table being joined — so <code>@[id_cliente=id]</code> means
+  <code>ORDINI.ID_CLIENTE = CLIENTI.ID</code> without qualifying either. A bare word on the
+  right that is no column is refused: quote it if it is a value.
+</p>
+
+<h2><code>?</code> — ask in words</h2>
+<p>
+  A line that starts with <code>?</code> is a request in Italian or English. It is read
+  without any language model — by grammar, a dictionary and the schema — and the SQL it means
+  appears after the caret like an abbreviation&apos;s, for <kbd>Tab</kbd> to accept.
+</p>
+<pre><code>? clienti di Milano con più di 5 ordini
+  → SELECT * FROM CLIENTI C
+     WHERE UPPER(C.CITTA) = UPPER(&apos;Milano&apos;)
+       AND (SELECT COUNT(*) FROM ORDINI z WHERE z.ID_CLIENTE = C.ID) &gt; 5</code></pre>
+<p>It understands:</p>
+<ul>
+  <li><b>what to do</b> — find, count (<i>quanti</i>, <i>how many</i>), total, average, maximum, minimum;</li>
+  <li><b>conditions</b>, joined by <i>e</i> / <i>o</i> / <i>non</i> — <i>importo maggiore di 100</i>,
+    <i>tra 10 e 20</i>, <i>stato aperto o sospeso</i>, <i>senza email</i>, <i>nome contiene &apos;rossi&apos;</i>,
+    a bare place (<i>di Milano</i>), a state (<i>non evasi</i>), how many related rows (<i>con più di 5 ordini</i>);</li>
+  <li><b>time</b> — <i>negli ultimi 30 giorni</i>, <i>la settimana scorsa</i>, <i>questo mese</i>,
+    <i>nel 2025</i>, <i>a marzo</i>, <i>dal 01/02/2025</i>, <i>prima del 2024</i>, written for the
+    connection&apos;s engine;</li>
+  <li><b>grouping, order and limit</b> — <i>per cliente</i>, <i>per mese</i>, <i>ordinati per data
+    decrescente</i>, <i>dal più recente</i>, <i>in ordine alfabetico</i>, <i>i 10 più costosi</i>;</li>
+  <li><b>what the rows did</b> — <i>clienti che hanno ordinato più di 5 volte</i>, <i>che non hanno mai
+    ordinato</i>, <i>che hanno ordinato nell&apos;ultimo mese</i>, <i>che hanno speso più di 1000 euro</i>,
+    <i>customers who ordered at least once</i>. The verb names a table linked to the rows
+    (<i>ordinato</i> → <code>ORDINI</code>), whose rows are then counted, added up on their amount or
+    looked for in the period on their date; with no such table, a column of the rows themselves
+    (<i>che si sono registrati nel 2025</i> → <code>DATA_REGISTRAZIONE</code>);</li>
+  <li><b>states in a row</b> — <i>ordini spediti ma non pagati</i>, <i>evasi o annullati</i>, and a
+    period for each: <i>fatture emesse a marzo e saldate ad aprile</i>. An adjective after the rows
+    (<i>clienti italiani</i>) is a condition too: bound to a yes/no column, or refused with the
+    reason — never quietly dropped.</li>
+</ul>
+<p>
+  Words become tables and columns by name — through inflection (irregular forms included, from the
+  Italian and English dictionaries), the two languages (<i>customers</i> finds <code>CLIENTI</code>)
+  and small typos — and a table reached through another is joined on the foreign key. A typo is
+  read as the real word of the request&apos;s language one letter from it (<i>clineti</i> →
+  <i>clienti</i>), and the SQL ends with a comment saying so (<code>/* read as: clineti → clienti */</code>); a word of no language at all is taken for a name of yours and matched to the
+  whole column name (<i>codfisc</i> → <code>COD_FISCALE</code> or <code>CODICE_FISCALE</code>). Anything
+  that matches more than one thing, or a word it could not place, is refused with the reason, never
+  guessed: put a value in quotes, or name the column (<i>con città &apos;Reggio Emilia&apos;</i>).
 </p>
 
 <h2><code>*n</code> and <code>&lbrace;…&rbrace;</code> — rows that differ</h2>

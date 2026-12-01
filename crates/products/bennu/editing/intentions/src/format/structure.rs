@@ -138,10 +138,10 @@ fn synthetic(text: &str, nl_before: usize) -> Tok {
 /// Only bodies that are a simple statement ending in `;` are touched. A body that is itself a control
 /// statement (`if (a) if (b) x();`, a dangling `else`) is left alone: where its braces belong is a
 /// question a text-level tool should not answer.
-pub(crate) fn force_braces(toks: &mut Vec<Tok>, info: &[Info]) -> bool {
+pub(crate) fn force_braces(toks: &mut Vec<Tok>, info: &[Info], wants: &dyn Fn(&str) -> bool) -> bool {
     let mut sites: Vec<(usize, usize)> = Vec::new();
     for i in 0..toks.len() {
-        if !toks[i].is_word() {
+        if !toks[i].is_word() || !wants(&toks[i].text) {
             continue;
         }
         let body = match toks[i].text.as_str() {
@@ -302,17 +302,41 @@ pub(crate) fn unit_kind(toks: &[Tok], info: &[Info], u: &Unit) -> DeclKind {
     if !end.is(";") {
         return DeclKind::Other;
     }
-    let mut paren = false;
-    for (j, t) in toks.iter().enumerate().take(u.end + 1).skip(u.start) {
+    let mut j = u.start;
+    while j <= u.end {
+        let t = &toks[j];
+        // An annotation's arguments — `@Value("${x}")`, `@Resource(name = "y")` — are neither the
+        // parameters of a method nor the initialiser of a field.
+        if t.is("@") {
+            j = past_annotation(toks, info, j, u.end);
+            continue;
+        }
         if t.is("=") {
             return DeclKind::Field;
         }
         if t.is("(") && info[j].role == super::classify::Role::None {
-            paren = true;
+            return DeclKind::Method;
+        }
+        j += 1;
+    }
+    DeclKind::Field
+}
+
+/// The index after the annotation starting at the `@` at `at`: its (dotted) name and its arguments.
+fn past_annotation(toks: &[Tok], info: &[Info], at: usize, end: usize) -> usize {
+    let mut j = at + 1;
+    while j <= end && toks[j].is_word() {
+        j += 1;
+        if j <= end && toks[j].is(".") {
+            j += 1;
+        } else {
             break;
         }
     }
-    if paren { DeclKind::Method } else { DeclKind::Field }
+    if j <= end && toks[j].is("(") && info[j].matching != NO_MATCH {
+        j = info[j].matching + 1;
+    }
+    j
 }
 
 // ── Blank lines ─────────────────────────────────────────────────────────────────────────
@@ -399,6 +423,62 @@ pub(crate) fn apply_blank_lines(toks: &mut [Tok], info: &[Info], units: &[Unit],
             }
         }
     }
+
+    if style.blank_lines_around_injected_fields > 0 {
+        // Instance fields only: where one that is injected follows one that is not, or the other way round.
+        let mut previous: Option<bool> = None;
+        for u in units {
+            let instance_field = info[u.start].scope == Some(BraceKind::Type)
+                && unit_kind(toks, info, u) == DeclKind::Field
+                && !is_static(toks, u);
+            if !instance_field {
+                // Anything else between two fields — a method, a static — ends the run.
+                if info[u.start].scope == Some(BraceKind::Type) {
+                    previous = None;
+                }
+                continue;
+            }
+            let injected = is_injected(toks, u);
+            if previous.is_some_and(|was| was != injected) && toks[u.start].nl_before > 0 {
+                force_blank_lines(&mut toks[u.start], style.blank_lines_around_injected_fields);
+            }
+            previous = Some(injected);
+        }
+    }
+}
+
+/// Annotations that mean "the container fills this field in".
+const INJECTION_ANNOTATIONS: &[&str] =
+    &["Autowired", "Inject", "Resource", "Value", "PersistenceContext", "PersistenceUnit", "EJB", "InjectMocks", "Mock", "MockBean", "SpyBean"];
+
+/// Whether a field declaration carries an injection annotation (`@Autowired`, `@Inject`, `@Resource`, …),
+/// read from the annotations before its first `=` or `;`. Qualified names count by their last part.
+pub(crate) fn is_injected(toks: &[Tok], u: &Unit) -> bool {
+    let mut i = u.start;
+    while i < u.end {
+        let t = &toks[i];
+        if t.is("=") || t.is(";") {
+            return false;
+        }
+        if t.is("@") {
+            // `@a.b.Name` — the name is the last word before anything that is not `.` + word.
+            let mut j = i + 1;
+            let mut name = None;
+            while j <= u.end && toks[j].is_word() {
+                name = Some(j);
+                if toks.get(j + 1).is_some_and(|n| n.is(".")) {
+                    j += 2;
+                } else {
+                    break;
+                }
+            }
+            if name.is_some_and(|n| INJECTION_ANNOTATIONS.contains(&toks[n].text.as_str())) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
 }
 
 /// Whether a member declaration carries the `static` modifier — read from the tokens before its first
@@ -445,14 +525,14 @@ mod tests {
     fn force_braces_wraps_a_simple_body_only() {
         let mut toks = lex("if (a) x(); else y();");
         let info = classify(&toks);
-        assert!(force_braces(&mut toks, &info));
+        assert!(force_braces(&mut toks, &info, &|_| true));
         let joined: String = toks.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
         assert_eq!(joined, "if ( a ) { x ( ) ; } else { y ( ) ; }");
 
         // The outer `if`'s body is itself an `if`: left alone. The inner one is simple and is wrapped.
         let mut nested = lex("if (a) if (b) x();");
         let info = classify(&nested);
-        assert!(force_braces(&mut nested, &info));
+        assert!(force_braces(&mut nested, &info, &|_| true));
         let joined: String = nested.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
         assert_eq!(joined, "if ( a ) if ( b ) { x ( ) ; }");
     }
@@ -470,6 +550,23 @@ mod blank_line_tests {
             format_source(src, &style),
             "class C {\n\n    static final int A = 1;\n    static int b;\n\n    private int c;\n    void m() {}\n}\n"
         );
+    }
+
+    #[test]
+    fn a_blank_line_separates_plain_fields_from_injected_ones_either_way_round() {
+        let style = FormatStyle { blank_lines_around_injected_fields: 1, ..FormatStyle::default() };
+        let src = "class C {\n    private int a;\n    private int b;\n    @Autowired\n    private Repo repo;\n    @Value(\"${x}\") private String x;\n    private int c;\n}\n";
+        assert_eq!(
+            format_source(src, &style),
+            "class C {\n    private int a;\n    private int b;\n\n    @Autowired\n    private Repo repo;\n    @Value(\"${x}\") private String x;\n\n    private int c;\n}\n"
+        );
+    }
+
+    #[test]
+    fn a_field_with_annotation_arguments_is_still_a_field() {
+        let style = FormatStyle { blank_lines_after_static_fields: 1, ..FormatStyle::default() };
+        let src = "class C {\n    static int a;\n    @Resource(name = \"r\") private Repo repo;\n}\n";
+        assert_eq!(format_source(src, &style), "class C {\n    static int a;\n\n    @Resource(name = \"r\") private Repo repo;\n}\n");
     }
 
     #[test]

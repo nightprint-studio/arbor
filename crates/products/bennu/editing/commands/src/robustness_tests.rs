@@ -107,6 +107,12 @@ fn a_field_said_by_a_synonym_or_misspelt_is_the_real_one() {
 }
 
 #[test]
+fn a_name_of_the_projects_own_written_as_one_word_is_the_field() {
+    // `tipcom`: no word of a language, the starts of `tipologia` and `Comunicazione`
+    assert!(written("lista comunicazioni tipcom tec").contains(".tipologiaComunicazione(TipoComunicazione.TECNICA)"), "{}", written("lista comunicazioni tipcom tec"));
+}
+
+#[test]
 fn a_word_roughly_naming_two_fields_is_asked() {
     let s = silent("lista comunicazioni data");
     assert!(s.chips.contains(&"dataCreazione".to_string()) && s.chips.contains(&"dataInvio".to_string()), "{s:?}");

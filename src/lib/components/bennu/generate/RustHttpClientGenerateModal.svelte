@@ -15,6 +15,7 @@
   import RadioGroup from '$lib/components/shared/ui/RadioGroup.svelte';
   import Select from '$lib/components/shared/ui/Select.svelte';
   import { createGeneratorSession, type GeneratorHost } from '$lib/stores/bennu/generator-session.svelte';
+  import { focusRow } from '$lib/components/shared/ui/row-focus';
   import FieldRows from './FieldRows.svelte';
   import GeneratorShell from './GeneratorShell.svelte';
 
@@ -57,11 +58,24 @@
   const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m) => ({ value: m, label: m }));
   const RENAMES = ['', 'camelCase', 'snake_case', 'PascalCase', 'kebab-case', 'SCREAMING_SNAKE_CASE'].map((v) => ({ value: v, label: v || 'Field names as written' }));
 
+  // The focus follows the cards (see `row-focus`): into the one added, onto the one that replaced a removed one.
+  let structsEl = $state<HTMLElement | null>(null);
+  let endpointsEl = $state<HTMLElement | null>(null);
   function addEndpoint() {
     o.endpoints = [...o.endpoints, { name: '', method: 'GET', path: '/', query: [], headers: [], body: '', returns: '' }];
+    void focusRow(endpointsEl, '.rc-card', o.endpoints.length - 1, '.rc-add button');
+  }
+  function removeEndpoint(i: number) {
+    o.endpoints = o.endpoints.filter((_, n) => n !== i);
+    void focusRow(endpointsEl, '.rc-card', i, '.rc-add button');
   }
   function addStruct() {
     o.structs = [...o.structs, { name: '', fields: [] }];
+    void focusRow(structsEl, '.rc-card', o.structs.length - 1, '.rc-add button');
+  }
+  function removeStruct(i: number) {
+    o.structs = o.structs.filter((_, n) => n !== i);
+    void focusRow(structsEl, '.rc-card', i, '.rc-add button');
   }
 </script>
 
@@ -83,30 +97,33 @@
 
     <FormSection label="Payload types">
       <FormField label="JSON field names"><Select bind:value={o.rename_all} options={RENAMES} size="sm" /></FormField>
-      {#each o.structs as s, i (i)}
-        <div class="rc-card">
-          <div class="rc-head">
-            <Input size="sm" block placeholder="StructName" ariaLabel={`Struct ${i + 1}`} bind:value={s.name} />
-            <IconButton tooltip="Remove struct" size={12} onclick={() => (o.structs = o.structs.filter((_, n) => n !== i))}><X size={12} /></IconButton>
+      <div class="rc-list" bind:this={structsEl}>
+        {#each o.structs as s, i (i)}
+          <div class="rc-card">
+            <div class="rc-head">
+              <Input size="sm" block placeholder="StructName" ariaLabel={`Struct ${i + 1}`} bind:value={s.name} />
+              <IconButton tooltip="Remove struct" size={12} onclick={() => removeStruct(i)}><X size={12} /></IconButton>
+            </div>
+            <FieldRows bind:items={s.fields} ariaLabel={`Struct ${i + 1} field`} />
           </div>
-          <FieldRows bind:items={s.fields} ariaLabel={`Struct ${i + 1} field`} />
+        {/each}
+        <div class="rc-add">
+          <Button variant="ghost" size="sm" onclick={addStruct}>
+            {#snippet iconStart()}<Plus size={12} />{/snippet}
+            Struct
+          </Button>
         </div>
-      {/each}
-      <div>
-        <Button variant="ghost" size="sm" onclick={addStruct}>
-          {#snippet iconStart()}<Plus size={12} />{/snippet}
-          Struct
-        </Button>
       </div>
     </FormSection>
 
     <FormSection label="Endpoints">
+      <div class="rc-list" bind:this={endpointsEl}>
       {#each o.endpoints as e, i (i)}
         <div class="rc-card">
           <div class="rc-head">
             <Select bind:value={e.method} options={METHODS} size="sm" narrow ariaLabel={`Method ${i + 1}`} />
             <Input size="sm" block placeholder="/orders/{'{id}'}" ariaLabel={`Path ${i + 1}`} bind:value={e.path} />
-            <IconButton tooltip="Remove endpoint" size={12} onclick={() => (o.endpoints = o.endpoints.filter((_, n) => n !== i))}><X size={12} /></IconButton>
+            <IconButton tooltip="Remove endpoint" size={12} onclick={() => removeEndpoint(i)}><X size={12} /></IconButton>
           </div>
           <Input size="sm" block placeholder="method_name" ariaLabel={`Method name ${i + 1}`} bind:value={e.name} />
           <div class="rc-pair">
@@ -117,17 +134,20 @@
           <FieldRows bind:items={e.headers} ariaLabel={`Endpoint ${i + 1} header`} addLabel="Header" namePlaceholder="X-Header" typePlaceholder="&str" defaultType="&str" />
         </div>
       {/each}
-      <div>
+      <div class="rc-add">
         <Button variant="ghost" size="sm" onclick={addEndpoint}>
           {#snippet iconStart()}<Plus size={12} />{/snippet}
           Endpoint
         </Button>
+      </div>
       </div>
     </FormSection>
   {/snippet}
 </GeneratorShell>
 
 <style>
+  /* The list keeps the section's own rhythm: it only exists to scope where the focus lands. */
+  .rc-list { display: flex; flex-direction: column; gap: 8px; }
   .rc-card { display: flex; flex-direction: column; gap: 6px; padding: 7px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
   .rc-head { display: flex; gap: 4px; align-items: center; }
   .rc-head > :global(.input-wrap) { flex: 1; min-width: 0; }

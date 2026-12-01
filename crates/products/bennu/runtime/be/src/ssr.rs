@@ -983,7 +983,30 @@ fn desugar(query: &Query) -> Query {
 
 /// Whether the query's `in` admits a project-relative path. No scopes means everywhere.
 fn admits(query: &Query, rel: &str) -> bool {
-    query.scopes.is_empty() || query.scopes.iter().any(|s| rel.starts_with(s.as_str()))
+    query.scopes.is_empty() || query.scopes.iter().any(|s| scope_admits(s, rel))
+}
+
+/// One scope against a project-relative path: a folder is a prefix (`in modules/core`); a glob says which files
+/// (`in *Service.java` — any folder —, `in **/service/**`), `*` within a name, `**` across folders.
+fn scope_admits(scope: &str, rel: &str) -> bool {
+    if !scope.contains('*') {
+        return rel.starts_with(scope);
+    }
+    // a glob without a folder is about the file's name, wherever it is
+    let subject = if scope.contains('/') { rel } else { rel.rsplit('/').next().unwrap_or(rel) };
+    glob(scope.as_bytes(), subject.as_bytes())
+}
+
+fn glob(pattern: &[u8], text: &[u8]) -> bool {
+    match pattern {
+        [] => text.is_empty(),
+        [b'*', b'*', rest @ ..] => {
+            let rest = rest.strip_prefix(b"/").unwrap_or(rest);
+            (0..=text.len()).any(|i| glob(rest, &text[i..]))
+        }
+        [b'*', rest @ ..] => (0..=text.len()).take_while(|&i| i == 0 || text[i - 1] != b'/').any(|i| glob(rest, &text[i..])),
+        [c, rest @ ..] => text.first() == Some(c) && glob(rest, &text[1..]),
+    }
 }
 
 /// The literals every alternative must contain for it to have any chance of matching.
@@ -1146,7 +1169,11 @@ pub(crate) fn read_source(root: &str, path: &str) -> Option<String> {
 fn write_source(root: &str, path: &str, text: &str) -> Result<(), String> {
     let label = crate::index_service::resolve_index_encoding(root);
     let (bytes, _) = bennu_project::prelude::encode_text(text, &label);
-    std::fs::write(path, bytes).map_err(|e| format!("{e}"))
+    std::fs::write(path, bytes).map_err(|e| format!("{e}"))?;
+    // Structural replace and Optimize Imports write behind the editor: the index (and the framework
+    // model) must describe what is now on disk, not wait for the file watcher.
+    crate::index_service::IndexService::global().patch_files(&[(path.replace('\\', "/"), Some(text.to_string()))]);
+    Ok(())
 }
 
 fn relative(root: &str, path: &str) -> String {
@@ -1437,6 +1464,16 @@ mod tests {
         assert!(admits(&q, "modules/core/src/main/java/A.java"));
         assert!(!admits(&q, "modules/web/src/main/java/A.java"));
         assert!(admits(&query("$x$.close()"), "anywhere/A.java"), "no scope is everywhere");
+    }
+
+    #[test]
+    fn a_glob_scope_says_which_files() {
+        assert!(scope_admits("*Service.java", "src/main/java/acme/OrderService.java"));
+        assert!(!scope_admits("*Service.java", "src/main/java/acme/OrderDao.java"));
+        assert!(scope_admits("**/service/**", "src/main/java/acme/service/OrderService.java"));
+        assert!(!scope_admits("**/service/**", "src/main/java/acme/web/OrderController.java"));
+        assert!(scope_admits("src/test/**", "src/test/java/A.java"));
+        assert!(!scope_admits("src/*/A.java", "src/main/java/A.java"), "one star stays in one folder");
     }
 
     #[test]

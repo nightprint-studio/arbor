@@ -117,14 +117,39 @@ pub struct Block<T> {
     pub closed: bool,
 }
 
-/// `>table` or `>table:column` — one hop along the chain.
+/// `>table` or `>table:column` — one hop along the chain. `>?` makes it a left join, and `@[…]`
+/// after it writes the join's `ON` by hand (see [`crate::expand`] for how that combines with the
+/// foreign key).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainLink {
     /// Offset of the `>`.
     pub arrow: usize,
+    /// `>?` — keep the rows that have no match (`LEFT JOIN`).
+    pub left: bool,
     pub table: Slot,
     /// The disambiguating column, when the user typed `:`.
     pub column: Option<Slot>,
+    /// The `@[…]` conditions, when the user wrote them.
+    pub on: Option<Block<PredItem>>,
+}
+
+/// `count(*)`, `sum(importo)`, `count(distinct cliente)` — an aggregate in a `(...)` list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallItem {
+    /// What is between the parentheses, without a leading `distinct`: `*` or a column.
+    pub arg: Slot,
+    pub distinct: bool,
+    /// Was the `)` typed?
+    pub closed: bool,
+}
+
+/// One `name` or `-name` of an `^…` list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderItem {
+    /// A column, or the alias of something in the `(...)` list.
+    pub name: Slot,
+    /// `-name` — descending.
+    pub descending: bool,
 }
 
 /// A value as written: quoted or bare.
@@ -154,10 +179,16 @@ impl RawValue {
     }
 }
 
-/// One entry of a `(...)` list: a column name, and for `u#` an assigned value.
+/// One entry of a `(...)` list: a column name, and for `u#` an assigned value. In a `s#` it may also
+/// be an aggregate (`count(*)`) and carry an alias (`:n`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColItem {
+    /// The column — or, when `call` is there, the function's name.
     pub name: Slot,
+    /// The parenthesised part of an aggregate.
+    pub call: Option<CallItem>,
+    /// `:alias`, what the result column is called.
+    pub alias: Option<Slot>,
     /// Offset of the `=`, when the user typed one.
     pub eq: Option<usize>,
     /// Present exactly when `eq` is — possibly blank, because `u#t(a=` is a
@@ -229,6 +260,12 @@ pub struct Parsed {
     pub changes: Vec<ChangeItem>,
     pub cols: Option<Block<ColItem>>,
     pub preds: Option<Block<PredItem>>,
+    /// The `^…` list: what the rows are ordered by.
+    pub order: Vec<OrderItem>,
+    /// Offset of the `^`, when there is one.
+    pub caret: Option<usize>,
+    /// The digits after `!` — how many rows at most.
+    pub limit: Option<Slot>,
     /// The digits after `*`.
     pub mult: Option<Slot>,
     /// The `{…}` row template: one value per column, with `$` standing for the

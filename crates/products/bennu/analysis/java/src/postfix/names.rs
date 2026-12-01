@@ -67,30 +67,15 @@ pub(crate) fn type_name_hint(binary: &str) -> String {
     short.to_string()
 }
 
-/// `order` → `orders`, `entry` → `entries`, `box` → `boxes`.
+/// `order` → `orders`, `entry` → `entries`, `messaggio` → `messaggi` — `arbor-phrase`'s, on the name's last word.
 pub(crate) fn plural(name: &str) -> String {
-    if let Some(stem) = name.strip_suffix('y') {
-        if !stem.is_empty() && !stem.ends_with(['a', 'e', 'i', 'o', 'u']) {
-            return format!("{stem}ies");
-        }
-    }
-    if name.ends_with(['s', 'x']) || name.ends_with("ch") || name.ends_with("sh") {
-        return format!("{name}es");
-    }
-    format!("{name}s")
+    arbor_phrase::prelude::plural_name(name)
 }
 
-/// `orders` → `order`, `entries` → `entry`, `addresses` → `address`; `None` for a name that does not
-/// read as a plural (`status`, `data`).
+/// `orders` → `order`, `messaggi` → `messaggio`, `pendingChildren` → `pendingChild`; `None` for a name that does not read
+/// as a plural (`status`, `data`).
 fn singular(name: &str) -> Option<String> {
-    if let Some(stem) = name.strip_suffix("ies").filter(|stem| !stem.is_empty()) {
-        return Some(format!("{stem}y"));
-    }
-    if ["sses", "xes", "ches", "shes"].iter().any(|suffix| name.ends_with(suffix)) {
-        return Some(name[..name.len() - 2].to_string());
-    }
-    let stem = name.strip_suffix('s')?;
-    (!stem.is_empty() && !stem.ends_with(['s', 'u', 'i'])).then(|| stem.to_string())
+    arbor_phrase::prelude::singular_name(name)
 }
 
 /// The last name in `expr` and whether it is called: `repo.findAll()` → (`findAll`, true), `rows[0]` →
@@ -229,6 +214,17 @@ mod tests {
         assert_eq!(type_name_hint("int"), "i");
         // A class named like a keyword cannot give its name to a variable.
         assert_eq!(type_name_hint("com/acme/Default"), "value");
+    }
+
+    #[test]
+    fn the_dictionaries_name_irregular_and_italian_plurals() {
+        assert_eq!(plural("messaggio"), "messaggi");
+        assert_eq!(plural("orderChild"), "orderChildren");
+        assert_eq!(element_name(Some("messaggi"), "com/acme/Messaggio"), "messaggio");
+        assert_eq!(element_name(Some("pendingChildren"), "com/acme/Child"), "pendingChild");
+        assert_eq!(element_name(Some("pratiche"), "com/acme/Pratica"), "pratica");
+        // a singular the dictionary knows is no plural to take one of
+        assert_eq!(element_name(Some("elenco"), "com/acme/OrderLine"), "orderLine");
     }
 
     #[test]

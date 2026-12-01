@@ -572,8 +572,9 @@ pub struct NativeJavaProvider {
     /// `None` for the pre-index provider. See [`Self::walk_resolver`].
     walk_resolver: Option<Arc<IndexResolver<ClasspathIndex>>>,
     /// Simple type name → importable FQNs (JDK + dependency + project), for the "Import class"
-    /// intention. Empty for the pre-index provider.
-    class_names: ClassNameIndex,
+    /// intention. Empty for the pre-index provider. Behind a lock because a patch replaces it when the
+    /// project gains or loses a type (see [`Self::update_project_types`]); read through [`Self::names`].
+    class_names: RwLock<Arc<ClassNameIndex>>,
     /// The JDK's `.java` source archive (`src.zip`), when the resolved JDK ships one. Lets
     /// [`jdk_source_text`](Self::jdk_source_text) serve the REAL source (method bodies, locals,
     /// lambdas) for a JDK type instead of a signatures-only stub. `None` on a bare-JRE / no-sources
@@ -602,8 +603,9 @@ pub struct NativeJavaProvider {
     /// carried across a provider rebuild: a rebuild is exactly when the classes it describes changed.
     static_members: Arc<StaticMemberIndex>,
     /// The binary names of the types the project itself declares, for the places that need to list them (the classes that
-    /// implement the bound of a `Class<T>` parameter).
-    project_types: Arc<Vec<String>>,
+    /// implement the bound of a `Class<T>` parameter). Kept in step with the class-name index by
+    /// [`Self::update_project_types`].
+    project_types: RwLock<Arc<Vec<String>>>,
 }
 
 /// The JDK a project resolved to, opened once for the process: the decoded-class memo (`JdkMemberIndex`) and the list of the
@@ -634,9 +636,62 @@ impl NativeJavaProvider {
     ///
     /// The JDK tier is reported **once**, from the full resolver: the reference walk's resolver
     /// shares the same decoded JDK behind an `Arc`, and counting it from both would double it.
+    /// The class-name index as it is now — read once per question, so what a caller borrows from it
+    /// stays valid while a patch swaps a newer one in.
+    fn names(&self) -> Arc<ClassNameIndex> {
+        Arc::clone(&self.class_names.read().unwrap_or_else(|p| p.into_inner()))
+    }
+
+    /// Bring the class-name index in line with types the project gained or lost since it was built —
+    /// a class created, renamed or moved to another package. `removed` / `added` are `(simple, dotted
+    /// FQN)` pairs.
+    ///
+    /// Without this the index was the build's snapshot: a new annotation was never offered for import,
+    /// and a moved class was offered from the package it had left. The swap copies the index, so it is
+    /// done only when a file's set of types changed (a rename, a new file), never on an edit inside a
+    /// type. The annotation memo is cleared with it, since a name's candidates changed.
+    pub fn update_project_types(&self, removed: &[(String, String)], added: &[(String, String)]) {
+        if removed.is_empty() && added.is_empty() {
+            return;
+        }
+        // A type that went away stops resolving too, in both resolvers — the persisted index keeps
+        // its record until the next full build, and a deleted class whose references and members
+        // stayed green was the result.
+        let gone: Vec<String> = removed.iter().map(|(_, fqn)| fqn.replace('.', "/")).collect();
+        for resolver in [self.resolver.as_deref(), self.walk_resolver.as_deref()].into_iter().flatten() {
+            resolver.retire_types(&gone);
+        }
+        self.static_members
+            .forget_owners(&removed.iter().map(|(_, fqn)| fqn.clone()).collect::<Vec<_>>());
+        let mut next = (*self.names()).clone();
+        for (simple, fqn) in removed {
+            next.remove_fqn(simple, fqn);
+        }
+        for (simple, fqn) in added {
+            next.add_fqn(simple, fqn);
+        }
+        next.finalize();
+        *self.class_names.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(next);
+        {
+            let mut types = self.project_types.write().unwrap_or_else(|p| p.into_inner());
+            let mut list: Vec<String> = (**types).clone();
+            let binary = |fqn: &str| fqn.replace('.', "/");
+            list.retain(|b| !removed.iter().any(|(_, fqn)| binary(fqn) == *b));
+            for (_, fqn) in added {
+                let b = binary(fqn);
+                if !list.contains(&b) {
+                    list.push(b);
+                }
+            }
+            *types = Arc::new(list);
+        }
+        self.annotation_memo.write().unwrap_or_else(|p| p.into_inner()).clear();
+    }
+
     pub fn memory_estimate(&self) -> Vec<crate::memory::MemoryEstimate> {
         use crate::memory::MemoryEstimate;
-        let (names, name_bytes) = self.class_names.heap_estimate();
+        let class_names = self.names();
+        let (names, name_bytes) = class_names.heap_estimate();
         let mut out = vec![MemoryEstimate::sized("Class names (imports, completion)", names, name_bytes)];
         if let Some(resolver) = &self.resolver {
             let classpath = resolver.jdk_index();
@@ -709,8 +764,8 @@ impl NativeJavaProvider {
 
     /// Candidate importable FQNs (dotted, sorted) for a simple type name — the "Import class"
     /// intention's picker list. Empty for the pre-index provider or an unknown name.
-    pub fn import_candidates(&self, simple: &str) -> &[String] {
-        self.class_names.candidates(simple)
+    pub fn import_candidates(&self, simple: &str) -> Vec<String> {
+        self.candidates_here(&self.names(), simple).into_owned()
     }
 
     /// The "Import class" picker's candidates for `simple`, **nearest first** as seen from the
@@ -722,7 +777,8 @@ impl NativeJavaProvider {
     /// JDK's internals, AWT's `List`) sink below everything, and a first place that only won
     /// alphabetically is not called a recommendation.
     pub fn import_choices(&self, text: &str, simple: &str) -> ImportChoices {
-        self.rank_import_fqns(text, self.class_names.candidates(simple))
+        let class_names = self.names();
+        self.rank_import_fqns(text, &self.candidates_here(&class_names, simple))
     }
 
     /// The FQN accepting the type completion `simple` should import, or `None` for "no import" /
@@ -773,10 +829,12 @@ impl NativeJavaProvider {
     pub fn static_import_choices(&self, text: &str, name: &str, kind: StaticKind) -> ImportChoices {
         if let Some(resolver) = &self.resolver {
             if !self.static_members.is_started() {
-                self.static_members.start(Arc::clone(resolver), self.class_names.all_fqns().to_vec());
+                self.static_members.start(Arc::clone(resolver), self.names().all_fqns().to_vec());
             }
         }
-        self.rank_import_fqns(text, &self.static_members.owners(kind, name))
+        let mut owners = self.static_members.owners(kind, name);
+        owners.retain(|f| !self.hidden_here(f));
+        self.rank_import_fqns(text, &owners)
     }
 
     /// Whether the static-member sweep has covered the whole classpath, so an empty
@@ -844,8 +902,9 @@ impl NativeJavaProvider {
         // matches on the simple name, which is what people type.
         let simple_typed = typed.rsplit('.').next().unwrap_or(typed);
         let mut out: Vec<String> = Vec::new();
-        for simple in self.class_names.matches_for_prefix(simple_typed, limit * 4) {
-            for fqn in self.class_names.candidates(simple) {
+        let class_names = self.names();
+        for simple in class_names.matches_for_prefix(simple_typed, limit * 4) {
+            for fqn in self.candidates_here(&class_names, simple).iter() {
                 if typed.contains('.') && !fqn.starts_with(typed) {
                     continue;
                 }
@@ -928,11 +987,11 @@ impl NativeJavaProvider {
         // setting rejects, and a name only the JDK's internals declare. Filtering after a cap of
         // fifty is what let `com.sun.…` and `jdk.internal.…` short names take the slots a real
         // library's classes needed before the ranking below ever saw them.
-        let mut ranked: Vec<String> = self
-            .class_names
+        let class_names = self.names();
+        let mut ranked: Vec<String> = class_names
             .matches_for_prefix_where(&prefix, SWEEP, &mut |name| {
                 bennu_complete::prelude::match_tier(name, &prefix, case).is_some()
-                    && !self.class_names.candidates(name).iter().all(|f| demoted_import(f))
+                    && !self.candidates_here(&class_names, name).iter().all(|f| demoted_import(f))
             })
             .into_iter()
             .map(str::to_string)
@@ -941,7 +1000,7 @@ impl NativeJavaProvider {
         // so a long name imported everywhere was cut behind fifty short ones imported nowhere. The
         // names this file and the project import join the sweep before it is ranked and cut again.
         for simple in here.used_names(&prefix, case) {
-            if !ranked.contains(&simple) && !self.class_names.candidates(&simple).is_empty() {
+            if !ranked.contains(&simple) && !self.candidates_here(&class_names, &simple).is_empty() {
                 ranked.push(simple);
             }
         }
@@ -952,7 +1011,7 @@ impl NativeJavaProvider {
         // the same weighing the annotation list does: evidence among the evidence, never able to
         // outrank the file having already named the type it means.
         let nearness = |simple: &str| {
-            let (certainty, score) = here.rank(self.class_names.candidates(simple));
+            let (certainty, score) = here.rank(&self.candidates_here(&class_names, simple));
             let picked = bennu_query::prelude::pick_weight(bennu_query::prelude::TYPE_CONTEXT, simple);
             (certainty, score - picked)
         };
@@ -979,7 +1038,7 @@ impl NativeJavaProvider {
                 let answers = bennu_complete::prelude::match_tier(simple, &prefix, case).is_some();
                 if answers
                     && !ranked.iter().any(|r| r == simple)
-                    && !self.class_names.candidates(simple).is_empty()
+                    && !self.candidates_here(&class_names, simple).is_empty()
                 {
                     ranked.push(simple.to_string());
                 }
@@ -987,7 +1046,7 @@ impl NativeJavaProvider {
         }
         let closeness = |simple: &str| {
             wanted.as_ref().map_or(Closeness::Unrelated, |w| {
-                w.closeness(simple, self.class_names.candidates(simple), &|candidate, binary| {
+                w.closeness(simple, &self.candidates_here(&class_names, simple), &|candidate, binary| {
                     self.is_subtype_of(candidate, binary)
                 })
             })
@@ -1012,7 +1071,7 @@ impl NativeJavaProvider {
         // it: that name is what was typed.
         let lead_is_wanted = ranked.first().is_some_and(|simple| {
             wanted.as_ref().is_some_and(|w| {
-                w.closeness(simple, self.class_names.candidates(simple), &|_, _| false)
+                w.closeness(simple, &self.candidates_here(&class_names, simple), &|_, _| false)
                     == Closeness::Exact
             })
         });
@@ -1022,7 +1081,8 @@ impl NativeJavaProvider {
             .into_iter()
             .enumerate()
             .map(|(index, simple)| {
-                let candidates = self.class_names.candidates(&simple);
+                let visible = self.candidates_here(&class_names, &simple);
+                let candidates: &[String] = &visible;
                 let nearest_first = rank_fqns(&picker, candidates).fqns;
                 // A NESTED type written by its simple name does not compile on its own. See
                 // `nested_form`: it answers the qualified spelling and the import that makes it
@@ -1084,24 +1144,58 @@ impl NativeJavaProvider {
     /// an `@` asks about names in ranked order until it has enough annotations — which on a common
     /// first letter means thousands of questions. Asked once per name instead of once per
     /// keystroke, so the letters that follow walk a list whose head is already answered.
+    ///
+    /// The memo is the whole classpath's, decided outside any module (it is shared by all of them);
+    /// what the asking module may not see is taken out on the way back.
     fn annotations_named(&self, simple: &str, resolver: &dyn TypeResolver) -> Arc<Vec<String>> {
-        if let Ok(memo) = self.annotation_memo.read() {
-            if let Some(hit) = memo.get(simple) {
-                return Arc::clone(hit);
+        let memoized = self.annotation_memo.read().ok().and_then(|memo| memo.get(simple).cloned());
+        let annotations = memoized.unwrap_or_else(|| {
+            let _anywhere = bennu_query::prelude::enter_module(None);
+            let annotations: Arc<Vec<String>> = Arc::new(
+                self.names()
+                    .candidates(simple)
+                    .iter()
+                    .filter(|fqn| is_annotation_type(resolver, fqn))
+                    .cloned()
+                    .collect(),
+            );
+            if let Ok(mut memo) = self.annotation_memo.write() {
+                memo.insert(simple.to_string(), Arc::clone(&annotations));
             }
+            annotations
+        });
+        if annotations.iter().any(|f| self.hidden_here(f)) {
+            Arc::new(annotations.iter().filter(|f| !self.hidden_here(f)).cloned().collect())
+        } else {
+            annotations
         }
-        let annotations: Arc<Vec<String>> = Arc::new(
-            self.class_names
-                .candidates(simple)
-                .iter()
-                .filter(|fqn| is_annotation_type(resolver, fqn))
-                .cloned()
-                .collect(),
-        );
-        if let Ok(mut memo) = self.annotation_memo.write() {
-            memo.insert(simple.to_string(), Arc::clone(&annotations));
+    }
+
+    /// Whether the class `fqn` (dotted) is out of reach of the module being resolved in: a library
+    /// only another module depends on ([`ClasspathIndex::is_hidden_fqn`]), or a class of a module it
+    /// does not depend on ([`IndexResolver::hides_project_type`]). Never outside a module.
+    fn hidden_here(&self, fqn: &str) -> bool {
+        let Some(resolver) = self.resolver.as_deref() else { return false };
+        resolver.jdk_index().is_hidden_fqn(fqn) || resolver.hides_project_type(&fqn.replace('.', "/"))
+    }
+
+    /// The candidates for `simple` the module being resolved in may use — see [`Self::hidden_here`].
+    /// Borrowed when nothing is left out — always, outside a module.
+    fn candidates_here<'a>(&self, names: &'a ClassNameIndex, simple: &str) -> std::borrow::Cow<'a, [String]> {
+        let all = names.candidates(simple);
+        if all.iter().any(|f| self.hidden_here(f)) {
+            std::borrow::Cow::Owned(all.iter().filter(|f| !self.hidden_here(f)).cloned().collect())
+        } else {
+            std::borrow::Cow::Borrowed(all)
         }
-        annotations
+    }
+
+    /// Install the build's module graph on the resolver completion and validation read through —
+    /// not on the reference walk's, whose usages span every module.
+    pub fn set_module_graph(&self, graph: Option<Arc<bennu_query::prelude::ModuleGraph>>) {
+        if let Some(resolver) = self.resolver.as_deref() {
+            resolver.set_module_graph(graph);
+        }
     }
 
     /// The **annotation types** whose name starts with what has been typed after an `@`.
@@ -1139,14 +1233,15 @@ impl NativeJavaProvider {
         // `@S` ended long before `SuppressWarnings`, and the popup fell through to the buffer's own
         // words. See [`ClassNameIndex::matches_for_prefix_where`].
         let mut kept: HashMap<String, Arc<Vec<String>>> = HashMap::new();
+        let class_names = self.names();
         // Wider than what is shown, so the ranking below — which knows what the project uses — has
         // something to choose from; and a name only the JDK's internals declare is skipped before
         // its bytecode is read, which is both the slots it took and the decode it cost.
-        let matched = if bare { Vec::new() } else { self.class_names.matches_for_prefix_where(&site.prefix, SWEEP, &mut |simple| {
+        let matched = if bare { Vec::new() } else { class_names.matches_for_prefix_where(&site.prefix, SWEEP, &mut |simple| {
             if bennu_complete::prelude::match_tier(simple, &site.prefix, case).is_none() {
                 return false;
             }
-            if self.class_names.candidates(simple).iter().all(|f| demoted_import(f)) {
+            if self.candidates_here(&class_names, simple).iter().all(|f| demoted_import(f)) {
                 return false;
             }
             let annotations = self.annotations_named(simple, resolver);
@@ -1257,8 +1352,8 @@ impl NativeJavaProvider {
         if qualifier.is_empty() && !in_import_statement(text, ident_start) {
             return Vec::new();
         }
-        self.class_names
-            .segments_under(&qualifier, &typed, MAX)
+        self.names()
+            .segments_under_where(&qualifier, &typed, MAX, &mut |fqn| !self.hidden_here(fqn))
             .into_iter()
             .map(|seg| CompletionItem {
                 label: seg.name,
@@ -1281,7 +1376,7 @@ impl NativeJavaProvider {
     /// complete my library classes" from "Bennu never loaded them": the two look identical from
     /// the popup, and only one of them is about completion.
     pub fn class_name_count(&self) -> usize {
-        self.class_names.len()
+        self.names().len()
     }
 
     /// Build a provider for a project: open the persisted index at `index_dir`, resolve
@@ -1362,14 +1457,14 @@ impl NativeJavaProvider {
         Ok(Self {
             resolver: Some(Arc::new(resolver)),
             walk_resolver: walk,
-            class_names,
+            class_names: RwLock::new(Arc::new(class_names)),
             jdk_sources,
             // Empty until the caller hands one over — see `with_imports`. Empty is "no opinion",
             // which ranks exactly as the census being switched off does.
             imports: Arc::default(),
             usage: Arc::default(),
             annotation_memo: RwLock::default(),
-            project_types: Arc::new(project_simple_names.iter().map(|(_, b)| b.replace('.', "/")).collect()),
+            project_types: RwLock::new(Arc::new(project_simple_names.iter().map(|(_, b)| b.replace('.', "/")).collect())),
             static_members: Arc::default(),
         })
     }
@@ -1408,7 +1503,7 @@ impl NativeJavaProvider {
 
             // The JDK and project names are already in there; only the dependency ones are new.
             // `finalize` rebuilds the sorted axes from scratch, so re-running it is correct.
-            let mut class_names = self.class_names.clone();
+            let mut class_names = (*self.names()).clone();
             class_names.add_binaries(deps.class_names());
             class_names.finalize();
 
@@ -1424,19 +1519,31 @@ impl NativeJavaProvider {
             if !self.usage.is_empty() {
                 resolver.set_project_usage(Arc::clone(&self.usage) as Arc<dyn ProjectUsage>);
             }
-            // The walk's JDK-only view, over the same shared tier — see `for_project`.
-            let walk = PersistedIndex::open(&blob, &fst).ok().map(|index| {
-                let mut r = IndexResolver::new(index, ClasspathIndex::jdk_only(Arc::clone(&jdk)));
-                for (simple, binary) in project_simple_names {
-                    r.add_simple_hint(simple, binary);
-                }
-                Arc::new(r)
-            });
+            // Built from the persisted index, the new resolver knows the project as of the last full
+            // build: what was typed while the dependencies resolved (often minutes on a first open)
+            // would revert until each file was edited again. It takes over the old one's edits.
+            if let Some(previous) = self.resolver.as_deref() {
+                resolver.adopt_overlay_from(previous);
+            }
+            // The walk's JDK-only view is the SAME one, not a new one: the dependency tier does not
+            // change it (it is JDK-only by design), and the reference engine — often built before
+            // this tier lands — holds this very `Arc`. A fresh one here was patched from then on
+            // while the engine kept resolving against the old, frozen at the moment of the swap.
+            let walk = match &self.walk_resolver {
+                Some(existing) => Some(Arc::clone(existing)),
+                None => PersistedIndex::open(&blob, &fst).ok().map(|index| {
+                    let mut r = IndexResolver::new(index, ClasspathIndex::jdk_only(Arc::clone(&jdk)));
+                    for (simple, binary) in project_simple_names {
+                        r.add_simple_hint(simple, binary);
+                    }
+                    Arc::new(r)
+                }),
+            };
 
             Ok(Self {
                 resolver: Some(Arc::new(resolver)),
                 walk_resolver: walk,
-                class_names,
+                class_names: RwLock::new(Arc::new(class_names)),
                 // One small archive, re-opened rather than shared: `JavaSourceZip` is not behind an
                 // `Arc`, and one file is not what the descriptor budget is spent on.
                 jdk_sources: bennu_classpath::prelude::resolve_jdk_sources(jdk_version),
@@ -1452,7 +1559,9 @@ impl NativeJavaProvider {
                 // NOT carried either: the table describes the classpath it was swept from, and this
                 // provider's has a dependency tier the old one never read.
                 static_members: Arc::default(),
-                project_types: Arc::new(project_simple_names.iter().map(|(_, b)| b.replace('.', "/")).collect()),
+                // Carried, like the class names it is kept in step with: rebuilt from the build's
+                // pairs it would forget every type created, renamed or deleted since.
+                project_types: RwLock::new(Arc::clone(&self.project_types.read().unwrap_or_else(|p| p.into_inner()))),
             })
         })())
     }
@@ -1590,6 +1699,13 @@ fn static_import_type(imports: &[bennu_java::prelude::Import], name: &str) -> Op
     ) -> Option<std::sync::Arc<bennu_java::prelude::ClassMembers>> {
         use bennu_java::prelude::TypeResolver;
         self.resolver.as_deref()?.members_of(binary)
+    }
+
+    /// Per constant of the library enum `binary`, the strings it is built with (`A("Alpha", "FS11")`) — what a short
+    /// command finds a constant by when it says the code. Empty when not known.
+    pub fn enum_values(&self, binary: &str) -> Vec<(String, Vec<String>)> {
+        use bennu_java::prelude::TypeResolver;
+        self.resolver.as_deref().map(|r| r.enum_values(binary)).unwrap_or_default()
     }
 
     /// The binary name of the static type of the expression spanning `[start, end)` in `source`,
@@ -2205,6 +2321,27 @@ fn static_import_type(imports: &[bennu_java::prelude::Import], name: &str) -> Op
         if let Some(resolver) = self.resolver.as_deref() {
             resolver.apply_file_patch(file, records);
         }
+        // The reference walk resolves through its OWN resolver (see `walk_resolver`), with its own
+        // overlay. Patched only on the completion side, the walk never saw an edit's members or types:
+        // a field declared a moment ago, used twice in its class, read "no usages", and every member of
+        // a class renamed or created since the last full build was counted as unused.
+        if let Some(walk) = self.walk_resolver.as_deref() {
+            walk.apply_file_patch(file, records);
+        }
+        // The "Import static" table read the build's members: a constant added since was never
+        // offered. Re-read the file's types (after the overlay has them).
+        if let Some(resolver) = self.resolver.as_deref() {
+            use bennu_index::prelude::SymbolKind;
+            let types: Vec<String> = records
+                .iter()
+                .filter(|s| {
+                    matches!(s.kind, SymbolKind::Class | SymbolKind::Interface | SymbolKind::Enum | SymbolKind::Record)
+                })
+                .map(|s| s.fqn.clone())
+                .filter(|fqn| !fqn.is_empty())
+                .collect();
+            self.static_members.refresh_project_types(resolver, &types);
+        }
     }
 
     /// Enumerate the project's members (methods + fields) from the built index, for the
@@ -2790,7 +2927,7 @@ impl NativeJavaProvider {
         source: Option<&str>,
         opts: CompletionOptions,
     ) -> Result<Vec<CompletionItem>, IntelError> {
-        let CompletionOptions { census, case, level, naming } = opts;
+        let CompletionOptions { census, case, level, naming, style } = opts;
         // No index yet (pre-open / still building) → benign empty, not an error.
         let Some(resolver) = self.resolver.as_deref() else {
             return Ok(Vec::new());
@@ -2829,12 +2966,13 @@ impl NativeJavaProvider {
         // whichever list answers the dot: a `List` has members AND a `.for`, and an `int` has no
         // members at all and still has `.fori`.
         let postfix =
-            crate::postfix::postfix_completions(&at.file, text, offset, resolver, level, naming, case);
+            crate::postfix::postfix_completions(&at.file, text, offset, resolver, level, naming, style, case);
         // The classpath's type-name catalog rides along: a receiver you have not imported yet
         // (`Arrays.`) is one you are in the middle of writing, and refusing it is refusing the very
         // gesture that adds the import. See `TypeNameCatalog`.
+        let class_names = self.names();
         let member =
-            bennu_query::prelude::completion_in(text, offset, resolver, Some(&self.class_names), case);
+            bennu_query::prelude::completion_in(text, offset, resolver, Some(&*class_names), case);
         if !member.is_empty() {
             return Ok(followed_by(member, postfix));
         }
@@ -2890,6 +3028,7 @@ impl NativeJavaProvider {
             offset,
             case,
             Some(resolver as &dyn TypeResolver),
+            &style,
         );
         if !generated.is_empty() {
             let mut merged = generated;
@@ -2899,7 +3038,13 @@ impl NativeJavaProvider {
         // Under `@Override`: what the class may override, written out whole — before everything else, since a
         // method is what follows that annotation. See `override_completion`.
         let overrides =
-            crate::override_completion::override_completions(text, offset, resolver as &dyn TypeResolver, case);
+            crate::override_completion::override_completions(
+                text,
+                offset,
+                resolver as &dyn TypeResolver,
+                case,
+                style.final_params,
+            );
         if !overrides.is_empty() {
             let mut merged = overrides;
             merged.extend(out);
@@ -2914,6 +3059,7 @@ impl NativeJavaProvider {
             resolver as &dyn TypeResolver,
             level,
             naming,
+            style,
             case,
         );
         if !statements.is_empty() {
@@ -2975,8 +3121,8 @@ impl NativeJavaProvider {
         let simple_of = |binary: &str| binary.rsplit(['/', '$']).next().unwrap_or(binary).to_string();
         let names: Vec<String> = match bennu_query::prelude::class_slot_bound(text, offset, resolver) {
             Some(bound) => {
-                let mut found: Vec<String> = self
-                    .project_types
+                let project_types = Arc::clone(&self.project_types.read().unwrap_or_else(|p| p.into_inner()));
+                let mut found: Vec<String> = project_types
                     .iter()
                     .filter(|b| **b != bound.binary_name && fits(&simple_of(b)))
                     .filter(|b| resolver.members_of(b).is_some_and(|m| !m.flags.is_interface && !m.flags.is_annotation))
@@ -2991,10 +3137,12 @@ impl NativeJavaProvider {
             None => PLAIN_VALUE_TYPES.iter().filter(|t| fits(t)).map(|t| t.to_string()).collect(),
         };
         let picker = self.picker_proximity(text);
+        let class_names = self.names();
         names
             .into_iter()
             .map(|simple| {
-                let candidates = self.class_names.candidates(&simple);
+                let visible = self.candidates_here(&class_names, &simple);
+                let candidates: &[String] = &visible;
                 CompletionItem {
                     label: format!("{simple}.class"),
                     kind: "class".to_string(),
@@ -3011,8 +3159,10 @@ impl NativeJavaProvider {
     /// background scan keeps. Empty until the first scan has finished.
     fn annotation_argument_items(&self, file: &str, text: &str, offset: usize, site: &crate::annotation_values::ArgSite) -> Vec<CompletionItem> {
         let Some(values) = crate::project_values::ProjectValues::for_file(Path::new(file)) else { return Vec::new() };
+        let class_names = self.names();
         let import_for = |simple: &str| -> Option<String> {
-            let candidates = self.class_names.candidates(simple);
+            let visible = self.candidates_here(&class_names, simple);
+            let candidates: &[String] = &visible;
             let already = text.lines().any(|l| l.trim_start().starts_with("import ") && l.trim_end().ends_with(&format!(".{simple};")));
             (candidates.len() == 1 && !already).then(|| candidates[0].clone())
         };
@@ -3149,6 +3299,9 @@ pub struct CompletionOptions {
     /// The convention the project declared for local variables, when it declared one. The names
     /// postfix templates declare are spelled in it — or, without one, as the file's names are.
     pub naming: Option<bennu_naming::prelude::Convention>,
+    /// How the locals postfix and statement templates declare are written — Settings › Java › Code
+    /// Style (`val`, `var`, `final`). The default is Java written plainly.
+    pub style: bennu_java::prelude::JavaCodeStyle,
 }
 
 /// `items` with `preselect` kept on the FIRST item that carries it and cleared on the rest.

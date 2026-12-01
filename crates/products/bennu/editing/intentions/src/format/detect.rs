@@ -17,13 +17,17 @@
 //! Line-length and blank-line statistics read the original text instead (comments count there).
 //!
 //! What is deliberately **not** detected: `organize_imports` (a policy, never inferred), the
-//! parameter / argument / operand / array wrap policies, wildcard thresholds, tab width of
-//! tab-indented projects (the width of a tab cannot be seen in the text, so `indent_width` is omitted
-//! for them).
+//! operand / array wrap policies, wildcard thresholds, tab width of tab-indented projects (the width
+//! of a tab cannot be seen in the text, so `indent_width` is omitted for them).
 //!
-//! The constructs that need to know what a token is — one-statement `if` bodies and methods, ternaries,
-//! call chains, `extends` / `implements`, the blank lines under a class header — are read through the
-//! formatter's tokenizer in [`shapes`]; the rest is text.
+//! The constructs that need to know what a token is — one-statement `if` / loop bodies, methods and
+//! lambdas, ternaries, call chains and the length they break from, parameter and argument lists,
+//! `extends` / `implements`, the blank lines under a class header and between field groups — are read
+//! through the formatter's tokenizer in [`shapes`]; the rest is text.
+//!
+//! A key that was measured but did not convince is not silently dropped: it is listed in
+//! [`Detection::undecided`] with its leading value, its share and why, so the settings page can say
+//! "72 % of your `if`s have no braces — a convention needs 80 %".
 //!
 //! Detection is text based (no parser), so it is a heuristic by design: it must be right about the
 //! 80 % case and silent about the rest.
@@ -52,12 +56,29 @@ pub struct Evidence {
     pub samples: u32,
 }
 
+/// A key that was measured but is **not** in the patch, and why — so "it did not detect my style" has
+/// an answer: "72 % of your `if`s have no braces, and a convention needs 80 %".
+#[derive(Debug, Clone, Serialize)]
+pub struct Undecided {
+    pub key: String,
+    /// The value that led.
+    pub value: Value,
+    /// Its share of the votes.
+    pub share: f32,
+    pub samples: u32,
+    /// `few_samples` (fewer than [`MIN_SAMPLES`] occurrences) or `no_majority` (the leader is under
+    /// [`MIN_SHARE`]).
+    pub reason: &'static str,
+}
+
 /// The result of [`detect_style`].
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Detection {
     /// A `FormatStyle` override naming only the detected keys.
     pub patch: Map<String, Value>,
     pub evidence: Vec<Evidence>,
+    /// What was measured and left out, with the reason.
+    pub undecided: Vec<Undecided>,
     /// Sources measured.
     pub files: usize,
 }
@@ -87,24 +108,29 @@ impl<K: Ord + Clone> Votes<K> {
         self.counts.values().sum()
     }
 
-    /// `(option, its votes, all votes)` when the evidence is strong enough.
-    fn winner(&self) -> Option<(K, u32, u32)> {
+    /// `(the option with the most votes, its votes, all votes)`, however few — `None` with no votes.
+    fn leader(&self) -> Option<(K, u32, u32)> {
         let total = self.total();
-        if total < MIN_SAMPLES {
-            return None;
-        }
         let (key, count) = self.counts.iter().max_by_key(|(_, count)| **count)?;
-        if (*count as f32) / (total as f32) < MIN_SHARE {
-            return None;
-        }
         Some((key.clone(), *count, total))
     }
+
+    /// The leader when the evidence is strong enough to call it a convention.
+    fn winner(&self) -> Option<(K, u32, u32)> {
+        self.leader().filter(|&(_, count, total)| convincing(count, total))
+    }
+}
+
+/// Whether `count` of `total` votes amount to a convention.
+fn convincing(count: u32, total: u32) -> bool {
+    total >= MIN_SAMPLES && (count as f32) / (total as f32) >= MIN_SHARE
 }
 
 #[derive(Default)]
 struct Out {
     patch: Map<String, Value>,
     evidence: Vec<Evidence>,
+    undecided: Vec<Undecided>,
 }
 
 impl Out {
@@ -118,23 +144,48 @@ impl Out {
         self.patch.insert(key.to_string(), value);
     }
 
+    /// Report `value` when `count` of `total` votes are convincing; otherwise say why it was left out.
+    fn decide(&mut self, key: &str, value: Value, count: u32, total: u32) {
+        if total == 0 {
+            return;
+        }
+        if convincing(count, total) {
+            self.push(key, value, count, total);
+        } else {
+            self.leave_out(key, value, count, total);
+        }
+    }
+
+    fn leave_out(&mut self, key: &str, value: Value, count: u32, total: u32) {
+        if self.patch.contains_key(key) || self.undecided.iter().any(|u| u.key == key) {
+            return;
+        }
+        self.undecided.push(Undecided {
+            key: key.to_string(),
+            value,
+            share: count as f32 / total.max(1) as f32,
+            samples: total,
+            reason: if total < MIN_SAMPLES { "few_samples" } else { "no_majority" },
+        });
+    }
+
     fn flag(&mut self, key: &str, votes: &Votes<bool>) {
-        if let Some((value, count, total)) = votes.winner() {
-            self.push(key, Value::Bool(value), count, total);
+        if let Some((value, count, total)) = votes.leader() {
+            self.decide(key, Value::Bool(value), count, total);
         }
     }
 
     /// `true` votes mean `if_true`, `false` votes `if_false`.
     fn choice(&mut self, key: &str, votes: &Votes<bool>, if_true: &str, if_false: &str) {
-        if let Some((value, count, total)) = votes.winner() {
-            self.push(key, Value::from(if value { if_true } else { if_false }), count, total);
+        if let Some((value, count, total)) = votes.leader() {
+            self.decide(key, Value::from(if value { if_true } else { if_false }), count, total);
         }
     }
 
     fn number(&mut self, key: &str, votes: &Votes<u32>, accept: impl Fn(u32) -> bool) {
-        if let Some((value, count, total)) = votes.winner() {
+        if let Some((value, count, total)) = votes.leader() {
             if accept(value) {
-                self.push(key, Value::from(value as u64), count, total);
+                self.decide(key, Value::from(value as u64), count, total);
             }
         }
     }
@@ -234,7 +285,7 @@ impl Acc {
 
         self.shapes.report(&mut out);
 
-        Detection { patch: out.patch, evidence: out.evidence, files }
+        Detection { patch: out.patch, evidence: out.evidence, undecided: out.undecided, files }
     }
 
     /// The smallest conventional margin that holds 98 % of the lines.
@@ -284,7 +335,10 @@ impl Acc {
         }
         let distinct: BTreeSet<&Vec<String>> = self.import_seqs.iter().collect();
         let mut best: Option<(&Vec<String>, u32)> = None;
-        for candidate in distinct {
+        // A file whose blocks go `java, *, javax, *` is a sequence, not a group list: a group can be
+        // named once. Proposing it would give the style a duplicate group.
+        let unique = |seq: &&&Vec<String>| seq.iter().collect::<BTreeSet<_>>().len() == seq.len();
+        for candidate in distinct.iter().filter(unique).copied() {
             let agreeing =
                 self.import_seqs.iter().filter(|seq| is_subsequence(seq, candidate)).count() as u32;
             let better = match best {

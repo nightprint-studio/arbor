@@ -8,7 +8,7 @@
 //! dangling `else` would change what the code means), no local declaration (`if (x) int y = 1;` is
 //! not Java).
 
-use super::classify::{next_sig, BraceKind, Info, NO_MATCH};
+use super::classify::{next_sig, BraceKind, Info, Role, NO_MATCH};
 use super::lex::Tok;
 use super::style::{BodyPlacement, FormatStyle, MethodBody};
 
@@ -129,11 +129,15 @@ fn fits(style: &FormatStyle, width: usize) -> bool {
     style.line_width == 0 || width + JOIN_SLACK <= style.line_width
 }
 
-/// Remove the braces of every `if` / `else` / `for` / `while` whose body is one plain statement.
-/// Returns whether anything changed (the caller then classifies again).
-pub(crate) fn remove_braces(toks: &mut Vec<Tok>, info: &[Info]) -> bool {
+/// Remove the braces of every `if` / `else` / `for` / `while` (those whose keyword `wants` accepts)
+/// whose body is one plain statement. Returns whether anything changed (the caller then classifies
+/// again).
+pub(crate) fn remove_braces(toks: &mut Vec<Tok>, info: &[Info], wants: &dyn Fn(&str) -> bool) -> bool {
     let mut cuts: Vec<(usize, usize)> = Vec::new();
     for i in 0..toks.len() {
+        if !wants(&toks[i].text) {
+            continue;
+        }
         let Some(open) = body_of(toks, info, i) else { continue };
         if !toks[open].is("{") || info[open].brace != Some(BraceKind::Block) {
             continue;
@@ -165,6 +169,113 @@ pub(crate) fn remove_braces(toks: &mut Vec<Tok>, info: &[Info]) -> bool {
         keep
     });
     true
+}
+
+/// Turn every lambda whose block body is one statement into an expression lambda:
+/// `x -> { return f(x); }` → `x -> f(x)`, `x -> { log(x); }` → `x -> log(x)`.
+///
+/// Only a `return` with a value or a plain expression statement qualifies — a `throw`, `break` or bare
+/// `return;` has no expression form — and nothing with a comment in it. An arrow `case` is never
+/// touched: `case A -> { return x; }` returns from the method, and `case A -> x;` would not.
+/// Returns whether anything changed (the caller then classifies again).
+pub(crate) fn expression_lambdas(toks: &mut Vec<Tok>, info: &[Info]) -> bool {
+    let mut drop = vec![false; toks.len()];
+    let mut joins: Vec<usize> = Vec::new();
+    for a in 0..toks.len() {
+        let Some(body) = convertible_lambda(toks, info, a) else { continue };
+        for j in [body.open, body.close - 1, body.close] {
+            drop[j] = true;
+        }
+        if body.expr == body.open + 2 {
+            drop[body.open + 1] = true;
+        }
+        joins.push(body.expr);
+    }
+    if joins.is_empty() {
+        return false;
+    }
+    // The expression goes up beside its arrow.
+    for &j in &joins {
+        toks[j].nl_before = 0;
+        toks[j].ws_before = true;
+        toks[j].gap = " ".to_string();
+    }
+    let mut at = 0usize;
+    toks.retain(|_| {
+        let keep = !drop[at];
+        at += 1;
+        keep
+    });
+    true
+}
+
+/// The block body of a lambda that has an expression form.
+pub(crate) struct LambdaBlock {
+    pub open: usize,
+    pub close: usize,
+    /// The first token of what becomes the expression (after a `return`).
+    pub expr: usize,
+}
+
+/// The body of the lambda whose `->` is at `arrow`, when it is a block that could be an expression —
+/// the rule [`expression_lambdas`] applies and style detection counts by.
+pub(crate) fn convertible_lambda(toks: &[Tok], info: &[Info], arrow: usize) -> Option<LambdaBlock> {
+    if info[arrow].role != Role::Arrow || is_switch_rule(toks, arrow) {
+        return None;
+    }
+    let open = next_sig(toks, arrow)?;
+    if !toks[open].is("{") || info[open].brace != Some(BraceKind::Lambda) {
+        return None;
+    }
+    let close = info[open].matching;
+    if close == NO_MATCH || close < open + 3 || !toks[close - 1].is(";") || !one_statement(toks, open + 1, close - 1) {
+        return None;
+    }
+    let first = &toks[open + 1];
+    let expr = if first.is_word() && first.text == "return" {
+        // `return;` has nothing to be the expression.
+        if open + 2 >= close - 1 {
+            return None;
+        }
+        open + 2
+    } else {
+        let jump = first.is_word() && JUMPS.contains(&first.text.as_str());
+        if jump || !lone_statement(toks, open + 1, close - 1) {
+            return None;
+        }
+        open + 1
+    };
+    Some(LambdaBlock { open, close, expr })
+}
+
+/// Whether the `->` at `arrow` is a switch rule's (`case A ->`, `default ->`) rather than a lambda's:
+/// walking back, a `case` / `default` comes before the statement starts — and before any `(` the arrow
+/// would sit inside if it were a lambda passed as an argument.
+pub(crate) fn is_switch_rule(toks: &[Tok], arrow: usize) -> bool {
+    let mut depth = 0i32;
+    for t in toks[..arrow].iter().rev() {
+        if t.is_comment() {
+            continue;
+        }
+        if t.is_word() && depth == 0 && matches!(t.text.as_str(), "case" | "default") {
+            return true;
+        }
+        if is_literal(t) {
+            continue;
+        }
+        match t.text.as_str() {
+            ")" | "]" => depth += 1,
+            "(" | "[" => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+            }
+            ";" | "{" | "}" if depth == 0 => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Where the body of a control statement **without braces** goes: with its condition, or below it.
@@ -250,7 +361,7 @@ mod tests {
     fn removed(src: &str) -> String {
         let mut toks = lex(src);
         let info = classify(&toks);
-        remove_braces(&mut toks, &info);
+        remove_braces(&mut toks, &info, &|_| true);
         toks.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ")
     }
 
@@ -317,6 +428,70 @@ mod tests {
         let inline = FormatStyle { method_single_statement: MethodBody::Inline, ..d() };
         let src = "class C {\n    void m() {\n        a();\n        b();\n    }\n    void n() {\n        // why\n        a();\n    }\n}\n";
         assert_eq!(fmt(src, &inline), src);
+    }
+
+    fn lambdas(src: &str) -> String {
+        let mut toks = lex(src);
+        let info = classify(&toks);
+        expression_lambdas(&mut toks, &info);
+        toks.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn a_one_statement_lambda_becomes_an_expression() {
+        assert_eq!(lambdas("f(x -> { return g(x); });"), "f ( x -> g ( x ) ) ;");
+        assert_eq!(lambdas("f(x -> { log(x); });"), "f ( x -> log ( x ) ) ;");
+        assert_eq!(lambdas("Runnable r = () -> { run(); };"), "Runnable r = ( ) -> run ( ) ;");
+    }
+
+    #[test]
+    fn a_lambda_that_has_no_expression_form_keeps_its_braces() {
+        for src in [
+            "f(x -> { throw new E(); });",
+            "f(x -> { return; });",
+            "f(x -> { a(); b(); });",
+            "f(x -> { // why\n a(); });",
+            "f(x -> { int y = 1; });",
+        ] {
+            assert_eq!(lambdas(src), lambdas_untouched(src), "{src}");
+        }
+    }
+
+    fn lambdas_untouched(src: &str) -> String {
+        lex(src).iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn an_arrow_case_is_not_a_lambda() {
+        let src = "switch (k) { case A -> { return x; } default -> { y(); } }";
+        assert_eq!(lambdas(src), lambdas_untouched(src));
+        // A lambda inside a case rule still is one.
+        assert_eq!(
+            lambdas("switch (k) { case A -> f(x -> { return g(x); }); }"),
+            "switch ( k ) { case A -> f ( x -> g ( x ) ) ; }"
+        );
+    }
+
+    #[test]
+    fn the_engine_writes_an_expression_lambda_on_the_arrow_line() {
+        let style = FormatStyle { lambda_single_statement: crate::format::style::LambdaBody::Expression, ..d() };
+        let src = "class C {\n    void m() {\n        list.forEach(x -> {\n            log(x);\n        });\n    }\n}\n";
+        assert_eq!(fmt(src, &style), "class C {\n    void m() {\n        list.forEach(x -> log(x));\n    }\n}\n");
+    }
+
+    #[test]
+    fn loops_and_conditions_can_follow_different_brace_rules() {
+        use crate::format::style::LoopBraces;
+        let style = FormatStyle {
+            braces_single_statement: BodyBraces::Remove,
+            braces_single_statement_loops: LoopBraces::Add,
+            ..d()
+        };
+        let src = "class C {\n    void m() {\n        if (a) {\n            x();\n        }\n        for (T t : ts)\n            y(t);\n    }\n}\n";
+        assert_eq!(
+            fmt(src, &style),
+            "class C {\n    void m() {\n        if (a)\n            x();\n        for (T t : ts) {\n            y(t);\n        }\n    }\n}\n"
+        );
     }
 
     #[test]

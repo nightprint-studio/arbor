@@ -11,6 +11,7 @@
 
 use super::position::opens_type_body;
 use super::tokens::{is, starts_uppercase, text, Kind, Token};
+use super::DeclarationKind;
 use crate::postfix::names::KEYWORDS;
 
 /// The names declared where a declaration ending at token `name_at` would clash, reading the tokens
@@ -101,6 +102,17 @@ fn declared_after<'s>(tokens: &[Token], source: &'s str, from: usize) -> Vec<&'s
 pub(super) fn declared_in_file<'s>(tokens: &[Token], source: &'s str) -> Vec<&'s str> {
     (0..tokens.len())
         .filter(|&i| tokens[i].kind == Kind::Word && is_declared_name(tokens, source, i))
+        .map(|i| text(source, &tokens[i]))
+        .collect()
+}
+
+/// The names [`declared_in_file`] finds that were declared as `kind` — a file's fields can follow one
+/// convention and its parameters another (`identity_resolver` fields, `identityResolver` arguments of
+/// a framework's callback), and a new field should look like the fields.
+pub(super) fn declared_of_kind<'s>(tokens: &[Token], source: &'s str, kind: DeclarationKind) -> Vec<&'s str> {
+    (0..tokens.len())
+        .filter(|&i| tokens[i].kind == Kind::Word && is_declared_name(tokens, source, i))
+        .filter(|&i| super::position::declared_type(&tokens[..i], source).is_some_and(|(_, k)| k == kind))
         .map(|i| text(source, &tokens[i]))
         .collect()
 }

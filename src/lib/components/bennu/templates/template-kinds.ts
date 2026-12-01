@@ -6,7 +6,7 @@
  * than no icon at all.
  */
 
-import { Braces, CornerDownRight, FileCog, FilePlus2, FlaskConical, Type } from 'lucide-svelte';
+import { Archive, Braces, CornerDownRight, Database, FileCog, FilePlus2, FlaskConical, Type } from 'lucide-svelte';
 import { JINJA_INNER_BY_EXTENSION, JINJA_LANGUAGE_LABELS } from '$lib/utils/jinja-words';
 import type { TemplateKindId } from '$lib/ipc/bennu/templates';
 import type { IconComponent } from '$lib/types/icon';
@@ -18,6 +18,8 @@ export const TEMPLATE_KIND_ICONS: Record<TemplateKindId, IconComponent> = {
   class: Braces,
   'config-properties': FileCog,
   'config-class': FileCog,
+  repository: Archive,
+  entity: Database,
   'validation-tests': FlaskConical,
   live: Type,
   postfix: CornerDownRight,

@@ -20,6 +20,8 @@ mod digest_store;
 mod external_check;
 mod git;
 mod help;
+#[cfg(test)]
+mod help_bench;
 pub(crate) use help::doc_sections;
 mod instructions;
 mod ledger;

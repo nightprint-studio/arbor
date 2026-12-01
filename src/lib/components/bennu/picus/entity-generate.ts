@@ -1,7 +1,8 @@
 /**
- * Table → JPA entity source.
+ * Table → what a JPA entity is made of.
  *
- * Pure text generation from a Picus `TableInfo`: a POJO with `@Entity`, `@Table`, `@Id`, explicit
+ * Every decision of an entity written from a Picus `TableInfo`, for the `entity` template to lay out
+ * (Settings › Templates): a POJO with `@Entity`, `@Table`, `@Id`, explicit
  * `@Column(name = …)` and accessors (written, or Lombok's, bean or fluent). A single-column foreign key
  * becomes a `@ManyToOne` placed after the plain columns; a composite one stays scalar columns —
  * that is a modelling decision (@MapsId / @JoinColumns), not a transcription. `@Column(name)` is
@@ -32,6 +33,12 @@ export interface EntityGenOptions {
   immutable: boolean;
   /** Per foreign-key column, how its association is written — see {@link JoinTweak}. */
   joins: Record<string, Partial<JoinTweak>>;
+  /** Settings › Java › Entities: the constructors declared — none (JPA's implicit one) or all-args. */
+  constructors?: 'default' | 'all-args';
+  /** Lombok's `@Builder`, with the constructors it needs. Ignored without Lombok accessors. */
+  builder?: boolean;
+  /** `equals`/`hashCode` over the id, written out; absent or `none` writes nothing. */
+  equals?: 'none' | 'id';
 }
 
 export const CASCADE_KINDS = ['PERSIST', 'MERGE', 'REMOVE', 'REFRESH', 'DETACH', 'ALL'] as const;
@@ -181,25 +188,6 @@ function columnAnnotation(column: Column, java: JavaType): string {
   return `@Column(${parts.join(', ')})`;
 }
 
-function accessor(prefix: 'get' | 'set', field: string): string {
-  return prefix + field[0].toUpperCase() + field.slice(1);
-}
-
-/** Getter and setter of one field, in the bean style or the fluent one (setter returns `this`).
- *  A read-only entity gets the getter alone. */
-function accessorsOf(className: string, type: string, name: string, fluent: boolean, readOnly: boolean): string[] {
-  const all = fluent
-    ? [
-        `    public ${type} ${name}() {\n        return ${name};\n    }`,
-        `    public ${className} ${name}(${type} ${name}) {\n        this.${name} = ${name};\n        return this;\n    }`,
-      ]
-    : [
-        `    public ${type} ${accessor('get', name)}() {\n        return ${name};\n    }`,
-        `    public void ${accessor('set', name)}(${type} ${name}) {\n        this.${name} = ${name};\n    }`,
-      ];
-  return readOnly ? all.slice(0, 1) : all;
-}
-
 /** `CascadeType.ALL`, or `{ CascadeType.PERSIST, CascadeType.MERGE }`. */
 function cascadeText(kinds: CascadeKind[]): string {
   const named = kinds.map((k) => `CascadeType.${k}`);
@@ -235,21 +223,54 @@ function associationName(column: string, taken: Set<string>): string {
   return taken.has(base) ? `${base}Ref` : base;
 }
 
+/** What the `entity` template is rendered with — the wire shape of `EntityContext` in
+ *  `crates/products/bennu/editing/templates/src/jpa_contexts.rs`. */
+export interface EntityTemplateContext {
+  name: string;
+  package: string;
+  table: string;
+  imports: string[];
+  annotations: string[];
+  note: string;
+  fields: EntityTemplateField[];
+  lombok: boolean;
+  fluent: boolean;
+  immutable: boolean;
+  constructors: { no_args: boolean; all_args: boolean };
+  equality: { fields: string[]; composite: boolean } | null;
+  key_class: { name: string; fields: { name: string; type_name: string }[] } | null;
+}
+
+export interface EntityTemplateField {
+  name: string;
+  pascal: string;
+  type_name: string;
+  annotations: string[];
+  note: string;
+  column: string;
+  id: boolean;
+  association: boolean;
+}
+
 interface FieldPlan {
-  /** What goes above the field. */
   annotations: string[];
   type: string;
   name: string;
-  /** The column behind it, when it is a plain one — what a composite key's nested class copies. */
-  column?: Column;
+  column: string;
+  /** Part of the primary key. */
+  id: boolean;
   /** A `@ManyToOne` made from a foreign key — placed after the plain columns. */
-  association?: boolean;
-  note?: string;
+  association: boolean;
+  note: string;
 }
 
-/** The Java source of an entity for `table`. */
-export function generateEntity(table: TableInfo, opts: EntityGenOptions): { className: string; source: string } {
-  const className = toPascal(table.name) || 'Entity';
+/** The class an entity for `table` is named, before the user renames it. */
+export function entityClassName(table: TableInfo): string {
+  return toPascal(table.name) || 'Entity';
+}
+
+/** Everything the entity for `table` is made of. `className` overrides the name the table gives. */
+export function entityContext(table: TableInfo, opts: EntityGenOptions, className = entityClassName(table)): EntityTemplateContext {
   const pk = table.columns.filter((c) => c.primaryKey);
   const composite = pk.length > 1;
   const api = opts.api;
@@ -266,148 +287,157 @@ export function generateEntity(table: TableInfo, opts: EntityGenOptions): { clas
   const taken = new Set(table.columns.filter((c) => !associations.has(c.name)).map((c) => toCamel(c.name)));
   const inColumnOrder: FieldPlan[] = table.columns.map((column) => {
     const assoc = associations.get(column.name);
-    if (assoc) {
-      const join = { ...DEFAULT_JOIN, ...opts.joins[column.name] };
-      imports.add(`${api}.persistence.ManyToOne`);
-      imports.add(`${api}.persistence.JoinColumn`);
-      imports.add(`${api}.persistence.FetchType`);
-      const name = associationName(column.name, taken);
-      taken.add(name);
-      const relation = [`fetch = FetchType.${join.fetch.toUpperCase()}`];
-      if (join.cascade.length) {
-        imports.add(`${api}.persistence.CascadeType`);
-        relation.push(`cascade = ${cascadeText(join.cascade)}`);
-      }
-      const annotations = [
-        `@ManyToOne(${relation.join(', ')})`,
-        `@JoinColumn(name = "${column.name}"${assoc.notNull ? ', nullable = false' : ''})`,
-      ];
-      if (join.onDelete !== 'none') {
-        imports.add('org.hibernate.annotations.OnDelete');
-        imports.add('org.hibernate.annotations.OnDeleteAction');
-        annotations.push(`@OnDelete(action = OnDeleteAction.${join.onDelete === 'cascade' ? 'CASCADE' : 'SET_NULL'})`);
-      }
-      return {
-        annotations,
-        type: assoc.target,
-        name,
-        association: true,
-        note: assoc.known ? undefined : `no entity for the table it references yet — create ${assoc.target}`,
-      };
-    }
+    if (assoc) return associationPlan(column, assoc, opts, taken, imports);
     const java = javaTypeOf(column);
     if (java.imports) imports.add(java.imports);
     if (java.lob) imports.add(`${api}.persistence.Lob`);
     const annotations: string[] = [];
     if (column.primaryKey) annotations.push('@Id');
-    const generated = opts.generatedIds ? generationOf(table, column) : null;
-    if (generated?.kind === 'identity') {
-      imports.add(`${api}.persistence.GeneratedValue`);
-      imports.add(`${api}.persistence.GenerationType`);
-      annotations.push('@GeneratedValue(strategy = GenerationType.IDENTITY)');
-    } else if (generated?.kind === 'sequence') {
-      imports.add(`${api}.persistence.GeneratedValue`);
-      imports.add(`${api}.persistence.GenerationType`);
-      imports.add(`${api}.persistence.SequenceGenerator`);
-      annotations.push(
-        `@GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "${generated.sequence}")`,
-        `@SequenceGenerator(name = "${generated.sequence}", sequenceName = "${generated.sequence}", allocationSize = 1)`,
-      );
-    }
+    annotations.push(...generationAnnotations(opts.generatedIds ? generationOf(table, column) : null, api, imports));
     if (java.lob) annotations.push('@Lob');
     annotations.push(columnAnnotation(column, java));
-    return { annotations, type: java.name, name: toCamel(column.name), column };
+    return { annotations, type: java.name, name: toCamel(column.name), column: column.name, id: !!column.primaryKey, association: false, note: '' };
   });
-  // Associations go after every column, before the accessors: the columns read as the table does and
-  // the relations as one block, which is how an entity is usually kept tidy by hand.
+  // Associations go after every column: the columns read as the table does and the relations as one
+  // block, which is how an entity is usually kept tidy by hand.
   const plans = [...inColumnOrder.filter((p) => !p.association), ...inColumnOrder.filter((p) => p.association)];
 
-  if (opts.lombok) {
-    imports.add('lombok.Getter');
-    if (!opts.immutable) imports.add('lombok.Setter');
-    if (opts.fluent) imports.add('lombok.experimental.Accessors');
+  const classAnnotations = ['@Entity'];
+  if (opts.immutable) {
+    imports.add('org.hibernate.annotations.Immutable');
+    classAnnotations.push('@Immutable');
   }
+  classAnnotations.push(`@Table(name = "${table.name}")`);
   const keyClass = `${className}Key`;
   if (composite) {
     imports.add(`${api}.persistence.IdClass`);
     imports.add('java.io.Serializable');
-    if (!opts.lombok) imports.add('java.util.Objects');
-    else imports.add('lombok.EqualsAndHashCode');
+    imports.add(opts.lombok ? 'lombok.EqualsAndHashCode' : 'java.util.Objects');
+    classAnnotations.push(`@IdClass(${className}.${keyClass}.class)`);
   }
+  if (opts.lombok) {
+    imports.add('lombok.Getter');
+    classAnnotations.push('@Getter');
+    if (!opts.immutable) {
+      imports.add('lombok.Setter');
+      classAnnotations.push('@Setter');
+    }
+    if (opts.fluent) {
+      imports.add('lombok.experimental.Accessors');
+      classAnnotations.push('@Accessors(fluent = true)');
+    }
+  }
+  const constructors = constructorsOf(plans, opts, imports, classAnnotations);
+  const ids = plans.filter((p) => p.id);
+  const equality = opts.equals === 'id' && ids.length ? { fields: ids.map((p) => p.name), composite } : null;
+  if (equality) imports.add('java.util.Objects');
 
-  const body = plans.map((p) => {
-    const lines = [...(p.note ? [`    // ${p.note}`] : []), ...p.annotations.map((a) => `    ${a}`)];
-    lines.push(`    private ${p.type} ${p.name};`);
-    return lines.join('\n');
-  });
-
-  // With Lombok the accessors are generated at compile time, so none are written.
-  const accessors = opts.lombok
-    ? []
-    : plans.flatMap((p) => accessorsOf(className, p.type, p.name, opts.fluent, opts.immutable));
-  const lombokAnnotations = opts.lombok
-    ? ['@Getter', ...(opts.immutable ? [] : ['@Setter']), ...(opts.fluent ? ['@Accessors(fluent = true)'] : [])]
-    : [];
-  if (opts.immutable) imports.add('org.hibernate.annotations.Immutable');
-
-  const head: string[] = [];
-  if (opts.packageName) head.push(`package ${opts.packageName};`, '');
-  head.push(...[...imports].sort().map((i) => `import ${i};`), '');
-
-  const note = pk.length === 0
-    ? '// This table declares no primary key; JPA requires an @Id — pick the field that identifies a row.\n'
-    : '';
-  const idClass = composite ? [`@IdClass(${className}.${keyClass}.class)`] : [];
-
-  const source = [
-    ...head,
-    `${note}@Entity`,
-    ...(opts.immutable ? ['@Immutable'] : []),
-    `@Table(name = "${table.name}")`,
-    ...idClass,
-    ...lombokAnnotations,
-    `public class ${className} {`,
-    '',
-    body.join('\n\n'),
-    ...(accessors.length ? ['', accessors.join('\n\n')] : []),
-    ...(composite ? ['', keyClassSource(keyClass, plans.filter((p) => p.column?.primaryKey), opts.lombok)] : []),
-    '}',
-    '',
-  ].join('\n');
-  return { className, source };
+  return {
+    name: className,
+    package: opts.packageName,
+    table: table.name,
+    imports: [...imports].sort(),
+    annotations: classAnnotations,
+    note: pk.length === 0 ? 'This table declares no primary key; JPA requires an @Id — pick the field that identifies a row.' : '',
+    fields: plans.map((p) => ({
+      name: p.name,
+      pascal: p.name[0].toUpperCase() + p.name.slice(1),
+      type_name: p.type,
+      annotations: p.annotations,
+      note: p.note,
+      column: p.column,
+      id: p.id,
+      association: p.association,
+    })),
+    lombok: opts.lombok,
+    fluent: opts.fluent,
+    immutable: opts.immutable,
+    constructors,
+    equality,
+    key_class: composite ? { name: keyClass, fields: ids.map((p) => ({ name: p.name, type_name: p.type })) } : null,
+  };
 }
 
-/** The `@IdClass` of a composite key: the key fields again, `Serializable`, with equals and hashCode. */
-function keyClassSource(name: string, fields: FieldPlan[], lombok: boolean): string {
-  const decl = fields.map((f) => `        private ${f.type} ${f.name};`).join('\n');
-  if (lombok) {
-    return [
-      '    @Getter',
-      '    @Setter',
-      '    @EqualsAndHashCode',
-      `    public static class ${name} implements Serializable {`,
-      decl,
-      '    }',
-    ].join('\n');
+/** A single-column foreign key as a `@ManyToOne`, with the fetch, cascade and `@OnDelete` chosen for it. */
+function associationPlan(
+  column: Column,
+  assoc: ForeignKeyAssociation,
+  opts: EntityGenOptions,
+  taken: Set<string>,
+  imports: Set<string>,
+): FieldPlan {
+  const api = opts.api;
+  const join = { ...DEFAULT_JOIN, ...opts.joins[column.name] };
+  imports.add(`${api}.persistence.ManyToOne`);
+  imports.add(`${api}.persistence.JoinColumn`);
+  imports.add(`${api}.persistence.FetchType`);
+  const name = associationName(column.name, taken);
+  taken.add(name);
+  const relation = [`fetch = FetchType.${join.fetch.toUpperCase()}`];
+  if (join.cascade.length) {
+    imports.add(`${api}.persistence.CascadeType`);
+    relation.push(`cascade = ${cascadeText(join.cascade)}`);
   }
-  const names = fields.map((f) => f.name);
-  const equals = names.map((n) => `Objects.equals(${n}, that.${n})`).join('\n                && ');
+  const annotations = [
+    `@ManyToOne(${relation.join(', ')})`,
+    `@JoinColumn(name = "${column.name}"${assoc.notNull ? ', nullable = false' : ''})`,
+  ];
+  if (join.onDelete !== 'none') {
+    imports.add('org.hibernate.annotations.OnDelete');
+    imports.add('org.hibernate.annotations.OnDeleteAction');
+    annotations.push(`@OnDelete(action = OnDeleteAction.${join.onDelete === 'cascade' ? 'CASCADE' : 'SET_NULL'})`);
+  }
+  return {
+    annotations,
+    type: assoc.target,
+    name,
+    column: column.name,
+    id: false,
+    association: true,
+    note: assoc.known ? '' : `no entity for the table it references yet — create ${assoc.target}`,
+  };
+}
+
+/** `@GeneratedValue` (and its `@SequenceGenerator`) for a key the database fills in. */
+function generationAnnotations(generated: Generation | null, api: PersistenceApi, imports: Set<string>): string[] {
+  if (!generated) return [];
+  imports.add(`${api}.persistence.GeneratedValue`);
+  imports.add(`${api}.persistence.GenerationType`);
+  if (generated.kind === 'identity') return ['@GeneratedValue(strategy = GenerationType.IDENTITY)'];
+  imports.add(`${api}.persistence.SequenceGenerator`);
   return [
-    `    public static class ${name} implements Serializable {`,
-    decl,
-    '',
-    '        @Override',
-    '        public boolean equals(Object o) {',
-    '            if (this == o) return true;',
-    `            if (!(o instanceof ${name})) return false;`,
-    `            ${name} that = (${name}) o;`,
-    `            return ${equals};`,
-    '        }',
-    '',
-    '        @Override',
-    '        public int hashCode() {',
-    `            return Objects.hash(${names.join(', ')});`,
-    '        }',
-    '    }',
-  ].join('\n');
+    `@GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "${generated.sequence}")`,
+    `@SequenceGenerator(name = "${generated.sequence}", sequenceName = "${generated.sequence}", allocationSize = 1)`,
+  ];
+}
+
+/**
+ * The constructors the entity declares: Lombok's added to `classAnnotations`, or the ones the
+ * template writes.
+ *
+ * JPA instantiates an entity through a no-args constructor. With none written the compiler supplies
+ * it; the moment another one is declared it must be written too — protected, so code outside the
+ * persistence layer goes through the full one. `@Builder` needs the all-args constructor, so asking
+ * for it brings both. The builder exists only as Lombok's.
+ */
+function constructorsOf(
+  plans: FieldPlan[],
+  opts: EntityGenOptions,
+  imports: Set<string>,
+  classAnnotations: string[],
+): { no_args: boolean; all_args: boolean } {
+  const none = { no_args: false, all_args: false };
+  const builder = opts.lombok && !!opts.builder;
+  const allArgs = opts.constructors === 'all-args' || builder;
+  if (!allArgs || plans.length === 0) return none;
+  if (!opts.lombok) return { no_args: true, all_args: true };
+  imports.add('lombok.AccessLevel');
+  imports.add('lombok.NoArgsConstructor');
+  imports.add('lombok.AllArgsConstructor');
+  classAnnotations.push('@NoArgsConstructor(access = AccessLevel.PROTECTED)', '@AllArgsConstructor');
+  if (builder) {
+    imports.add('lombok.Builder');
+    classAnnotations.push('@Builder');
+  }
+  return none;
 }

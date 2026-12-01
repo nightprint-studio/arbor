@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bennu · Genera repository (mockup)</title>
+<style>
+  :root {
+    --bg: #0d1117; --canvas: #161b22; --inset: #010409; --overlay: #1c2128;
+    --border: #30363d; --border-muted: #21262d;
+    --fg: #e6edf3; --fg-muted: #8b949e; --fg-subtle: #6e7681;
+    --blue: #58a6ff; --blue-bg: rgba(56,139,253,.13);
+    --green: #3fb950; --green-bg: rgba(46,160,67,.14); --btn: #1f6feb; --btn-h: #388bfd;
+    --red: #f85149; --yellow: #d29922; --yellow-bg: rgba(187,128,9,.15);
+    --orange: #ffa657; --cyan: #79c0ff; --lred: #ff7b72;
+    --radius: 6px; --radius-lg: 12px;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, "Segoe UI", "Inter", Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--sans); }
+  button, input, select { font: inherit; color: inherit; }
+
+  .editor { position: fixed; inset: 0; padding: 56px 0 0 40px; font: 13px/20px var(--mono); color: var(--fg-subtle); overflow: hidden; }
+  .editor .tab { position: fixed; top: 0; left: 0; right: 0; height: 40px; background: var(--canvas); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding-left: 16px; font: 13px var(--sans); color: var(--fg-muted); gap: 8px; }
+  .editor .tab b { color: var(--fg); font-weight: 500; }
+  .editor .k { color: var(--lred); } .editor .a { color: var(--orange); }
+  .scrim { position: fixed; inset: 0; background: rgba(1,4,9,.72); }
+
+  .modal { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; }
+  .dialog { width: min(1180px, 100%); height: min(740px, 100%); background: var(--canvas); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    box-shadow: 0 24px 80px rgba(1,4,9,.85); display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 11px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 2px; gap: 2px; }
+  .seg button { background: none; border: 0; padding: 3px 12px; border-radius: 4px; color: var(--fg-muted); cursor: pointer; font: 12.5px var(--mono); }
+  .seg button:hover { color: var(--fg); }
+  .seg button[aria-pressed="true"] { background: var(--overlay); color: var(--fg); box-shadow: inset 0 0 0 1px var(--border); }
+  .seg button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+  header .sub { color: var(--fg-muted); font-size: 12.5px; } header .sub code { font: 12px var(--mono); color: var(--fg); }
+  header .spacer { flex: 1; }
+  .mock { font-size: 11px; color: var(--yellow); background: var(--yellow-bg); border: 1px solid rgba(187,128,9,.4); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+
+  .body { display: grid; grid-template-columns: 400px 1fr; min-height: 0; }
+  .form { overflow: auto; padding: 14px 16px 20px; border-right: 1px solid var(--border); min-height: 0; }
+  h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-subtle); margin: 16px 0 6px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  h2:first-child { margin-top: 0; }
+  h2 .sc { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .lbl { font-size: 12px; color: var(--fg-muted); display: block; margin: 8px 0 4px; }
+  input[type="text"] { width: 100%; min-width: 0; background: var(--inset); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px 9px; font: 13px var(--mono); }
+  input[type="text"]:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(56,139,253,.3); }
+  input[type="text"].bad { border-color: var(--yellow); }
+  kbd { font: 11px var(--mono); padding: 1px 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; color: var(--fg-muted); background: var(--bg); }
+
+  /* radio rows: native radios, so ↑↓ move within a group */
+  .radios { display: grid; gap: 5px; }
+  .rad { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); cursor: pointer; }
+  .rad:hover { border-color: var(--fg-subtle); }
+  .rad input { position: absolute; opacity: 0; }
+  .rad .name { font: 12.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rad .name .h { color: var(--fg-subtle); }
+  .rad small { display: block; font: 11.5px var(--sans); color: var(--fg-muted); white-space: normal; }
+  .rad .n { font-size: 11px; color: var(--fg-subtle); white-space: nowrap; }
+  .rad .n.g { color: var(--green); }
+  .rad:has(input:checked) { border-color: var(--blue); background: var(--blue-bg); }
+  .rad:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .bases { grid-template-columns: 1fr 1fr; }
+  .bases .rad { grid-template-columns: 1fr; align-items: start; min-height: 54px; }
+
+  .combo { position: relative; margin-top: 6px; }
+  .combo[hidden] { display: none; }
+  #pop { position: fixed; z-index: 60; background: var(--overlay); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(1,4,9,.7); overflow: auto; padding: 4px 0; max-height: 280px; }
+  #pop[hidden] { display: none; }
+  #pop .sec { padding: 6px 12px 3px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-subtle); font-weight: 600; }
+  #pop [role=option] { display: flex; align-items: center; gap: 8px; padding: 3px 12px; font: 12.5px var(--mono); cursor: pointer; white-space: nowrap; }
+  #pop [role=option][aria-selected="true"] { background: var(--blue-bg); box-shadow: inset 2px 0 0 var(--blue); }
+  #pop [role=option] .h { color: var(--fg-subtle); }
+  #pop [role=option] mark { background: none; color: var(--blue); font-weight: 600; }
+  #pop [role=option] .n { margin-left: auto; padding-left: 14px; font: 11px var(--sans); color: var(--fg-subtle); }
+  #pop [role=option].new { color: var(--blue); }
+  #pop .none { padding: 8px 12px; color: var(--yellow); font-size: 12px; }
+
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--fg-muted); font-size: 12.5px; cursor: pointer; user-select: none; }
+  .pill:hover { border-color: var(--fg-subtle); color: var(--fg); }
+  .pill input { position: absolute; opacity: 0; }
+  .pill code { font: 12px var(--mono); }
+  .pill small { color: var(--fg-subtle); font-size: 11px; }
+  .pill:has(input:checked) { color: var(--green); border-color: rgba(63,185,80,.5); background: var(--green-bg); }
+  .pill:has(input:checked)::before { content: "✓"; font-size: 11px; }
+  .pill:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+  .idrow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-muted); }
+  .idrow code { font: 12.5px var(--mono); color: var(--orange); }
+  .methods { display: grid; gap: 3px; }
+  .meth { display: grid; grid-template-columns: 18px 1fr auto auto; gap: 8px; align-items: center; font-size: 12.5px; padding: 2px 0; }
+  .meth input { accent-color: var(--blue); margin: 0; }
+  .meth code { font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meth .why { font-size: 11px; color: var(--fg-subtle); white-space: nowrap; }
+  .meth .why.g { color: var(--green); }
+  .meth .x { background: none; border: 0; color: var(--fg-subtle); cursor: pointer; padding: 0 4px; border-radius: 4px; }
+  .meth .x:hover { color: var(--red); }
+  .meth.has code { color: var(--fg-subtle); }
+  .addm { display: flex; gap: 6px; margin-top: 6px; }
+  .msg { font-size: 11.5px; margin-top: 4px; min-height: 17px; color: var(--fg-subtle); }
+  .msg.bad { color: var(--yellow); } .msg.ok { color: var(--green); }
+
+  .work { display: grid; grid-template-rows: auto auto 1fr; min-height: 0; min-width: 0; background: var(--inset); }
+  .ptabs { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--border-muted); font-size: 12px; color: var(--fg-muted); background: var(--canvas); }
+  .ptabs b { color: var(--fg); font-weight: 500; font-family: var(--mono); }
+  .ptabs .grow { flex: 1; }
+  .ok-chip { font-size: 11px; color: var(--green); background: var(--green-bg); padding: 1px 8px; border-radius: 999px; }
+  .banner { display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 12.5px; border-bottom: 1px solid var(--border-muted); background: var(--yellow-bg); }
+  .banner[hidden] { display: none; }
+  .banner code { font: 12px var(--mono); }
+  .banner .sp { flex: 1; }
+  .code { overflow: auto; padding: 10px 0; font: 12.5px/20px var(--mono); min-height: 0; }
+  .ln { display: grid; grid-template-columns: 44px max-content; white-space: pre; min-width: 100%; }
+  .ln i { font-style: normal; color: var(--fg-subtle); text-align: right; padding-right: 14px; user-select: none; }
+  .ln.add { background: var(--green-bg); box-shadow: inset 3px 0 0 var(--green); } .ln.add i { color: var(--green); }
+  .c { color: #8b949e; font-style: italic; } .s { color: #a5d6ff; } .a { color: var(--orange); } .k { color: var(--lred); } .t { color: var(--orange); }
+
+  footer { display: flex; align-items: center; gap: 12px; padding: 11px 18px; border-top: 1px solid var(--border); background: var(--canvas); }
+  footer .where { color: var(--fg-muted); font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+  footer .where bdi { direction: ltr; } footer .where code { font: 12px var(--mono); color: var(--fg); }
+  .state { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+  .state.ok { color: var(--green); background: var(--green-bg); } .state.warn { color: var(--yellow); background: var(--yellow-bg); }
+  footer .spacer { flex: 1; }
+  .btn { font: 500 13px var(--sans); padding: 5px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--overlay); cursor: pointer; display: inline-flex; gap: 8px; align-items: center; white-space: nowrap; }
+  .btn:hover { border-color: var(--fg-subtle); }
+  .btn.primary { background: var(--btn); border-color: rgba(240,246,252,.1); color: #fff; } .btn.primary:hover { background: var(--btn-h); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .btn.primary kbd { background: rgba(0,0,0,.2); border-color: rgba(255,255,255,.25); color: #fff; }
+  .toast { position: fixed; left: 50%; bottom: 80px; transform: translate(-50%, 20px); background: var(--overlay); border: 1px solid var(--green); padding: 8px 14px; border-radius: var(--radius); opacity: 0; transition: .2s; pointer-events: none; z-index: 90; font-size: 13px; }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 900px) {
+    .modal { padding: 0; } .dialog { height: 100%; border-radius: 0; border: 0; }
+    .body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; overflow: auto; }
+    .form { border-right: 0; border-bottom: 1px solid var(--border); overflow: visible; }
+    footer .where, header .mock, .btn kbd { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="editor" aria-hidden="true">
+  <div class="tab"><b id="ed-file">WUuid.java</b> · <span id="ed-pkg"></span></div>
+<pre style="margin:0" id="ed-src"></pre>
+</div>
+<div class="scrim"></div>
+
+<div class="modal">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="ttl" tabindex="-1">
+    <header>
+      <h1 id="ttl">Genera repository</h1>
+      <div class="seg" role="group" aria-label="Entity (scenari del mockup)" id="ents"></div>
+      <span class="sub" id="sub"></span>
+      <span class="spacer"></span>
+      <span class="mock">mockup · non collegato a Bennu</span>
+    </header>
+
+    <div class="body">
+      <section class="form" aria-label="Opzioni">
+        <h2>Destinazione <span class="sc"><kbd>Alt</kbd> <kbd>P</kbd></span></h2>
+        <div class="radios" role="radiogroup" aria-label="Package" id="dests"></div>
+        <div class="combo" id="combo" hidden>
+          <input type="text" id="pkg" role="combobox" aria-expanded="false" aria-controls="pop" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="scrivi o filtra un package">
+        </div>
+
+        <label class="lbl" for="name">Nome <span style="float:right"><kbd>Alt</kbd> <kbd>N</kbd></span></label>
+        <input type="text" id="name" autocomplete="off" spellcheck="false">
+
+        <h2>Estende</h2>
+        <div class="radios bases" role="radiogroup" aria-label="Interfaccia base" id="bases"></div>
+
+        <h2>Id</h2>
+        <div class="idrow" id="idrow"></div>
+
+        <h2>Anche</h2>
+        <div class="pills">
+          <label class="pill"><input type="checkbox" id="o-spec"><code>JpaSpecificationExecutor</code><small>12 nel progetto</small></label>
+          <label class="pill"><input type="checkbox" id="o-ann" checked><code>@Repository</code><small>come gli altri</small></label>
+        </div>
+
+        <h2>Metodi <span class="sc"><kbd>Alt</kbd> <kbd>M</kbd></span></h2>
+        <div class="methods" id="methods"></div>
+        <div class="addm"><input type="text" id="newm" placeholder="findByCodappAndEnt, existsByUuid…" autocomplete="off" spellcheck="false" aria-describedby="msg"></div>
+        <div class="msg" id="msg">Scrivi un metodo derivato e premi <kbd>Enter</kbd>: le proprietà vengono controllate sull'entity.</div>
+      </section>
+
+      <section class="work" aria-label="Anteprima">
+        <div class="ptabs"><span>Anteprima</span><b id="pfile"></b><span class="grow"></span><span class="ok-chip" id="pstate">compila · import risolti</span></div>
+        <div class="banner" id="banner" hidden></div>
+        <div class="code" id="code" tabindex="0" aria-label="Codice generato"></div>
+      </section>
+    </div>
+
+    <footer>
+      <span class="state ok" id="state"></span>
+      <span class="where" id="where"></span>
+      <span class="spacer"></span>
+      <button class="btn" type="button" id="cancel">Annulla <kbd>Esc</kbd></button>
+      <button class="btn primary" type="button" id="ok"></button>
+    </footer>
+  </div>
+</div>
+
+<div id="pop" role="listbox" hidden></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* ============ what the real feature reads from the Bennu index ============ */
+const BASE = 'it.appaltiecontratti.genewebrepo';
+const PACKAGES = [
+  [`${BASE}.utenti.entity`, '12 entity'], [`${BASE}.utenti.repository`, '9 repository'], [`${BASE}.imprese.entity`, '38 entity'],
+  [`${BASE}.imprese.repository`, '36 repository'], [`${BASE}.gare.entity`, '27 entity'], [`${BASE}.gare.repository`, '25 repository'],
+  [`${BASE}.common.entity`, '17 entity'], [`${BASE}.common.repository`, '2 classi'], [`${BASE}.config`, '6 classi'],
+];
+const BASES = [
+  { id: 'BaseRepository', fqcn: `${BASE}.common.repository.BaseRepository`, note: 'la base del progetto', uses: '31 repository la usano' },
+  { id: 'JpaRepository', fqcn: 'org.springframework.data.jpa.repository.JpaRepository', note: 'CRUD, paging, flush, batch', uses: '5 nel progetto' },
+  { id: 'ListCrudRepository', fqcn: 'org.springframework.data.repository.ListCrudRepository', note: 'CRUD che restituisce List', uses: '' },
+  { id: 'CrudRepository', fqcn: 'org.springframework.data.repository.CrudRepository', note: 'CRUD minimo, Iterable', uses: '' },
+];
+const ENTITIES = {
+  WUuid: {
+    pkg: `${BASE}.utenti.entity`, id: { type: 'Long', from: '@Id Long id' },
+    props: { id: 'Long', codapp: 'String', ent: 'String', key1: 'String', key2: 'String', uuid: 'UUID', dtIns: 'LocalDateTime' },
+    suggest: [['Optional<WUuid> findByUuid(UUID uuid)', 'uuid unique', true], ['boolean existsByUuid(UUID uuid)', 'uuid unique', false], ['List<WUuid> findAllByCodappAndEnt(String codapp, String ent)', 'indice (codapp, ent)', false]],
+  },
+  WConfig: {
+    pkg: `${BASE}.utenti.entity`, id: { type: 'WConfig.Key', from: '@IdClass(WConfig.Key.class)' },
+    props: { codapp: 'String', chiave: 'String', valore: 'String' },
+    existing: { name: 'WConfigRepository', pkg: `${BASE}.utenti.repository`, base: 'BaseRepository', methods: ['List<WConfig> findAllByCodapp(String codapp)'] },
+    suggest: [['List<WConfig> findAllByCodapp(String codapp)', 'parte della chiave', true], ['Optional<WConfig> findByCodappAndChiave(String codapp, String chiave)', 'chiave composta', false]],
+  },
+  ImprSede: {
+    pkg: `${BASE}.imprese.entity`, id: { type: 'Long', from: '@Id Long id' },
+    props: { id: 'Long', imprImpresa: 'ImprImpresa', indirizzo: 'String', cap: 'String' },
+    suggest: [['List<ImprSede> findAllByImprImpresa(ImprImpresa imprImpresa)', '@ManyToOne', true], ['List<ImprSede> findAllByImprImpresaCodimp(String codimp)', 'per chiave dell\'impresa', false]],
+  },
+};
+const IMPORT_OF = { Optional: 'java.util.Optional', List: 'java.util.List', UUID: 'java.util.UUID', LocalDateTime: 'java.time.LocalDateTime' };
+
+/* ============ helpers ============ */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const lowerFirst = (s) => s[0].toLowerCase() + s.slice(1);
+const validPkg = (s) => /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$/.test(s) && !/(^|\.)(class|new|int|package|public|static|void)(\.|$)/.test(s);
+// the last two segments are what tells one package from its siblings; the rest is the same everywhere
+const shortPkg = (p) => { const s = p.split('.'); return s.length > 2 ? `<span class="h">…</span>${esc(s.slice(-2).join('.'))}` : esc(p); };
+const domainOf = (pkg) => pkg.replace(/\.entity$/, '');
+
+/* ============ state, per entity so switching scenarios keeps what was chosen ============ */
+const S = { ent: 'WUuid', per: {} };
+function st() {
+  const e = ENTITIES[S.ent];
+  if (!S.per[S.ent]) {
+    S.per[S.ent] = {
+      dest: 'beside', other: '', name: e.existing ? e.existing.name : `${S.ent}Repository`,
+      base: e.existing ? e.existing.base : 'BaseRepository',
+      methods: e.suggest.map(([sig, why, on]) => ({ sig, why, on, mine: false })),
+    };
+  }
+  return S.per[S.ent];
+}
+function destinations() {
+  const e = ENTITIES[S.ent];
+  if (e.existing) return [{ id: 'existing', pkg: e.existing.pkg, note: `esiste ${e.existing.name}`, g: true }];
+  return [
+    { id: 'beside', pkg: `${domainOf(e.pkg)}.repository`, note: `accanto a ${e.pkg.split('.').slice(-2).join('.')}`, g: true },
+    { id: 'with', pkg: e.pkg, note: 'insieme all\'entity' },
+    { id: 'most', pkg: `${BASE}.imprese.repository`, note: '36 repository · il più usato' },
+    { id: 'other', pkg: null, note: 'scegli o crea…' },
+  ].filter((d, i, all) => d.pkg === null || all.findIndex((x) => x.pkg === d.pkg) === i);
+}
+function targetPkg() {
+  const s = st(), d = destinations().find((x) => x.id === s.dest) || destinations()[0];
+  return d.id === 'other' ? (s.other || '') : d.pkg;
+}
+function knownPkg(p) { return PACKAGES.some(([x]) => x === p); }
+
+/* ============ derived query methods: the property path is checked against the entity ============ */
+const SUBJECTS = { find: (E) => `List<${E}>`, findAll: (E) => `List<${E}>`, exists: () => 'boolean', count: () => 'long', delete: () => 'void' };
+function parseMethod(text) {
+  const m = /^(findAll|find|exists|count|delete)By([A-Z]\w*)$/.exec(text.trim());
+  if (!m) return { error: 'Inizia con findBy, findAllBy, existsBy, countBy o deleteBy, seguito dalle proprietà.' };
+  const props = ENTITIES[S.ent].props;
+  const parts = m[2].split(/And(?=[A-Z])/);
+  const params = [];
+  for (const p of parts) {
+    const prop = lowerFirst(p);
+    if (props[prop]) { params.push([props[prop], prop]); continue; }
+    // a path into an association: ImprImpresaCodimp → imprImpresa.codimp
+    const assoc = Object.keys(props).find((k) => prop.startsWith(k) && prop.length > k.length);
+    if (assoc && props[assoc] === 'ImprImpresa') { params.push(['String', lowerFirst(prop.slice(assoc.length))]); continue; }
+    const near = Object.keys(props).filter((k) => k.startsWith(prop.slice(0, 2)));
+    return { error: `${S.ent} non ha la proprietà «${prop}»${near.length ? ` — forse ${near.join(', ')}?` : ''}` };
+  }
+  const ret = SUBJECTS[m[1]](S.ent);
+  return { sig: `${ret} ${text.trim()}(${params.map(([t, n]) => `${t} ${n}`).join(', ')})` };
+}
+
+/* ============ code ============ */
+function hl(sig) {
+  return esc(sig).replace(/\b(boolean|long|void)\b/g, '<span class="k">$1</span>')
+    .replace(/\b(Optional|List|UUID|String|Long|LocalDateTime|ImprImpresa|WUuid|WConfig|ImprSede)\b/g, '<span class="t">$1</span>');
+}
+function importsOf(sig) { return Object.keys(IMPORT_OF).filter((t) => new RegExp(`\\b${t}\\b`).test(sig)).map((t) => IMPORT_OF[t]); }
+function source() {
+  const e = ENTITIES[S.ent], s = st(), pkg = targetPkg();
+  const base = BASES.find((b) => b.id === s.base);
+  const methods = s.methods.filter((m) => m.on);
+  if (e.existing) {
+    const add = methods.filter((m) => !e.existing.methods.includes(m.sig));
+    const lines = [{ t: `<span class="c">// ${esc(e.existing.name)}.java — esistente</span>` }, { t: '' },
+      { t: `<span class="k">public interface</span> <span class="t">${esc(e.existing.name)}</span> <span class="k">extends</span> <span class="t">${esc(e.existing.base)}</span>&lt;<span class="t">WConfig</span>, <span class="t">WConfig.Key</span>&gt; {` }];
+    for (const m of e.existing.methods) lines.push({ t: '' }, { t: `    ${hl(m)};` });
+    for (const m of add) lines.push({ t: '', add: true }, { t: `    ${hl(m.sig)};`, add: true });
+    lines.push({ t: '}' });
+    return { lines, adds: add.length };
+  }
+  const imports = new Set([base.fqcn]);
+  if (pkg !== e.pkg) imports.add(`${e.pkg}.${S.ent}`);
+  if ($('o-spec').checked) imports.add('org.springframework.data.jpa.repository.JpaSpecificationExecutor');
+  if ($('o-ann').checked) imports.add('org.springframework.stereotype.Repository');
+  if (e.props.imprImpresa && methods.some((m) => /ImprImpresa /.test(m.sig)) && pkg !== e.pkg) imports.add(`${BASE}.imprese.entity.ImprImpresa`);
+  methods.forEach((m) => importsOf(m.sig).forEach((i) => imports.add(i)));
+  const ext = [`<span class="t">${esc(base.id)}</span>&lt;<span class="t">${esc(S.ent)}</span>, <span class="t">${esc(e.id.type)}</span>&gt;`];
+  if ($('o-spec').checked) ext.push(`<span class="t">JpaSpecificationExecutor</span>&lt;<span class="t">${esc(S.ent)}</span>&gt;`);
+  const lines = [{ t: `<span class="k">package</span> ${esc(pkg)};` }, { t: '' }];
+  [...imports].sort().forEach((i) => lines.push({ t: `<span class="k">import</span> ${esc(i)};` }));
+  lines.push({ t: '' });
+  if ($('o-ann').checked) lines.push({ t: '<span class="a">@Repository</span>' });
+  lines.push({ t: `<span class="k">public interface</span> <span class="t">${esc(s.name)}</span> <span class="k">extends</span> ${ext.join(', ')} {` });
+  methods.forEach((m, i) => { lines.push({ t: '' }); lines.push({ t: `    ${hl(m.sig)};` }); });
+  lines.push({ t: '}' });
+  return { lines, adds: 0 };
+}
+
+/* ============ rendering ============ */
+function renderHeader() {
+  const e = ENTITIES[S.ent];
+  $('ents').innerHTML = Object.keys(ENTITIES).map((n) => `<button type="button" data-e="${n}" aria-pressed="${n === S.ent}">${n}</button>`).join('');
+  $('sub').innerHTML = `<code>${esc(e.pkg.split('.').slice(-2).join('.'))}</code> · id <code>${esc(e.id.type)}</code>`;
+  $('ed-file').textContent = `${S.ent}.java`;
+  $('ed-pkg').textContent = e.pkg;
+  $('ed-src').innerHTML = `<span class="k">package</span> ${esc(e.pkg)};\n\n<span class="a">@Entity</span>\n<span class="k">public class</span> ${esc(S.ent)} {\n` +
+    Object.entries(e.props).map(([n, t]) => `    <span class="k">private</span> ${esc(t)} ${esc(n)};`).join('\n') + '\n}';
+}
+function renderForm() {
+  const e = ENTITIES[S.ent], s = st();
+  $('dests').innerHTML = destinations().map((d) => `
+    <label class="rad"><input type="radio" name="dest" value="${d.id}" ${d.id === s.dest || (e.existing && d.id === 'existing') ? 'checked' : ''}>
+      <span class="name" title="${esc(d.pkg || '')}">${d.pkg ? shortPkg(d.pkg) : '<span class="h">altro package</span>'}</span><span class="n${d.g ? ' g' : ''}">${esc(d.note)}</span></label>`).join('');
+  $('combo').hidden = s.dest !== 'other' || !!e.existing;
+  if (document.activeElement !== $('pkg')) $('pkg').value = s.other;
+  $('name').value = s.name;
+  $('name').disabled = !!e.existing;
+  $('bases').innerHTML = BASES.map((b) => `
+    <label class="rad"><input type="radio" name="base" value="${b.id}" ${b.id === s.base ? 'checked' : ''} ${e.existing ? 'disabled' : ''}>
+      <span class="name">${esc(b.id)}</span><small>${esc(b.note)}${b.uses ? ` · <span style="color:var(--green)">${esc(b.uses)}</span>` : ''}</small></label>`).join('');
+  $('idrow').innerHTML = `<code>${esc(e.id.type)}</code><span>da <code style="color:var(--fg-muted)">${esc(e.id.from)}</code></span>`;
+  $('o-spec').disabled = $('o-ann').disabled = !!e.existing;
+  renderMethods();
+}
+function renderMethods() {
+  const e = ENTITIES[S.ent], s = st();
+  $('methods').innerHTML = s.methods.map((m, i) => {
+    const has = e.existing && e.existing.methods.includes(m.sig);
+    return `<label class="meth${has ? ' has' : ''}"><input type="checkbox" data-i="${i}" ${m.on || has ? 'checked' : ''} ${has ? 'disabled' : ''}>
+      <code title="${esc(m.sig)}">${esc(m.sig.replace(/^\S+\s/, ''))}</code><span class="why${m.mine ? '' : ' g'}">${has ? 'c\'è già' : esc(m.why)}</span>
+      ${m.mine ? `<button type="button" class="x" data-rm="${i}" aria-label="Togli ${esc(m.sig)}">✕</button>` : '<span></span>'}</label>`;
+  }).join('');
+}
+function renderPreview() {
+  const e = ENTITIES[S.ent], s = st(), src = source();
+  $('code').innerHTML = src.lines.map((l, i) => `<div class="ln${l.add ? ' add' : ''}"><i>${l.add ? '+' : i + 1}</i><span>${l.t || ' '}</span></div>`).join('');
+  $('pfile').textContent = `${e.existing ? e.existing.name : s.name}.java`;
+  const b = $('banner');
+  if (e.existing) {
+    b.hidden = false;
+    b.innerHTML = `<span>Esiste già <code>${esc(e.existing.name)}</code> · ${e.existing.methods.length} metodo${e.existing.methods.length === 1 ? '' : 'i'}. Si aggiungono solo i metodi spuntati.</span><span class="sp"></span><button class="btn" type="button" id="open-existing">Apri <kbd>Alt</kbd><kbd>O</kbd></button>`;
+  } else b.hidden = true;
+  renderFooter(src);
+}
+function renderFooter(src) {
+  const e = ENTITIES[S.ent], s = st(), pkg = targetPkg();
+  const name = e.existing ? e.existing.name : s.name;
+  const nameOk = /^[A-Z][A-Za-z0-9_]*$/.test(name), pkgOk = validPkg(pkg);
+  $('where').innerHTML = pkgOk ? `<bdi>…/geneweb-repo/src/main/java/<code>${esc(pkg.replace(/\./g, '/'))}/${esc(name)}.java</code></bdi>` : '';
+  const state = $('state');
+  if (e.existing) { state.textContent = src.adds ? `modifica ${name}` : 'nessuna modifica'; state.className = 'state warn'; }
+  else if (!pkgOk) { state.textContent = pkg ? 'package non valido' : 'scegli un package'; state.className = 'state warn'; }
+  else if (!knownPkg(pkg)) { state.textContent = 'nuovo file · package nuovo'; state.className = 'state warn'; }
+  else { state.textContent = 'nuovo file'; state.className = 'state ok'; }
+  const ok = $('ok');
+  ok.disabled = e.existing ? !src.adds : !(nameOk && pkgOk);
+  const label = e.existing ? (src.adds ? `Aggiungi ${src.adds} metodo${src.adds === 1 ? '' : 'i'}` : 'Niente da aggiungere') : `Crea ${name}.java`;
+  ok.innerHTML = `${esc(label)} <kbd>Ctrl</kbd><kbd>↵</kbd>`;
+  $('name').classList.toggle('bad', !e.existing && !nameOk);
+}
+function render() { renderHeader(); renderForm(); renderPreview(); }
+
+/* ============ events ============ */
+$('ents').addEventListener('click', (ev) => { const b = ev.target.closest('[data-e]'); if (b) { S.ent = b.dataset.e; closePop(); render(); } });
+$('dests').addEventListener('change', (ev) => {
+  st().dest = ev.target.value;
+  renderForm(); renderPreview();
+  if (st().dest === 'other') { $('pkg').focus(); }
+});
+$('bases').addEventListener('change', (ev) => { st().base = ev.target.value; renderPreview(); });
+$('name').addEventListener('input', () => { st().name = $('name').value.trim(); renderPreview(); });
+['o-spec', 'o-ann'].forEach((id) => $(id).addEventListener('change', renderPreview));
+$('methods').addEventListener('change', (ev) => { const i = ev.target.dataset.i; if (i !== undefined) { st().methods[i].on = ev.target.checked; renderPreview(); } });
+$('methods').addEventListener('click', (ev) => {
+  const rm = ev.target.closest('[data-rm]'); if (!rm) return;
+  ev.preventDefault(); st().methods.splice(Number(rm.dataset.rm), 1); renderMethods(); renderPreview(); $('newm').focus();
+});
+$('newm').addEventListener('input', () => {
+  const v = $('newm').value.trim(), msg = $('msg');
+  if (!v) { msg.className = 'msg'; msg.innerHTML = 'Scrivi un metodo derivato e premi <kbd>Enter</kbd>: le proprietà vengono controllate sull\'entity.'; $('newm').classList.remove('bad'); return; }
+  const r = parseMethod(v);
+  msg.className = r.error ? 'msg bad' : 'msg ok';
+  msg.textContent = r.error || r.sig;
+  $('newm').classList.toggle('bad', !!r.error);
+});
+$('newm').addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter' || ev.ctrlKey) return;
+  ev.preventDefault();
+  const r = parseMethod($('newm').value);
+  if (r.error) return;
+  const s = st();
+  if (!s.methods.some((m) => m.sig === r.sig)) s.methods.push({ sig: r.sig, why: 'aggiunto', on: true, mine: true });
+  $('newm').value = ''; $('newm').dispatchEvent(new Event('input'));
+  renderMethods(); renderPreview();
+});
+$('banner').addEventListener('click', (ev) => { if (ev.target.closest('#open-existing')) toast(`Apre ${ENTITIES[S.ent].existing.name}.java`); });
+
+/* ============ package combobox (for "altro package") ============ */
+const pop = $('pop');
+let popRows = [], popActive = 0;
+function fuzzy(pkg, q) {
+  const words = q.toLowerCase().split(/[\s.]+/).filter(Boolean);
+  let at = 0; const hits = []; const hay = pkg.toLowerCase();
+  for (const w of words) { const i = hay.indexOf(w, at); if (i < 0) return null; hits.push([i, i + w.length]); at = i + w.length; }
+  return hits;
+}
+function marked(pkg, hits) {
+  if (!hits.length) return shortPkg(pkg);
+  let out = '', at = 0;
+  for (const [a, b] of hits) { out += esc(pkg.slice(at, a)) + `<mark>${esc(pkg.slice(a, b))}</mark>`; at = b; }
+  return out + esc(pkg.slice(at));
+}
+function buildPop() {
+  const q = $('pkg').value.trim();
+  const found = PACKAGES.map(([pkg, note]) => ({ pkg, note, hits: q ? fuzzy(pkg, q) : [] })).filter((r) => !q || r.hits);
+  const rows = [...found];
+  let problem = '';
+  if (q && !knownPkg(q)) {
+    if (validPkg(q)) rows.push({ pkg: q, note: 'crea', hits: [], create: true });
+    else if (!found.length) problem = 'Nome non valido: minuscole, cifre e _ separati da punti, niente parole riservate.';
+  }
+  popRows = rows;
+  popActive = Math.min(popActive, Math.max(0, rows.length - 1));
+  let html = found.length ? `<div class="sec">${q ? 'Trovati' : 'Package · geneweb-repo'}</div>` : '';
+  rows.forEach((r, i) => {
+    if (r.create) html += '<div class="sec">Nuovo</div>';
+    html += `<div role="option" id="opt-${i}" class="${r.create ? 'new' : ''}" aria-selected="${i === popActive}" data-i="${i}" title="${esc(r.pkg)}">${r.create ? '+ ' : ''}${marked(r.pkg, r.hits)}<span class="n">${esc(r.note)}</span></div>`;
+  });
+  if (problem) html += `<div class="none">${esc(problem)}</div>`;
+  else if (!rows.length) html += '<div class="none">Nessun package</div>';
+  pop.innerHTML = html;
+  $('pkg').setAttribute('aria-activedescendant', rows.length ? `opt-${popActive}` : '');
+}
+function openPop() {
+  buildPop();
+  const r = $('pkg').getBoundingClientRect();
+  pop.style.left = r.left + 'px'; pop.style.top = (r.bottom + 4) + 'px'; pop.style.width = Math.max(r.width, 420) + 'px';
+  pop.hidden = false; $('pkg').setAttribute('aria-expanded', 'true');
+}
+function closePop() { pop.hidden = true; $('pkg').setAttribute('aria-expanded', 'false'); }
+function choosePkg(i) { const r = popRows[i]; if (!r) return; st().other = r.pkg; $('pkg').value = r.pkg; closePop(); renderPreview(); }
+$('pkg').addEventListener('focus', () => { popActive = 0; openPop(); });
+$('pkg').addEventListener('input', () => { popActive = 0; st().other = $('pkg').value.trim(); openPop(); renderPreview(); });
+$('pkg').addEventListener('keydown', (ev) => {
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    if (pop.hidden) { openPop(); ev.preventDefault(); return; }
+    popActive = Math.max(0, Math.min(popRows.length - 1, popActive + (ev.key === 'ArrowDown' ? 1 : -1)));
+    buildPop(); pop.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); ev.preventDefault();
+  } else if (ev.key === 'Enter' && !pop.hidden && !ev.ctrlKey) { choosePkg(popActive); $('name').focus(); ev.preventDefault(); }
+  else if (ev.key === 'Escape' && !pop.hidden) { closePop(); ev.stopPropagation(); ev.preventDefault(); }
+});
+$('pkg').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('pkg')) closePop(); }, 120));
+pop.addEventListener('mousedown', (ev) => { const o = ev.target.closest('[role=option]'); if (o) { ev.preventDefault(); choosePkg(Number(o.dataset.i)); } });
+
+/* ============ keyboard ============ */
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200); }
+function create() {
+  if ($('ok').disabled) return;
+  const e = ENTITIES[S.ent];
+  toast(e.existing ? `${e.existing.name}: metodi aggiunti` : `${st().name}.java creato in ${targetPkg()} e aperto`);
+}
+$('ok').addEventListener('click', create);
+$('cancel').addEventListener('click', () => toast('Chiusa senza scrivere nulla'));
+document.addEventListener('keydown', (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') { create(); ev.preventDefault(); return; }
+  if (ev.altKey && !ev.ctrlKey && !ev.shiftKey) {
+    const k = ev.key.toLowerCase();
+    if (k === 'p') { document.querySelector('#dests input:checked')?.focus(); ev.preventDefault(); }
+    else if (k === 'n') { $('name').focus(); $('name').select(); ev.preventDefault(); }
+    else if (k === 'm') { $('newm').focus(); ev.preventDefault(); }
+    else if (k === 'o' && ENTITIES[S.ent].existing) { toast(`Apre ${ENTITIES[S.ent].existing.name}.java`); ev.preventDefault(); }
+  }
+});
+window.addEventListener('resize', () => { if (!pop.hidden) openPop(); });
+
+render();
+document.querySelector('#dests input:checked')?.focus();
+</script>
+</body>
+</html>

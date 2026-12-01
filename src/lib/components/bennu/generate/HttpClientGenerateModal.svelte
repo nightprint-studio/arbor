@@ -17,6 +17,7 @@
   import { createGeneratorSession, type GeneratorHost } from '$lib/stores/bennu/generator-session.svelte';
   import FieldChecklist, { type ChecklistItem } from './FieldChecklist.svelte';
   import GeneratorShell from './GeneratorShell.svelte';
+  import PackageField from '../packages/PackageField.svelte';
 
   interface Options {
     library: string;
@@ -124,7 +125,7 @@
 
     <FormSection label="Class">
       <FormField label="Name"><Input block size="sm" placeholder="derived from the controller" ariaLabel="Class name" bind:value={o.class_name} /></FormField>
-      <FormField label="Package"><Input block size="sm" ariaLabel="Package" bind:value={o.package} /></FormField>
+      <FormField label="Package"><PackageField value={o.package} onchange={(p) => (o.package = p)} /></FormField>
     </FormSection>
   {/snippet}
 </GeneratorShell>

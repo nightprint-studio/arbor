@@ -19,7 +19,8 @@ use crate::templates_kinds as kinds;
 pub struct RenderArgs {
     /// Absolute path to the project root.
     pub root: String,
-    /// `new-file`, `class`, `config-properties`, `config-class`, `validation-tests`, `live` or `postfix`.
+    /// `new-file`, `class`, `config-properties`, `config-class`, `repository`, `entity`, `validation-tests`, `live` or
+    /// `postfix`.
     pub kind: String,
     /// The template's name; the one the project uses for the kind when omitted.
     #[serde(default)]
@@ -142,8 +143,10 @@ impl Rendered {
 
 /// Render one of the user's code templates and say where the result goes — writing nothing.
 ///
-/// `class` templates run on the class in `file` (at `offset`, or named by `class`): a builder inside it, a Spring Data
-/// repository beside an entity, whatever the user's templates make. `config-properties` writes the keys
+/// `class` templates run on the class in `file` (at `offset`, or named by `class`): a builder inside it, a mapper beside
+/// it, whatever the user's templates make. `repository` writes a Spring Data repository for the entity in `file`
+/// (or named by `class`), with the project's defaults; `entity` writes an entity from `parameters` — a sample
+/// without them — into `directory`. `config-properties` writes the keys
 /// a `@ConfigurationProperties` class binds as a property file; `config-class` writes such a class from the
 /// keys under `prefix` of the configuration `file`, into `directory` as `name`. `new-file` needs `directory`
 /// and `name`.
@@ -179,6 +182,8 @@ fn render_kind(args: &RenderArgs, kind: TemplateKind, template: &Template) -> Re
         TemplateKind::Class => kinds::class(args, template),
         TemplateKind::ConfigProperties => kinds::config_properties(args, template),
         TemplateKind::ConfigClass => crate::config_class::render(args, template),
+        TemplateKind::Repository => crate::frameworks::jpa_repository::render(args, template),
+        TemplateKind::Entity => kinds::entity(args, template),
         TemplateKind::ValidationTests => crate::dtolab::render_predicted(args, template),
         TemplateKind::Live => kinds::live(args, template),
         TemplateKind::Postfix => kinds::postfix(args, template),
@@ -299,9 +304,10 @@ fn bennu_template_create_file(_ctx: &BennuState, args: CreateFileArgs) -> Result
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
-    std::fs::write(path, args.text).map_err(|e| format!("{file}: {e}"))?;
-    // The framework model is built from a walk of the project and cannot see a file that appeared by
-    // itself: a write is the one moment it can go stale, exactly as for `bennu_write_file`.
-    crate::frameworks::FrameworkService::global().schedule_refresh(&file);
+    std::fs::write(path, &args.text).map_err(|e| format!("{file}: {e}"))?;
+    // The index and the framework model learn of it now (`patch_files` does both): a generated class
+    // must be completable and importable as soon as it is written, not when the file watcher next
+    // settles (or never, with it off).
+    crate::index_service::IndexService::global().patch_files(&[(file, Some(args.text))]);
     Ok(())
 }

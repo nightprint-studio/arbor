@@ -96,6 +96,7 @@ arbor-http  = { path = "../crates/foundation/http" }
 # `arbor_be::TOOLS_METHOD` names the reserved method that carries it.
 arbor-be    = { path = "../crates/foundation/be" }
 arbor-scheduler   = { path = "../crates/platform/scheduler" }
+arbor-watch       = { path = "../crates/platform/watch" }
 
 # --- Tauri ---
 tauri             = { workspace = true }

@@ -27,6 +27,7 @@
   import { toastStore } from '$lib/feedback/stores/toasts.svelte';
   import { bennuRefactorStore } from '$lib/stores/bennu/refactor.svelte';
   import { projectStore } from '$lib/stores/bennu/project.svelte';
+  import { untrack } from 'svelte';
   import { addParameterPlan, type AddParameterPreview } from '$lib/ipc/bennu/refactor';
 
   let { onClose }: { onClose: () => void } = $props();
@@ -64,6 +65,17 @@
     { value: 'end', label: 'Last' },
     ...(plan?.parameters ?? []).map((p, i) => ({ value: i, label: `Before ${p}` })),
   ]);
+
+  // What a short command already said fills the fields once, when the dialog opens on it.
+  $effect(() => {
+    const seed = ctx?.prefill;
+    if (!seed) return;
+    untrack(() => {
+      if (seed.type) typeText = seed.type;
+      if (seed.name) name = seed.name;
+      if (seed.value) value = seed.value;
+    });
+  });
 
   // Re-plan (debounced) whenever anything the plan depends on changes. Asked even while the input is
   // still invalid: the answer carries the method's parameters, which is what fills the position list

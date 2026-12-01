@@ -56,6 +56,12 @@ pub struct Scope {
     /// The indentation of the caret's line, and of the class's members.
     pub indent: String,
     pub member_indent: String,
+    /// Settings › Java › Code Style for the file, set by the caller (the source alone cannot say): how the locals and
+    /// parameters a command writes are declared. Plain Java until it is set.
+    pub style: bennu_java::prelude::JavaCodeStyle,
+    /// The type the caret's place wants, when the code around it says: `long n = |`, `return |` in a method returning a
+    /// `List<Order>`, `this.total = |` with a `BigDecimal total` field. What the command writes there must be one.
+    pub expected: Option<String>,
 }
 
 impl Scope {
@@ -214,6 +220,51 @@ fn constructor_of(k: &Node, src: &str, unit: &str) -> Constructor {
 
 pub fn scope_at(src: &str, offset: usize) -> Scope {
     let offset = offset.min(src.len());
+    // an expression begun at the caret (`total = `, `return `) has nothing after it yet, and the parser's recovery can take
+    // the whole method with it: the code is read with a stand-in at the caret, and every place after it moved back
+    if let Some(patched) = with_stand_in(src, offset) {
+        let mut s = scope_of(&patched, offset);
+        s.shift_after(offset, STAND_IN.len());
+        return s;
+    }
+    scope_of(src, offset)
+}
+
+/// What stands in for the expression the command is about to write, while the code around it is read.
+const STAND_IN: &str = "__caret__;";
+
+/// The source with [`STAND_IN`] at the caret, when the statement there waits for an expression: it ends with `=` (not
+/// `==`, `<=`, `!=`, `>=`) or is `return`, and nothing follows on its line.
+fn with_stand_in(src: &str, offset: usize) -> Option<String> {
+    let line_start = src[..offset].rfind('\n').map_or(0, |i| i + 1);
+    let before = src[line_start..offset].trim_end();
+    let after = src[offset..].split('\n').next().unwrap_or("");
+    let waits = (before.ends_with('=') && !before.ends_with("==") && !before.ends_with("<=") && !before.ends_with(">=") && !before.ends_with("!="))
+        || before == "return"
+        || before.ends_with(" return")
+        || before.ends_with("\treturn");
+    (waits && after.trim().is_empty()).then(|| format!("{}{STAND_IN}{}", &src[..offset], &src[offset..]))
+}
+
+impl Scope {
+    /// Every place after `offset` moved back by `n`: the scope was read with `n` bytes put in at the caret.
+    fn shift_after(&mut self, offset: usize, n: usize) {
+        let back = |at: &mut usize| {
+            if *at > offset {
+                *at -= n;
+            }
+        };
+        back(&mut self.member_at);
+        back(&mut self.field_at);
+        back(&mut self.import_at);
+        for c in &mut self.constructors {
+            back(&mut c.params_close);
+            back(&mut c.body_end);
+        }
+    }
+}
+
+fn scope_of(src: &str, offset: usize) -> Scope {
     let mut s = Scope { indent: line_indent(src, offset), ..Default::default() };
     let Some(tree) = parse_java(src) else { return s };
     let root = tree.root_node();
@@ -282,9 +333,50 @@ pub fn scope_at(src: &str, offset: usize) -> Scope {
             s.in_body = true;
             locals_before(b, src, offset, &mut s.vars);
             filled_by(b, src, offset, &mut s.var_words, &mut s.var_calls);
+            let returns = m.child_by_field_name("type").map(|t| written(text(src, &t))).filter(|t| t != "void");
+            s.expected = expected_at(&src[b.start_byte() + 1..offset], returns.as_deref(), &s.vars, &s.fields);
         }
     }
     s
+}
+
+/// The type the code before the caret wants there, read off the statement it is writing (`before` is the method body up
+/// to the caret): the declared type of `Type name =`, the method's return type after `return`, a variable's or a
+/// field's after `name =`. `var` and `val` want nothing in particular.
+fn expected_at(before: &str, returns: Option<&str>, vars: &[(String, String)], fields: &[(String, String)]) -> Option<String> {
+    // the statement being written: what follows the last `;`, `{` or `}`
+    let start = before.rfind([';', '{', '}']).map_or(0, |i| i + 1);
+    let statement = before[start..].trim();
+    if statement == "return" {
+        return returns.map(str::to_string);
+    }
+    // a condition: `if (`, `while (`, after `&&`, `||`, `!`
+    let squeezed: String = statement.split_whitespace().collect();
+    if ["if(", "while(", "&&", "||", "!"].iter().any(|c| squeezed.ends_with(c)) {
+        return Some("boolean".into());
+    }
+    let lhs = statement.strip_suffix('=')?.trim_end();
+    // `==`, `<=`, `!=` are no assignment
+    if lhs.ends_with(['=', '<', '>', '!']) {
+        return None;
+    }
+    let lhs = lhs.strip_prefix("final ").unwrap_or(lhs).trim();
+    let name_at = lhs.rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |i| i + 1);
+    let (ty, name) = (lhs[..name_at].trim(), &lhs[name_at..]);
+    if name.is_empty() {
+        return None;
+    }
+    if ty.is_empty() || ty == "this." {
+        // an assignment to a variable or a field already declared
+        return vars.iter().rev().chain(fields).find(|(_, n)| n == name).map(|(t, _)| t.clone()).filter(|t| !matches!(t.as_str(), "var" | "val" | ""));
+    }
+    // a type, not an object's field (`order.total =`) nor a header (`for (int i =`)
+    let type_like = ty.starts_with(|c: char| c.is_alphabetic()) && !ty.ends_with('.') && ty.chars().all(|c| c.is_alphanumeric() || " _.<>,?[]".contains(c));
+    if !type_like {
+        return None;
+    }
+    let ty = written(ty);
+    (!matches!(ty.as_str(), "var" | "val")).then_some(ty)
 }
 
 #[cfg(test)]
@@ -328,6 +420,28 @@ mod tests {
         assert!(s.sees("demo.other.Thing"), "wildcard");
         assert!(s.sees("java.lang.String"));
         assert!(!s.sees("java.util.stream.Collectors"));
+    }
+
+    #[test]
+    fn the_type_the_caret_wants() {
+        let at = |code: &str| {
+            let src = format!("package demo;\nclass X {{\n    private BigDecimal total;\n    java.util.List<Order> all(String s) {{\n        long n = 1;\n        {code}CARET\n    }}\n}}\n");
+            let offset = src.find("CARET").unwrap();
+            scope_at(&src.replace("CARET", ""), offset).expected
+        };
+        assert_eq!(at("long count = "), Some("long".into()));
+        assert_eq!(at("final List<Order> open = "), Some("List<Order>".into()));
+        assert_eq!(at("Map<String, Long> byCity = "), Some("Map<String, Long>".into()));
+        assert_eq!(at("return "), Some("List<Order>".into()), "the method's return type");
+        assert_eq!(at("n = "), Some("long".into()), "a variable declared before");
+        assert_eq!(at("this.total = "), Some("BigDecimal".into()), "a field");
+        assert_eq!(at("var x = "), None, "`var` wants nothing in particular");
+        assert_eq!(at(""), None, "a statement of its own");
+        assert_eq!(at("if (n == "), None, "a comparison is no assignment");
+        assert_eq!(at("order.total = "), None, "another object's field: its type is not known here");
+        assert_eq!(at("if ("), Some("boolean".into()), "a condition");
+        assert_eq!(at("while (n > 0 && "), Some("boolean".into()));
+        assert_eq!(at("for (int i = "), None);
     }
 
     #[test]

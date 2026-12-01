@@ -89,6 +89,8 @@ pub struct PostfixContext<'a> {
     pub level: u32,
     /// One indentation step, as the file writes it — see [`indent_unit`].
     pub unit: &'a str,
+    /// How a declared local is written — `val`, `var`, `final`. `var` is further gated on `level`.
+    pub style: crate::code_style::JavaCodeStyle,
 }
 
 /// A type, as a declaration writes it, and the classes that spelling needs imported.

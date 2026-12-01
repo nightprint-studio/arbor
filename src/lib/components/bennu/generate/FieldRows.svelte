@@ -4,6 +4,7 @@
    * edit anything a generator takes as a `Vec<Field>`; `typed={false}` drops the type column (state variants).
    */
   import { Plus, X } from 'lucide-svelte';
+  import { focusRow } from '$lib/components/shared/ui/row-focus';
   import Button from '$lib/components/shared/ui/Button.svelte';
   import IconButton from '$lib/components/shared/ui/IconButton.svelte';
   import Input from '$lib/components/shared/ui/Input.svelte';
@@ -27,20 +28,35 @@
     typed?: boolean;
     defaultType?: string;
   } = $props();
+
+  // The focus follows the rows: a new row is where you type next, and removing one — its × destroys
+  // itself — lands on the row that took its place (or the one before, or the add button), never on
+  // the page.
+  let frEl = $state<HTMLElement | null>(null);
+
+  function add() {
+    items = [...items, { name: '', ty: typed ? defaultType : '' }];
+    void focusRow(frEl, '.fr-row', items.length - 1, '.fr-add button');
+  }
+
+  function remove(i: number) {
+    items = items.filter((_, n) => n !== i);
+    void focusRow(frEl, '.fr-row', i, '.fr-add button');
+  }
 </script>
 
-<div class="fr">
+<div class="fr" bind:this={frEl}>
   {#each items as row, i (i)}
     <div class="fr-row" class:single={!typed}>
       <Input size="sm" block placeholder={namePlaceholder} ariaLabel={`${ariaLabel} ${i + 1} name`} bind:value={row.name} />
       {#if typed}
         <Input size="sm" block placeholder={typePlaceholder} ariaLabel={`${ariaLabel} ${i + 1} type`} bind:value={row.ty} />
       {/if}
-      <IconButton tooltip="Remove" size={12} onclick={() => (items = items.filter((_, n) => n !== i))}><X size={12} /></IconButton>
+      <IconButton tooltip="Remove" size={12} onclick={() => remove(i)}><X size={12} /></IconButton>
     </div>
   {/each}
-  <div>
-    <Button variant="ghost" size="sm" onclick={() => (items = [...items, { name: '', ty: typed ? defaultType : '' }])}>
+  <div class="fr-add">
+    <Button variant="ghost" size="sm" onclick={add}>
       {#snippet iconStart()}<Plus size={12} />{/snippet}
       {addLabel}
     </Button>

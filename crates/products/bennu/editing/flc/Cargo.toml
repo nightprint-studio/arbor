@@ -15,5 +15,7 @@ default = []
 onnx = ["dep:ort"]
 
 [dependencies]
+# Plurals and singulars: one answer for every crate (dictionaries, then endings).
+arbor-phrase = { path = "../../../../foundation/phrase" }
 # Same pin as merula-transcribe: ort 2.x is pre-1.0 and its API shifts between release candidates.
 ort = { version = "=2.0.0-rc.12", optional = true }

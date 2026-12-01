@@ -13,6 +13,10 @@ pub enum TemplateKind {
     ConfigProperties,
     /// A `@ConfigurationProperties` class, from the keys of a configuration file.
     ConfigClass,
+    /// A Spring Data repository for an entity, every decision taken by Bennu.
+    Repository,
+    /// A JPA entity for a database table, every decision taken by Bennu.
+    Entity,
     /// The DTO Lab's validation tests.
     ValidationTests,
     /// An abbreviation that expands where it is typed.
@@ -22,11 +26,13 @@ pub enum TemplateKind {
 }
 
 impl TemplateKind {
-    pub const ALL: [TemplateKind; 7] = [
+    pub const ALL: [TemplateKind; 9] = [
         Self::NewFile,
         Self::Class,
         Self::ConfigProperties,
         Self::ConfigClass,
+        Self::Repository,
+        Self::Entity,
         Self::ValidationTests,
         Self::Live,
         Self::Postfix,
@@ -39,6 +45,8 @@ impl TemplateKind {
             Self::Class => "class",
             Self::ConfigProperties => "config-properties",
             Self::ConfigClass => "config-class",
+            Self::Repository => "repository",
+            Self::Entity => "entity",
             Self::ValidationTests => "validation-tests",
             Self::Live => "live",
             Self::Postfix => "postfix",
@@ -55,6 +63,8 @@ impl TemplateKind {
             Self::Class => "From a class",
             Self::ConfigProperties => "Configuration properties",
             Self::ConfigClass => "Configuration class",
+            Self::Repository => "Repository",
+            Self::Entity => "Entity from a table",
             Self::ValidationTests => "Validation tests",
             Self::Live => "Abbreviations",
             Self::Postfix => "Postfix",
@@ -64,9 +74,11 @@ impl TemplateKind {
     pub fn description(self) -> &'static str {
         match self {
             Self::NewFile => "Offered in the New file dialog, beside the built-in kinds: the file is named after what you type, and its content is the template.",
-            Self::Class => "Generated from the class at the caret — members added to it, a new file beside it (a repository for an entity, a mapper), or text to copy.",
+            Self::Class => "Generated from the class at the caret — members added to it, a new file beside it (a mapper, say), or text to copy.",
             Self::ConfigProperties => "The keys a @ConfigurationProperties class binds, written as a property file you can copy or append.",
             Self::ConfigClass => "A @ConfigurationProperties class written from the keys under a prefix of application.yml or .properties — a record or a class, with a nested type for each group of keys.",
+            Self::Repository => "A Spring Data repository for an entity, written by Generate repository: where it goes, what it extends, the id type and each derived method's signature are worked out by Bennu — the template lays them out.",
+            Self::Entity => "A JPA entity for a database table, written by Generate entity in Picus: column types, annotations, associations, the constructors JPA needs and the imports are worked out by Bennu — the template lays them out.",
             Self::ValidationTests => "The DTO Lab's tests: one case per way each constraint can fail, with what the project's validator reported for it.",
             Self::Live => "Abbreviations: the name is what you type, the template is the snippet it expands to. The language in the file name says where it is offered — logd.java.jinja in Java, dbg.rs.jinja in Rust, and one with no language in every file.",
             Self::Postfix => "Postfix templates: typed after a value's dot, they rewrite the value — orders.logv. The name is what you type; bennu.applies says which values it is offered on (iterable, optional, a class name…), and the template reads the expression, its type and a name for it.",
@@ -83,7 +95,7 @@ impl TemplateKind {
 
     /// Whether the kind can only run on a Java project.
     ///
-    /// Five of the seven read a Java class, the Spring model, Bean Validation or a Java value's type,
+    /// Seven of the nine read a Java class, the Spring model, Bean Validation or a Java value's type,
     /// so on a Cargo project they have nothing to run on and are not offered. The other two are about
     /// the file rather than the language: a **New file** template writes whatever its name says it
     /// writes, and an **abbreviation** is offered in the language it was written for.
@@ -119,6 +131,8 @@ mod tests {
     fn only_the_kinds_that_read_java_are_java_only() {
         assert!(TemplateKind::Class.java_only());
         assert!(TemplateKind::ConfigClass.java_only());
+        assert!(TemplateKind::Repository.java_only());
+        assert!(TemplateKind::Entity.java_only());
         assert!(TemplateKind::ConfigProperties.java_only());
         assert!(TemplateKind::ValidationTests.java_only());
         // A postfix template is chosen by the Java type of the value it is typed after.

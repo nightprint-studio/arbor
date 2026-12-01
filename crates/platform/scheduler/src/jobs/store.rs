@@ -42,11 +42,17 @@ pub fn parse<A: JobAction>(text: &str) -> Vec<Job<A>> {
 
 /// Write `jobs` to `path` through a temp file.
 pub fn write_atomic<A: JobAction>(path: &Path, jobs: &[Job<A>]) -> Result<(), String> {
+    write_json_atomic(path, jobs)
+}
+
+/// Write `value` as pretty JSON to `path` through a temp file renamed over it, so a crash cannot leave half a
+/// file — the one way every list kept beside the schedules (jobs, watches) reaches the disk.
+pub fn write_json_atomic<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let tmp = path.with_extension("json.tmp");
-    let text = serde_json::to_string_pretty(jobs).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }

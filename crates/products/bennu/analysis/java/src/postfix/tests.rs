@@ -5,6 +5,54 @@ use super::*;
 
 const UNIT: &str = "    ";
 
+/// A code style that asks for `var` — what most of these tests read the level against.
+const VAR_STYLE: crate::code_style::JavaCodeStyle =
+    crate::code_style::JavaCodeStyle {
+        final_params: false,
+        lombok_val: false,
+        local_var: true,
+        switch_with_return: false,
+        space_in_braces: false,
+        blank_line_between_members: false,
+    };
+
+fn ctx(level: u32) -> PostfixContext<'static> {
+    PostfixContext { level, unit: UNIT, style: VAR_STYLE }
+}
+
+/// `.name` at `level`, written in `style`.
+fn styled(subject: &Subject, level: u32, name: &str, style: crate::code_style::JavaCodeStyle) -> Expansion {
+    let ctx = PostfixContext { level, unit: UNIT, style };
+    expansions(subject, &ctx, &|candidate| candidate == name).into_iter().next().expect("offered")
+}
+
+#[test]
+fn a_local_follows_the_code_style_and_not_only_the_level() {
+    use crate::code_style::JavaCodeStyle;
+    // `var` is a choice: on Java 21 with the setting off, the type is written.
+    let plain = styled(&orders("orders"), 21, "var", JavaCodeStyle::default());
+    assert_eq!(plain.text, "List<Order> orders = orders;");
+    let final_typed = JavaCodeStyle { final_params: true, ..JavaCodeStyle::default() };
+    assert_eq!(styled(&orders("orders"), 21, "var", final_typed).text, "final List<Order> orders = orders;");
+    assert_eq!(styled(&orders("orders"), 21, "for", final_typed).text, "for (final Order order : orders) {\n    \n}");
+    let final_var = JavaCodeStyle { final_params: true, local_var: true, ..JavaCodeStyle::default() };
+    assert_eq!(styled(&orders("orders"), 21, "var", final_var).text, "final var orders = orders;");
+    // `var` asked for, but the module is on Java 8: the type, `final` kept.
+    assert_eq!(styled(&orders("orders"), 8, "var", final_var).text, "final List<Order> orders = orders;");
+}
+
+#[test]
+fn lombok_val_is_imported_and_kept_out_of_a_try_header() {
+    use crate::code_style::{JavaCodeStyle, LOMBOK_VAL};
+    let val = JavaCodeStyle { lombok_val: true, ..JavaCodeStyle::default() };
+    let declared = styled(&orders("orders"), 8, "var", val);
+    assert_eq!(declared.text, "val orders = orders;");
+    assert_eq!(declared.imports, [LOMBOK_VAL]);
+    let closeable =
+        value("open()", ValueShape { ty: written("Conn", &["com.acme.Conn"]), name: "conn".to_string(), closeable: true, ..ValueShape::default() });
+    assert!(styled(&closeable, 8, "twr", val).text.starts_with("try (Conn conn = open())"));
+}
+
 fn written(text: &str, imports: &[&str]) -> Written {
     Written { text: text.to_string(), imports: imports.iter().map(|i| i.to_string()).collect() }
 }
@@ -62,7 +110,7 @@ fn reference(text: &str) -> Subject {
 
 /// The one expansion named `name` at `level`, if it is offered.
 fn expand(subject: &Subject, level: u32, name: &str) -> Option<Expansion> {
-    let ctx = PostfixContext { level, unit: UNIT };
+    let ctx = ctx(level);
     expansions(subject, &ctx, &|candidate| candidate == name).into_iter().next()
 }
 
@@ -207,7 +255,7 @@ fn a_labelled_print_escapes_the_expression_it_quotes() {
 #[test]
 fn a_class_name_is_only_offered_new() {
     let class = Subject::Type { text: "Order".to_string() };
-    let ctx = PostfixContext { level: 21, unit: UNIT };
+    let ctx = ctx(21);
     let names: Vec<&str> = expansions(&class, &ctx, &|_| true).iter().map(|e| e.name).collect();
     assert_eq!(names, ["new"]);
     assert_eq!(text(&class, 21, "new"), "new Order()");
@@ -216,7 +264,7 @@ fn a_class_name_is_only_offered_new() {
 #[test]
 fn a_void_call_can_only_be_wrapped_in_a_try() {
     let call = value("run()", ValueShape { void: true, ..ValueShape::default() });
-    let ctx = PostfixContext { level: 21, unit: UNIT };
+    let ctx = ctx(21);
     let names: Vec<&str> = expansions(&call, &ctx, &|_| true).iter().map(|e| e.name).collect();
     assert_eq!(names, ["try"]);
 }
@@ -227,7 +275,7 @@ fn a_void_call_can_only_be_wrapped_in_a_try() {
 fn every_stop_lies_inside_its_expansion() {
     let subjects = [orders("orders"), orders("repo.findAll()"), found("found"), found("repo.findById(id)"), array("ids", "int"), reference("shape")];
     for level in [6, 8, 9, 16, 21] {
-        let ctx = PostfixContext { level, unit: UNIT };
+        let ctx = ctx(level);
         for subject in &subjects {
             for expansion in expansions(subject, &ctx, &|_| true) {
                 for stop in &expansion.stops {

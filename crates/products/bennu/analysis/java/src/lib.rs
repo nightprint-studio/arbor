@@ -27,6 +27,8 @@ pub mod expected;
 // The four questions every framework rule asks of a declaration — annotations, modifiers,
 // literals — read as nodes rather than as text.
 pub mod decl;
+// How generated Java is written — Settings › Java › Code Style, one set of rules for every generator.
+pub mod code_style;
 // The name a declaration is about to be given — `private final OrderRepository ` → `orderRepository`.
 // Read from tokens, not the parse: the declaration is unfinished by definition.
 pub mod declaration_name;

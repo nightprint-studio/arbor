@@ -13,6 +13,8 @@ const KNOWN_ENUM_VALUES = new Set([
   'auto', 'lf', 'crlf',                            // LineEnding
   'add', 'remove',                                 // BodyBraces (+ preserve)
   'inline', 'expanded',                            // MethodBody (+ preserve)
+  'as_if',                                         // LoopBraces (+ preserve, add, remove)
+  'expression',                                    // LambdaBody (+ preserve)
 ]);
 
 describe('the option catalogue', () => {

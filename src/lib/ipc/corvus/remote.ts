@@ -11,6 +11,10 @@ export const listRemotes = (tabId: string) =>
 export const searchCommits = (tabId: string, query: SearchQuery) =>
   corvus<SearchResult[]>('search_commits', { tab_id: tabId, query });
 
+/** The typing errors a search in words (`? …`) was read past: `clineti` → `clienti`. */
+export const searchWordsRead = (text: string) =>
+  corvus<{ from: string; to: string }[]>('search_words_read', { text });
+
 /** Open the repository (or a specific commit/branch/tag) in the default browser.
  *  target: "repo" | "commit:{oid}" | "branch:{name}" | "tag:{name}" */
 export const openInBrowser = (tabId: string, target: string) =>

@@ -4,11 +4,9 @@
    * with its query and resources, or a plugin that registers them.
    */
   import { onMount } from 'svelte';
-  import { Boxes, Plus, X } from 'lucide-svelte';
-  import Button from '$lib/components/shared/ui/Button.svelte';
+  import { Boxes } from 'lucide-svelte';
   import FormField from '$lib/components/shared/ui/FormField.svelte';
   import FormSection from '$lib/components/shared/ui/FormSection.svelte';
-  import IconButton from '$lib/components/shared/ui/IconButton.svelte';
   import Input from '$lib/components/shared/ui/Input.svelte';
   import NumberStepper from '$lib/components/shared/ui/NumberStepper.svelte';
   import Select from '$lib/components/shared/ui/Select.svelte';
@@ -16,6 +14,7 @@
   import { createGeneratorSession, type GeneratorHost } from '$lib/stores/bennu/generator-session.svelte';
   import GeneratorShell from './GeneratorShell.svelte';
   import StringListEditor from './StringListEditor.svelte';
+  import FieldRows from './FieldRows.svelte';
 
   interface Field { name: string; ty: string }
   interface Options {
@@ -64,21 +63,15 @@
 
     {#if data || o.kind === 'state'}
       <FormSection label={o.kind === 'state' ? 'Variants' : 'Fields'}>
-        {#each o.fields as f, i (i)}
-          <div class="bv-row" class:single={o.kind === 'state'}>
-            <Input size="sm" block placeholder={o.kind === 'state' ? 'variant' : 'name'} ariaLabel={`Field ${i + 1} name`} bind:value={f.name} />
-            {#if o.kind !== 'state'}
-              <Input size="sm" block placeholder="f32" ariaLabel={`Field ${i + 1} type`} bind:value={f.ty} />
-            {/if}
-            <IconButton tooltip="Remove" size={12} onclick={() => (o.fields = o.fields.filter((_, n) => n !== i))}><X size={12} /></IconButton>
-          </div>
-        {/each}
-        <div>
-          <Button variant="ghost" size="sm" onclick={() => (o.fields = [...o.fields, { name: '', ty: 'f32' }])}>
-            {#snippet iconStart()}<Plus size={12} />{/snippet}
-            {o.kind === 'state' ? 'Variant' : 'Field'}
-          </Button>
-        </div>
+        <FieldRows
+          bind:items={o.fields}
+          typed={o.kind !== 'state'}
+          namePlaceholder={o.kind === 'state' ? 'variant' : 'name'}
+          typePlaceholder="f32"
+          defaultType="f32"
+          addLabel={o.kind === 'state' ? 'Variant' : 'Field'}
+          ariaLabel={o.kind === 'state' ? 'Variant' : 'Field'}
+        />
       </FormSection>
     {/if}
 
@@ -111,8 +104,3 @@
     {/if}
   {/snippet}
 </GeneratorShell>
-
-<style>
-  .bv-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px; align-items: center; }
-  .bv-row.single { grid-template-columns: minmax(0, 1fr) auto; }
-</style>

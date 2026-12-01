@@ -24,11 +24,12 @@ pub use crate::quick_fix::{fixes_for, Fix};
 
 // The Java formatter — re-indentation and whitespace tidying, as line-range edits.
 pub use crate::format::{
-    detect::{detect_style, Detection},
+    detect::{detect_style, Detection, Evidence, Undecided},
     editorconfig::editorconfig_style,
-    format_edits, format_range, format_source,
+    format_edits, format_range, format_source, format_source_checked,
     imports::organize_imports,
-    AnnotationPlacement, BraceStyle, FormatStyle, LineEnding, StaticImports, WrapPolicy,
+    Formatted,
+    AnnotationPlacement, BraceStyle, FormatStyle, LambdaBody, LineEnding, LoopBraces, StaticImports, WrapPolicy,
 };
 
 // The accessor a field does not have yet — the text a completion candidate inserts.

@@ -17,6 +17,7 @@
   import { bennuFormatStyleStore } from '$lib/stores/bennu/format-style.svelte';
   import { projectStore } from '$lib/stores/bennu/project.svelte';
   import { FORMAT_GROUPS, optionsOf, type FormatGroupId } from '../format-options';
+  import { sampleForGroup } from '../format-sample';
   import FormatDetectionResult from './FormatDetectionResult.svelte';
   import FormatOptionRow from './FormatOptionRow.svelte';
   import FormatPreview from './FormatPreview.svelte';
@@ -25,6 +26,12 @@
 
   let group = $state<FormatGroupId>('indentation');
   let confirmReset = $state(false);
+
+  // Opening a group shows the snippet that group changes; the preview's tabs still pick any other.
+  function openGroup(id: FormatGroupId) {
+    group = id;
+    s.setSample(sampleForGroup(id));
+  }
 
   const groupTabs = FORMAT_GROUPS.map((g) => ({ id: g.id, label: g.label }));
   const current = $derived(FORMAT_GROUPS.find((g) => g.id === group) ?? FORMAT_GROUPS[0]);
@@ -84,8 +91,8 @@
       <FormatDetectionResult detection={s.detection} onapply={() => s.applyDetection()} ondismiss={() => s.dismissDetection()} />
     {/if}
 
-    <Tabs items={groupTabs} value={group} variant="pill" size="sm" overflow ariaLabel="Formatter option groups"
-          onSelect={(id) => (group = id as FormatGroupId)} />
+    <Tabs items={groupTabs} value={group} variant="pill" size="sm" scroll ariaLabel="Formatter option groups"
+          onSelect={(id) => openGroup(id as FormatGroupId)} />
 
     <div class="card">
       <div class="card-section-title"><Wand2 size={12} /> {current.label}</div>
@@ -107,7 +114,17 @@
   </div>
 
   <div class="fmt-preview">
-    <FormatPreview text={s.previewText} error={s.previewError} />
+    <FormatPreview
+      text={s.previewText}
+      error={s.previewError}
+      complete={s.previewComplete}
+      width={s.previewWidth}
+      sample={s.sampleId}
+      onsample={(id) => s.setSample(id)}
+      detection={s.previewingDetection}
+      projectDiffers={s.projectDiffers.length}
+      onshowproject={s.hasProject ? () => s.setScope('project') : undefined}
+    />
   </div>
 </div>
 </div>
@@ -137,14 +154,16 @@
     top: 0;
     z-index: 1;
     order: -1;
-    height: clamp(260px, 42vh, 380px);
+    height: clamp(320px, 50vh, 480px);
     margin-bottom: 12px;
     padding-bottom: 4px;
     background: var(--bg-base);
   }
 
+  /* Beside the options, the preview takes the larger share and the window's height: it is where the
+     effect of every row is read, and a 120-column margin needs room to be seen. */
   @container (min-width: 720px) {
-    .fmt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-    .fmt-preview { order: 0; height: min(560px, 75vh); margin-bottom: 0; }
+    .fmt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 16px; align-items: start; }
+    .fmt-preview { order: 0; height: calc(100vh - 170px); min-height: 420px; margin-bottom: 0; }
   }
 </style>

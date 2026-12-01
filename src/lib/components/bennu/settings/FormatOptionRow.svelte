@@ -95,7 +95,7 @@
               onchange={(v) => onchange(v)} ariaLabel={option.label} />
     {:else if option.kind === 'stringlist'}
       <div class="fo-list">
-        <TokenListInput values={value as string[]} onchange={(next) => onchange(next)}
+        <TokenListInput values={Array.isArray(value) ? (value as string[]) : []} onchange={(next) => onchange(next)}
                         placeholder={option.placeholder} suggestions={IMPORT_GROUP_SUGGESTIONS}
                         emptyMessage="No groups: every import is one block." ariaLabel={option.label} />
       </div>

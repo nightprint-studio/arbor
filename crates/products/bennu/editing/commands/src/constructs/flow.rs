@@ -12,7 +12,7 @@ const OR: &[&str] = &["o", "oppure", "altrimenti", "or", "else", "otherwise"];
 /// The words that ask to go over everything: `per ogni pagina`, `tutte le pagine`.
 const EACH: &[&str] = &["ogni", "tutte", "tutti", "scorri", "ciclo", "itera", "each", "every", "all", "loop", "iterate"];
 const TIMES: &[&str] = &["volte", "volta", "times", "tentativi", "attempts"];
-const CHECK: &[&str] = &["controlla", "verifica", "assicurati", "check", "ensure", "valida", "validate"];
+pub(super) const CHECK: &[&str] = &["controlla", "verifica", "assicurati", "check", "ensure", "valida", "validate"];
 
 fn asked(words: &[String], id: &str) -> bool {
     let e = Catalog::bennu().get(id);

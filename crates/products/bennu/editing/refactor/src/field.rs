@@ -179,6 +179,7 @@ pub fn introduce_field(root: Node<'_>, source: &str, start: usize, end: usize) -
         at: indent.len() + modifiers.len(),
         placeholder: TYPE_PLACEHOLDER.to_string(),
         need: TypeNeed::Required,
+        local: false,
     })))
 }
 

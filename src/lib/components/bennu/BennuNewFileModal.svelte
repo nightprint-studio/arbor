@@ -159,7 +159,9 @@
    * The whole dialog is driven from the name field: it holds focus the entire time, and the
    * kind list is steered from there with ↑/↓. This is IntelliJ's behaviour and it is the
    * reason the dialog needs no tabbing — you type the name, and if it isn't a class you
-   * arrow down to what it is. Enter creates from wherever you are.
+   * arrow down to what it is. Enter creates from wherever you are. The kind buttons are out of the
+   * Tab order for the same reason: they are for the mouse, the arrows are for the keyboard — and an
+   * Enter on a tabbed-to kind would create with the kind that was picked before it.
    */
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Enter') { e.preventDefault(); void create(); return; }
@@ -226,6 +228,7 @@
           <li>
             <button
               type="button"
+              tabindex="-1"
               class="nf-kind"
               class:nf-kind-on={!template && kind === k.value}
               role="option"
@@ -243,6 +246,7 @@
             <li>
               <button
                 type="button"
+                tabindex="-1"
                 class="nf-kind"
                 class:nf-kind-on={template === t.name}
                 role="option"

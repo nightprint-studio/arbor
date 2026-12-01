@@ -21,15 +21,8 @@ const NO_JPA: &str = "this project has no JPA on its classpath";
 /// Read from where the project's own types are rather than assumed to be `<root>/src/main/java`: a
 /// multi-module tree keeps its Java in a module folder, and a guess at the layout is how a file ended
 /// up in a folder that did not exist.
-fn source_root_for(file: &str, fqcn: &str) -> Option<String> {
-    let file = norm(file);
-    let dir = file.rsplit_once('/')?.0;
-    let package = fqcn.rsplit_once('.').map(|(p, _)| p.replace('.', "/")).unwrap_or_default();
-    if package.is_empty() {
-        return Some(dir.to_string());
-    }
-    let root = dir.strip_suffix(package.as_str())?.trim_end_matches('/');
-    (!root.is_empty()).then(|| root.to_string())
+pub(super) fn source_root_for(file: &str, fqcn: &str) -> Option<String> {
+    crate::packages::source_root_of(file, fqcn.rsplit_once('.').map_or("", |(p, _)| p))
 }
 
 // ── sources ─────────────────────────────────────────────────────────────────────────────

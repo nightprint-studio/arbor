@@ -59,8 +59,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::index_service::resolve_index_encoding;
 
+// Emmet for queries in Java: an abbreviation's expansion and completions at the caret.
+mod jpa_abbrev;
 // The Projection modal's three verbs: what is near, what a query holds, what would be written.
 mod jpa_projection;
+// Generate repository: its defaults, a derived method's signature, and the file through the template.
+pub(crate) mod jpa_repository;
 
 /// Directories never worth walking for framework config.
 const SKIP_DIRS: &[&str] = &["target", "node_modules", ".git", ".idea", ".arbor"];
@@ -1063,7 +1067,35 @@ fn with_file<T: Default>(
     args: &FileArgs,
     f: impl FnOnce(&ExtensionRegistry, &FileCtx<'_>) -> T,
 ) -> T {
-    let Some(slot) = FrameworkService::global().slot_for_file(&args.file) else {
+    with_slot(args, FrameworkService::global().slot_for_file(&args.file), f)
+}
+
+/// [`with_file`] for what only **reads** a buffer — its colours and its hover cards — which a class
+/// opened from a jar gets too.
+///
+/// A library view belongs to no project, so [`with_file`] answers nothing for it, and a repository
+/// from a dependency showed its `@Query` as one flat string. Its vantage point is the project on
+/// screen, whose frameworks are the ones that put the library on the classpath. Narrow on purpose:
+/// diagnostics, gutter counts, completions and toolbar actions stay off a file that cannot be
+/// edited and whose problems are not yours to fix.
+fn with_file_to_read<T: Default>(
+    args: &FileArgs,
+    f: impl FnOnce(&ExtensionRegistry, &FileCtx<'_>) -> T,
+) -> T {
+    let service = FrameworkService::global();
+    let slot = service.slot_for_file(&args.file).or_else(|| {
+        crate::index_service::library_view_of(&args.file)?;
+        service.slot(&crate::project::active_root()?)
+    });
+    with_slot(args, slot, f)
+}
+
+fn with_slot<T: Default>(
+    args: &FileArgs,
+    slot: Option<Arc<Slot>>,
+    f: impl FnOnce(&ExtensionRegistry, &FileCtx<'_>) -> T,
+) -> T {
+    let Some(slot) = slot else {
         return T::default();
     };
     if slot.registry.is_empty() {
@@ -1294,7 +1326,7 @@ pub fn intentions_for(
 /// Spans of framework syntax to colour (property placeholders, SpEL, path variables).
 #[arbor_rpc::handler]
 fn bennu_ext_highlights(_ctx: &BennuState, args: FileArgs) -> Result<Vec<ExtHighlight>, String> {
-    Ok(with_file(&args, |r, ctx| r.highlights(ctx)))
+    Ok(with_file_to_read(&args, |r, ctx| r.highlights(ctx)))
 }
 
 /// Framework diagnostics for a file, on their own (the editor gets these merged into
@@ -1321,7 +1353,7 @@ fn bennu_ext_navigate(_ctx: &BennuState, args: FileArgs) -> Result<Vec<ExtTarget
 #[arbor_rpc::handler]
 fn bennu_ext_hover(_ctx: &BennuState, args: FileArgs) -> Result<Option<ExtHover>, String> {
     let offset = args.offset;
-    Ok(with_file(&args, |r, ctx| r.hover(ctx, offset)))
+    Ok(with_file_to_read(&args, |r, ctx| r.hover(ctx, offset)))
 }
 
 /// Framework completion candidates at a caret (property keys, bean names, classes).
@@ -1878,9 +1910,22 @@ pub struct JpaGenerateArgs {
     pub kind: String,
     /// The entity, by fully-qualified or simple name.
     pub entity: String,
-    /// For `repository`: the base interface to extend. Defaults to `JpaRepository`.
+    /// For `repository`: the base interface to extend. Defaults to the one the project's
+    /// repositories extend most.
     #[serde(default)]
     pub base: Option<String>,
+    /// For `repository`: its package. Defaults to the one the project's convention gives.
+    #[serde(default)]
+    pub package: Option<String>,
+    /// For `repository`: extend `JpaSpecificationExecutor` too.
+    #[serde(default)]
+    pub specification: bool,
+    /// For `repository`: annotate it `@Repository`.
+    #[serde(default)]
+    pub annotate: bool,
+    /// For `repository`: derived query methods, by name.
+    #[serde(default)]
+    pub methods: Vec<String>,
     /// The name being given: the projection interface, the named query, the callback method.
     #[serde(default)]
     pub name: Option<String>,
@@ -2115,12 +2160,21 @@ fn bennu_jpa_generate(_ctx: &BennuState, args: JpaGenerateArgs) -> Result<JpaGen
     });
 
     let generated = match args.kind.as_str() {
-        "repository" => jpa::repository(
+        "repository" => jpa_repository::generate(
+            &args.root,
             &model,
             entity,
-            args.base.as_deref().unwrap_or("JpaRepository"),
+            &jpa::RepositoryOptions {
+                base: args.base.clone().unwrap_or_default(),
+                package: args.package.clone().unwrap_or_default(),
+                name: args.name.clone().unwrap_or_default(),
+                specification: args.specification,
+                annotate: args.annotate,
+                methods: args.methods.clone(),
+            },
             &source_root,
-        ),
+            &text_of,
+        )?,
         "projection" => jpa::projection(
             &model,
             entity,
@@ -2241,9 +2295,10 @@ fn bennu_jpa_generate(_ctx: &BennuState, args: JpaGenerateArgs) -> Result<JpaGen
     Ok(JpaGenerated {
         file: generated.file.map(|f| [f.path, f.content]),
         insertion: generated.insertion.map(|i| {
-            // A method that binds by `@Param` needs its import, or the file stops compiling.
+            // Every type the inserted code names and the file does not reach yet — `Optional`, `Page`,
+            // `@Param`, an enum of the entity's — or the file stops compiling.
             let imports = text_of(&i.file)
-                .and_then(|source| jpa::param_import(&source, &i.text))
+                .and_then(|source| jpa::inserted_imports(&model, Some(entity), &source, &i.text, &|f: &str| text_of(f)))
                 .map(|(offset, text)| vec![JpaInsertionPart { offset, text }])
                 .unwrap_or_default();
             JpaInsertion { file: i.file, offset: i.offset, text: i.text, imports }

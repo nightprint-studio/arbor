@@ -58,7 +58,8 @@
   });
 
   function onUrlKey(e: KeyboardEvent) {
-    if (e.key !== 'Enter') return;
+    // A bare Enter fetches; Ctrl/Cmd+Enter is the dialog's Generate and must reach it.
+    if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     e.stopPropagation();
     void source.fetchFromUrl();

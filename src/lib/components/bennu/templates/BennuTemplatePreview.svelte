@@ -85,7 +85,8 @@
   const needsConfig = $derived(kind === 'config-class');
   /** A postfix template renders on a sample value; an open Java file only lends it a class and a package. */
   const isPostfix = $derived(kind === 'postfix');
-  const needsClass = $derived(kind !== 'new-file' && !needsConfig && !isPostfix);
+  /** An entity renders on a sample, named like a New file: what it is made of comes from a table, not a class. */
+  const needsClass = $derived(kind !== 'new-file' && kind !== 'entity' && !needsConfig && !isPostfix);
   const configTabs = $derived(projectStore.openFilePaths.filter((p) => isSpringConfigFile(p)));
   /** The configuration file to render from: the one chosen, else the last one opened. */
   const configFile = $derived(chosenConfig ?? configTabs[configTabs.length - 1] ?? null);

@@ -22,5 +22,7 @@ bennu-complete = { path = "../../editing/complete" }
 # whether a native `@Query` is SQL at all. Only the parser — no driver, no connection, nothing of Picus's
 # backend — so the dependency is one grammar and the byte ranges it reports.
 picus-parse = { path = "../../../picus/parse" }
+# Emmet for queries in Java: the abbreviation language, resolved against a schema read from the entities.
+arbor-sql-abbrev = { path = "../../../../foundation/sql-abbrev" }
 
 serde = { workspace = true }

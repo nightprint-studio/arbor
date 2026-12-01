@@ -14,6 +14,8 @@ import { bennuAssistantStore } from '$lib/stores/bennu/assistant.svelte';
 import { bennuUiStore } from '$lib/stores/bennu/ui.svelte';
 import { projectStore } from '$lib/stores/bennu/project.svelte';
 import { vocabularyFor } from '$lib/components/bennu/assistant/assistant-voice';
+import { bennuCommandsStore } from '$lib/stores/bennu/commands.svelte';
+import { toastStore } from '$lib/feedback/stores/toasts.svelte';
 
 function createBennuVoiceStore() {
   let overlayOpen = $state(false);
@@ -49,6 +51,16 @@ function createBennuVoiceStore() {
   }
 
   async function onTranscript(t: VoiceTranscript, target: VoiceTarget) {
+    // a dictated short command (`avvisami quando finisce la build`): typed into the field at the caret, read there
+    if (target === 'command') {
+      if (t.error === 'cancelled') return;
+      if (t.error || t.silent || !t.text.trim()) {
+        toastStore.show(t.error ? `Voice: ${t.error}` : 'Voice: no speech was heard', 'info');
+        return;
+      }
+      bennuCommandsStore.open(t.text.trim().replace(/[.!]$/, ''));
+      return;
+    }
     if (target !== 'overlay') return;
     if (t.error === 'cancelled') return;
     if (t.error) { problem = t.error; return; }
@@ -87,6 +99,17 @@ function createBennuVoiceStore() {
       problem = null;
       overlayOpen = overlayWanted();
       if (!(await voiceStore.startListening(reason, 'overlay'))) problem = voiceStore.error ?? 'The microphone could not be started.';
+    },
+
+    /** Dictate a short command: pressed again (or silence) ends it, and what was said opens in the field at the caret. */
+    async dictateCommand() {
+      if (voiceStore.listening) {
+        await voiceStore.stopListening();
+        return;
+      }
+      if (voiceStore.busy) return;
+      await prepare();
+      if (!(await voiceStore.startListening('toggle', 'command'))) toastStore.show(voiceStore.error ?? 'The microphone could not be started.', 'error');
     },
 
     /** The talk key was released (or the toggle pressed again). */

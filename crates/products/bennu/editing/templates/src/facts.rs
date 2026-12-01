@@ -80,7 +80,8 @@ pub struct StyleFacts {
     /// Locals are declared with `var`. True only when that is the preference **and** the project is on Java 10
     /// or later; `style.local(type)` writes `val` instead where both are true.
     pub local_var: bool,
-    /// A switch that yields a value is written as an arrow-style switch expression.
+    /// A switch is written in the arrow style (`case X ->`). True only when that is the preference **and** the
+    /// project is on Java 14 or later, where the arrow form compiles.
     pub switch_with_return: bool,
     /// A single-line body has a space inside its braces: `{ return x; }`.
     pub space_in_braces: bool,

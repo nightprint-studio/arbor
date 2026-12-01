@@ -49,6 +49,11 @@
   <dd>Inside a key attribute, from the bundles, with each key's text beside it.</dd>
   <dt>A missing key</dt>
   <dd>A key <strong>no bundle declares</strong> is underlined where it is written.</dd>
+  <dt>A value not translated</dt>
+  <dd>In an Italian or English bundle (<code>messages_it.properties</code>, <code>messages_en_GB.properties</code>), a key whose
+    value reads clearly as the other language — <code>login.help=Forgot your password?</code> in the Italian file — is a
+    warning on the key. Only clear cases: two words of the other language at least and few of the locale's own, so
+    Italian text with <i>email</i> or <i>password</i> in it, a code, a number or a single word say nothing.</dd>
 </dl>
 
 <h2>The Messages panel</h2>

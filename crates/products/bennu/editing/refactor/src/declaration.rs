@@ -209,6 +209,7 @@ pub fn from_var(root: Node<'_>, source: &str, start: usize, end: usize) -> Outco
         placeholder: TYPE_PLACEHOLDER.to_string(),
         // Writing `var` back where `var` already is would report success and change nothing.
         need: TypeNeed::Required,
+        local: false,
     })))
 }
 

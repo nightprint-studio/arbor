@@ -11,7 +11,7 @@
    * deletes (after a confirmation), `N` creates one. In the editor `Ctrl+Enter` saves and `Esc` goes back.
    */
   import { CalendarClock, MessageSquare, Pencil, Play, Plus, Trash2 } from 'lucide-svelte';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import ConfirmModal from '$lib/components/shared/ConfirmModal.svelte';
   import Modal from '$lib/components/shared/Modal.svelte';
   import ModalFooter from '$lib/components/shared/ModalFooter.svelte';
@@ -48,17 +48,25 @@
   let saving = $state(false);
   let list = $state<HTMLElement | undefined>(undefined);
 
-  // The form is (re)loaded whenever the editor opens on something.
+  // The form is (re)loaded whenever the editor opens on something — and only then. Built on a plain object and
+  // assigned untracked: an effect that writes `form` and then reads it (`form.action`) is rescheduled by Svelte, and
+  // since every run assigns a NEW object the loop never settled (effect_update_depth_exceeded). With the scheduler
+  // stuck, only native controls kept working — no dropdown, no Esc, no close button. Untracked, it also stops a change
+  // of the form's action from resetting the whole form.
   $effect(() => {
     const e = editing;
     if (e === null) return;
-    if (e === 'new') {
-      form = blankForm(Date.now(), store.seedForNew);
-      if (!adapter.actions.includes(form.action)) form.action = adapter.actions[0];
-    } else {
-      form = formFromJob(e);
-    }
-    formError = null;
+    untrack(() => {
+      let next: ScheduleForm;
+      if (e === 'new') {
+        next = blankForm(Date.now(), store.seedForNew);
+        if (!adapter.actions.includes(next.action)) next.action = adapter.actions[0];
+      } else {
+        next = formFromJob(e);
+      }
+      form = next;
+      formError = null;
+    });
   });
 
   async function save() {

@@ -59,6 +59,7 @@ mod mcp;
 mod native_menu;
 mod setup;
 mod window;
+mod watch;
 
 pub use app_state::AppState;
 

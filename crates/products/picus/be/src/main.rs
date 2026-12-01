@@ -80,6 +80,9 @@ mod reconcile;
 mod destinations;
 // The three abbreviations the two engines spell differently — merge, alter, loop.
 mod abbrev_render;
+// `? clienti di Milano` — a request in Italian or English, written as SQL against the schema.
+mod nl_did;
+mod nl_sql;
 // Writing a result grid's changed cells back — the one place Picus issues DML the
 // user did not read first, which is why it refuses more than it accepts.
 mod edits;
@@ -167,6 +170,10 @@ fn main() {
     );
 
     watchdog::spawn(Arc::clone(&state), &app.runtime_handle());
+
+    // The inflected-form dictionaries behind `?` lines: built on a thread of their own, so the first
+    // question asked does not wait for them.
+    arbor_phrase::prelude::warm_up();
 
     // The method routing, declared as the inventory of `#[handler]`s this binary
     // links. `inventory("")` covers them all — picus-be links only its own handlers.

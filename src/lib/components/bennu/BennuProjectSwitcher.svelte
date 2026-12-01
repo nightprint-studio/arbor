@@ -16,8 +16,11 @@
    * server in memory (asked of the backend). Everything else, including a workspace member that
    * was only restored in the background, is "Go to project…", which searches.
    *
-   * Motion is opacity and transform only — no blur, which WebView2 pays for on every frame.
+   * The stage sits on a LiquidGlass surface: the editor behind it shows through, bent at the edges,
+   * instead of being dimmed away. That is the one place a `backdrop-filter` is allowed, on trial — see
+   * LiquidGlass. Everything else that moves is opacity and transform only.
    */
+  import LiquidGlass from '$lib/components/shared/ui/LiquidGlass.svelte';
   import Monogram from '$lib/components/shared/ui/Monogram.svelte';
   import Kbd from '$lib/components/shared/internal/Kbd.svelte';
   import { projectStore } from '$lib/stores/bennu/project.svelte';
@@ -74,6 +77,8 @@
 {#if projectSwitcherStore.open}
   <div class="ps-scrim">
     <div class="ps-stage" role="dialog" aria-label="Switch project" tabindex="-1">
+      <LiquidGlass radius={32} sweep={projectSwitcherStore.index}>
+      <div class="ps-panel">
       <!-- The selected project, large. Keyed by the selection so each Tab lands it with a small pop. -->
       {#key projectSwitcherStore.index}
         <div class="ps-hero" style:--ws={showWorkspace && selected ? wsColorVar(selected.colorIdx) : 'var(--accent)'}>
@@ -140,6 +145,8 @@
         <span class="ps-hint"><Kbd keys={['Esc']} size="sm" /> cancel</span>
         <span class="ps-hint">release <Kbd keys={['Ctrl']} size="sm" /> to switch</span>
       </div>
+      </div>
+      </LiquidGlass>
     </div>
   </div>
 {/if}
@@ -148,15 +155,18 @@
   .ps-scrim {
     position: fixed; inset: 0; z-index: 1000;
     display: flex; align-items: center; justify-content: center;
-    /* A dimmed vignette, not a blur: blurring what is behind costs the compositor a pass per frame on
-       WebView2. The editor stays readable at the edges and goes quiet where the stage is. */
-    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.58) 70%, rgba(0, 0, 0, 0.46) 100%);
+    /* Only a light vignette: the glass is the separation now, and it needs the editor visible behind it
+       to have anything to bend. */
+    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.18) 0%, rgba(0, 0, 0, 0.32) 100%);
     animation: ps-fade 160ms ease both;
   }
   .ps-stage {
     max-width: min(760px, calc(100vw - 48px)); max-height: 90vh;
-    display: flex; flex-direction: column; align-items: center;
     animation: ps-rise 260ms cubic-bezier(0.18, 0.9, 0.25, 1.05) both;
+  }
+  .ps-panel {
+    display: flex; flex-direction: column; align-items: center;
+    padding: 18px 28px 20px; min-width: min(460px, calc(100vw - 48px));
   }
 
   /* The selected project: a large mark, a ring around it, two dots circling. Transform and opacity only. */

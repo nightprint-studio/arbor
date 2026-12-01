@@ -151,6 +151,9 @@ export interface BennuSettingsSnapshot {
   useLombokVal: boolean;
   entityLombok: boolean;
   entityFluent: boolean;
+  entityConstructors: EntityConstructors;
+  entityBuilder: boolean;
+  entityEquals: EntityEquals;
   useLocalVar: boolean;
   switchWithReturn: boolean;
   spaceInBraces: boolean;
@@ -172,6 +175,11 @@ export interface BennuSettingsSnapshot {
 
 /** What a generated Rust item is declared as. */
 export type RustVisibility = 'pub' | 'pub(crate)' | 'private';
+/** The constructors a generated entity declares: none written (JPA's implicit no-args one) or one
+ *  taking every column — with the protected no-args one JPA then needs. */
+export type EntityConstructors = 'default' | 'all-args';
+/** What a generated entity's equals/hashCode compare: nothing written (identity) or its id fields. */
+export type EntityEquals = 'none' | 'id';
 
 /** How a generated Rust function reports failure. */
 export type RustErrorStyle = 'anyhow' | 'thiserror' | 'std';
@@ -229,6 +237,9 @@ const DEFAULTS: BennuSettingsSnapshot = {
   useLombokVal: false,
   entityLombok: false,
   entityFluent: false,
+  entityConstructors: 'default',
+  entityBuilder: false,
+  entityEquals: 'none',
   useLocalVar: false,
   switchWithReturn: true,
   spaceInBraces: false,
@@ -299,6 +310,9 @@ function createSettingsStore() {
   let mybatisSplices = $state<string[]>([]);
   const normalizeRoot = (root: string) => root.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   let entityFluent = $state(DEFAULTS.entityFluent);
+  let entityConstructors = $state<EntityConstructors>(DEFAULTS.entityConstructors);
+  let entityBuilder = $state(DEFAULTS.entityBuilder);
+  let entityEquals = $state<EntityEquals>(DEFAULTS.entityEquals);
   let useLocalVar = $state(DEFAULTS.useLocalVar);
   let switchWithReturn = $state(DEFAULTS.switchWithReturn);
   let spaceInBraces = $state(DEFAULTS.spaceInBraces);
@@ -347,7 +361,7 @@ function createSettingsStore() {
       autoPopup, popupDelayMs, caseSensitive, importCensus, autoImport,
       foldingEnabled, foldBlockComments, foldImports, foldSqlNestedQueries,
       javaBlankLines, javaIndentCaseBody,
-      finalParams, useLombokVal, entityLombok, entityFluent, useLocalVar, switchWithReturn, spaceInBraces, blankLineBetweenMembers,
+      finalParams, useLombokVal, entityLombok, entityFluent, entityConstructors, entityBuilder, entityEquals, useLocalVar, switchWithReturn, spaceInBraces, blankLineBetweenMembers,
       rustVisibility, rustDerives, rustDocComments, rustErrorStyle, rustSelfInImpl,
       defaultEncoding, rebuildIndexOnOpen, excludedDirs, askChip,
     };
@@ -419,6 +433,9 @@ function createSettingsStore() {
         java_lombok_val: useLombokVal,
         java_entity_lombok: entityLombok,
         java_entity_fluent: entityFluent,
+        java_entity_constructors: entityConstructors,
+        java_entity_builder: entityBuilder,
+        java_entity_equals: entityEquals,
         picus_bindings: picusBindings,
         mybatis_splices: mybatisSplices,
         java_local_var: useLocalVar,
@@ -587,6 +604,15 @@ function createSettingsStore() {
     /** Generated accessors are fluent (`name()` / `name(v)` returning `this`). */
     get entityFluent() { return entityFluent; },
     setEntityFluent(v: boolean) { entityFluent = v; void persistConfigBacked(); },
+    /** The constructors a generated entity declares — see `EntityConstructors`. */
+    get entityConstructors() { return entityConstructors; },
+    setEntityConstructors(v: EntityConstructors) { entityConstructors = v; void persistConfigBacked(); },
+    /** A generated entity carries Lombok's `@Builder` (Lombok accessors only). */
+    get entityBuilder() { return entityBuilder; },
+    setEntityBuilder(v: boolean) { entityBuilder = v; void persistConfigBacked(); },
+    /** What a generated entity's equals/hashCode compare — see `EntityEquals`. */
+    get entityEquals() { return entityEquals; },
+    setEntityEquals(v: EntityEquals) { entityEquals = v; void persistConfigBacked(); },
     /** What each MyBatis `${name}` of `root` stands for, as `[name, value]` pairs. */
     mybatisSplicesFor(root: string): [string, string][] {
       const key = normalizeRoot(root);
@@ -755,6 +781,9 @@ function createSettingsStore() {
         useLombokVal = cfg.java_lombok_val ?? DEFAULTS.useLombokVal;
         entityLombok = cfg.java_entity_lombok ?? DEFAULTS.entityLombok;
         entityFluent = cfg.java_entity_fluent ?? DEFAULTS.entityFluent;
+        entityConstructors = cfg.java_entity_constructors === 'all-args' ? 'all-args' : 'default';
+        entityBuilder = cfg.java_entity_builder ?? DEFAULTS.entityBuilder;
+        entityEquals = cfg.java_entity_equals === 'id' ? 'id' : 'none';
         picusBindings = cfg.picus_bindings ?? [];
         mybatisSplices = cfg.mybatis_splices ?? [];
         useLocalVar = cfg.java_local_var ?? DEFAULTS.useLocalVar;
@@ -838,6 +867,9 @@ function createSettingsStore() {
       useLombokVal = DEFAULTS.useLombokVal;
       entityLombok = DEFAULTS.entityLombok;
       entityFluent = DEFAULTS.entityFluent;
+      entityConstructors = DEFAULTS.entityConstructors;
+      entityBuilder = DEFAULTS.entityBuilder;
+      entityEquals = DEFAULTS.entityEquals;
       useLocalVar = DEFAULTS.useLocalVar;
       switchWithReturn = DEFAULTS.switchWithReturn;
       spaceInBraces = DEFAULTS.spaceInBraces;

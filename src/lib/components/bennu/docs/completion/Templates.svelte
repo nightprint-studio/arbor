@@ -51,7 +51,7 @@
 </ul>
 <p>
   <code>iter</code> is the one that <em>reads the surrounding code</em>: it loops over the nearest array or <code>Iterable</code> local or parameter
-  in scope, with the element type and a name spelled the project's way (<code>var</code> from Java 10). It is offered only where such a variable
+  in scope, with the element type and a name spelled the project's way, declared as Code Style says. It is offered only where such a variable
   exists, at the start of a statement, and its row says which variable it loops over.
 </p>
 <Callout variant="info" title="What is deliberately missing">
@@ -94,12 +94,17 @@
 <table>
   <thead><tr><th>Template</th><th>Below</th><th>From</th></tr></thead>
   <tbody>
-    <tr><td><code>.var</code>, <code>.for</code>, <code>.twr</code></td><td>the declared type, <code>Order order</code></td><td>Java 10: <code>var order</code></td></tr>
+    <tr><td><code>.var</code>, <code>.for</code>, <code>.twr</code></td><td>the declared type, <code>Order order</code></td><td>Java 10: <code>var order</code>, when <em>Use var for locals</em> is on</td></tr>
     <tr><td><code>.inst</code></td><td><code>instanceof</code> and a cast into a local</td><td>Java 16: a type pattern</td></tr>
     <tr><td><code>.ifpe</code></td><td><code>if (…isPresent()) … else …</code></td><td>Java 9: <code>ifPresentOrElse</code></td></tr>
     <tr><td><code>.stream</code> on an <code>Optional</code></td><td><code>map(Stream::of).orElseGet(Stream::empty)</code></td><td>Java 9: not listed, <code>stream()</code> is its member</td></tr>
   </tbody>
 </table>
+<p>
+  A local they declare is written as <strong>Settings → Java → Code Style</strong> says, like every template's: Lombok's <code>val</code>
+  where it is chosen and the project has Lombok (never in a <code>try</code> header), <code>var</code> where it is chosen and the level has it,
+  the type otherwise — <code>final</code> in front when generated locals are final.
+</p>
 <p>
   An expression that does work is never written twice: where the older form needs the value in two places, <code>repo.findById(id).ifget</code>
   declares a local for it first, and <code>.fori</code>, whose bound runs on every iteration, is not offered on a call. Templates with no equivalent

@@ -57,7 +57,11 @@ pub fn catch_variable_at(
         return None;
     }
     let in_file = taken::declared_in_file(&all, source);
-    let spelled = spell(CAUGHT.to_string(), &NameContext { kind: DeclarationKind::Local, declared_in_file: &in_file });
+    // `e` is one word, spelled alike in every convention: only the file's names as a whole are passed.
+    let spelled = spell(
+        CAUGHT.to_string(),
+        &NameContext { kind: DeclarationKind::Local, declared_in_file: &in_file, same_kind_in_file: &[] },
+    );
     let name = unclaimed(spelled, &taken::declared_names(&all, source, after, after));
     Some(DeclarationName { name, typed_start: offset, typed_end: offset })
 }

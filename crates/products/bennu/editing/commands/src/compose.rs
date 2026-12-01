@@ -116,8 +116,11 @@ pub fn method_name(steps: &[Step]) -> String {
         _ => "find",
     };
     let by: Vec<String> = first.params.iter().filter(|(t, _)| t != "Pageable").map(|(_, n)| capital(n)).collect();
-    let plural = if matches!(first.action, Some(Action::Exists)) { "" } else { "s" };
-    let mut name = format!("{verb}{}{}{plural}", first.values.concat(), first.entity);
+    // the subject in the plural, the one way every crate makes it (`Messages`, `Clienti`, `Children`) — in the singular for
+    // a call that gives one (`findMessageById` for an `Optional<Message>`) or says whether one exists
+    let one = matches!(first.action, Some(Action::Exists)) || crate::templates::returns_many(&first.ret) == Some(false) && first.action == Some(Action::Find);
+    let subject = if one { first.entity.clone() } else { arbor_phrase::prelude::plural_name(&first.entity) };
+    let mut name = format!("{verb}{}{subject}", first.values.concat());
     if !by.is_empty() {
         name.push_str(&format!("By{}", by.join("And")));
     }
@@ -173,7 +176,15 @@ fn part_with_fixes(decls: &Decls, templates: &Templates, ctx: &Ctx, words: &[Str
                     let why = format!("«{}» non è un valore conosciuto. I codici non si correggono: potrebbe essere un codice nuovo", words[at]);
                     return (Part::Silent(Silent::with_chips(why, "Intendevi?", options, words[at].clone()), None), fixes);
                 }
-                Fix::None => return (Part::Silent(s, None), fixes),
+                // no project word is near it: one may be another form of the same word (`uomini` for `uomo`)
+                Fix::None => match crate::fuzzy::by_lemma(decls, &words[at]) {
+                    Some(to) => {
+                        why.push(reason(format!("«{}» letto come «{to}», la stessa parola", words[at]), 0.85));
+                        fixes.push((words[at].clone(), to.clone()));
+                        words[at] = to;
+                    }
+                    None => return (Part::Silent(s, None), fixes),
+                },
             },
             Part::Code(mut step) => {
                 why.append(&mut step.why);
@@ -205,6 +216,8 @@ const KNOWN_TYPES: &[(&str, &str)] = &[
     ("Objects", "java.util.Objects"),
     ("BigDecimal", "java.math.BigDecimal"),
     ("LocalDate", "java.time.LocalDate"),
+    ("YearMonth", "java.time.YearMonth"),
+    ("DayOfWeek", "java.time.DayOfWeek"),
     ("LocalDateTime", "java.time.LocalDateTime"),
     ("PageRequest", "org.springframework.data.domain.PageRequest"),
 ];
@@ -313,6 +326,17 @@ pub fn annotate(decls: &Decls, ctx: &Ctx, words: &[String], fixes: &[(String, St
             if classes.iter().any(|c| c.fields.iter().any(|(_, n)| names(w, n))) {
                 return Word::new(w, "field", "");
             }
+            // a field said roughly, as the reading of the code takes it: a synonym or the start of one of its words (`tipo`
+            // for `tipologiaComunicazione`), or the starts of its words run together (`tipocomunicazione`, `tipcom`)
+            let rough = |n: &String| {
+                crate::words::subwords(n).iter().any(|p| crate::words::names_roughly(w, p))
+                    || (w.chars().count() >= 5 && arbor_phrase::prelude::names_identifier(w, n))
+            };
+            if w.chars().count() >= 3 && !w.chars().any(|c| c.is_ascii_digit()) {
+                if let Some((_, n)) = classes.iter().flat_map(|c| c.fields.iter()).find(|(_, n)| rough(n)) {
+                    return Word::new(w, "field", n.clone());
+                }
+            }
             if len == 2 {
                 return Word::new(w, "value", "");
             }
@@ -351,7 +375,8 @@ pub(crate) fn injection(scope: &Scope, t: &str, n: &str) -> (String, Vec<Insert>
     if !lombok && scope.field_injection.is_none() {
         match scope.constructors.as_slice() {
             [c] if c.assigns_params => {
-                let param = render("inject.constructor.param", &[("type", t), ("name", n)]);
+                let typed = format!("{}{t}", scope.style.final_keyword());
+                let param = render("inject.constructor.param", &[("type", &typed), ("name", n)]);
                 edits.push(Insert { at: c.params_close, text: format!("{}{param}", if c.has_params { ", " } else { "" }) });
                 edits.push(Insert { at: c.body_end, text: format!("\n{}{}", c.statement_indent, render("inject.constructor.assign", &[("name", n)])) });
                 why.push(reason(format!("{n} aggiunto anche al costruttore, come gli altri"), 0.95));
@@ -366,7 +391,7 @@ pub(crate) fn injection(scope: &Scope, t: &str, n: &str) -> (String, Vec<Insert>
 
 /// A code command: one expression, several statements, or a whole method.
 pub fn code(decls: &Decls, templates: &Templates, scope: &Scope, text_words: &[String], habits: &dyn Habits, statement: bool, site: Site) -> (Outcome, Vec<(String, String)>) {
-    let ctx = Ctx { class: scope.class.clone(), fields: scope.fields.clone(), vars: scope.vars.clone(), var_words: scope.var_words.clone() };
+    let ctx = Ctx::of(&scope);
     let (asked, words) = method_request(text_words);
     if asked && words.is_empty() {
         return (Outcome::Silent(Silent::plain("un metodo, ma niente dice cosa fa")), Vec::new());
@@ -381,7 +406,10 @@ pub fn code(decls: &Decls, templates: &Templates, scope: &Scope, text_words: &[S
     let many = parts.len() > 1;
     for (n, part) in parts.iter().enumerate() {
         let label = |what: String| if many { format!("istruzione {} («{}»): {what}", n + 1, part.join(" ")) } else { what };
-        let (got, fixes) = part_with_fixes(decls, templates, &scope_ctx, part, habits, mode, vocab, site);
+        // the type the caret's place wants is the last statement's, and only where the code is written at the caret
+        let wants = n + 1 == parts.len() && !method;
+        let part_ctx = if wants { scope_ctx.clone() } else { Ctx { expected: None, ..scope_ctx.clone() } };
+        let (got, fixes) = part_with_fixes(decls, templates, &part_ctx, part, habits, mode, vocab, site);
         all_fixes.extend(fixes);
         let mut step = match got {
             Part::Code(step) => step,
@@ -415,7 +443,7 @@ pub fn code(decls: &Decls, templates: &Templates, scope: &Scope, text_words: &[S
             // a field's name is taken too: a local of that name would hide it
             let taken: Vec<(String, String)> = scope_ctx.vars.iter().chain(&scope_ctx.fields).cloned().collect();
             let name = variable_for(&step, habits, &taken);
-            lines.push(render("statement.declare", &[("type", &step.ret), ("name", &name), ("expr", &expr)]));
+            lines.push(render("statement.declare", &[("type", &ctx.local(&step.ret)), ("name", &name), ("expr", &expr)]));
             scope_ctx.vars.push((step.ret.clone(), name));
         }
         steps.push(step);
@@ -435,7 +463,7 @@ pub fn code(decls: &Decls, templates: &Templates, scope: &Scope, text_words: &[S
             }
         }
         let ret = steps.last().map_or(String::new(), |s| if s.ret.is_empty() { "void".into() } else { s.ret.clone() });
-        let params: Vec<String> = params.iter().map(|(t, n)| render("member.param", &[("type", t), ("name", n)])).collect();
+        let params: Vec<String> = params.iter().map(|(t, n)| render("member.param", &[("type", &ctx.param_type(t)), ("name", n)])).collect();
         let body: Vec<String> = lines.iter().map(|l| format!("    {l}")).collect();
         render("member.method", &[("type", &ret), ("name", &method_name(&steps)), ("params", &params.join(", ")), ("body", &body.join("\n"))])
     } else {

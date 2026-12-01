@@ -18,8 +18,8 @@ use bennu_complete::prelude::{match_tier, MatchCase};
 use bennu_intentions::prelude::insert_import_edit;
 use bennu_java::prelude::{
     declared_variable_names, extract_symbols, infer_receiver_type, postfix_expansions, postfix_indent_unit,
-    postfix_shape, postfix_subject_start, supertype_names, PostfixContext, PostfixExpansion, PostfixSubject,
-    TypeRef, TypeResolver,
+    postfix_shape, postfix_subject_start, supertype_names, JavaCodeStyle, PostfixContext, PostfixExpansion,
+    PostfixSubject, TypeRef, TypeResolver,
 };
 use bennu_naming::prelude::Convention;
 use bennu_proto::prelude::{CompletionItem, SnippetStop, SourceEdit};
@@ -137,11 +137,12 @@ pub(crate) fn postfix_completions(
     resolver: &dyn TypeResolver,
     level: Option<u32>,
     naming: Option<Convention>,
+    style: JavaCodeStyle,
     case: MatchCase,
 ) -> Vec<CompletionItem> {
     let Some(site) = postfix_site(source, caret, resolver, naming) else { return Vec::new() };
     let unit = postfix_indent_unit(source);
-    let ctx = PostfixContext { level: level.unwrap_or(POSTFIX_LEGACY_LEVEL), unit: &unit };
+    let ctx = PostfixContext { level: level.unwrap_or(POSTFIX_LEGACY_LEVEL), unit: &unit, style };
     let wanted = |name: &str| match_tier(name, &site.typed, case).is_some();
     let package = package_of(source);
     postfix_expansions(&site.subject, &ctx, &wanted)
@@ -299,11 +300,13 @@ mod tests {
 
     #[test]
     fn imports_that_land_on_one_line_are_one_insertion() {
-        let imports = ["java.util.Arrays".to_string(), "java.util.Objects".to_string()];
+        // Both sort before `java.util.List`, so both are inserted at the same place. (Imports go in
+        // alphabetical order: `java.util.Objects` would land after it, as an edit of its own.)
+        let imports = ["java.util.Arrays".to_string(), "java.util.Collections".to_string()];
         let edits = import_edits("/p/A.java", SOURCE, Some("com.acme"), &imports);
         assert_eq!(edits.len(), 1, "{edits:?}");
         assert!(edits[0].new_text.contains("import java.util.Arrays;"));
-        assert!(edits[0].new_text.contains("import java.util.Objects;"));
+        assert!(edits[0].new_text.contains("import java.util.Collections;"));
     }
 
     #[test]

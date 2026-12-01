@@ -91,9 +91,13 @@ implies. A starting point, not a migration: no dialect is chosen and no back-fil
 `not null` added to a populated table. It exists because the field and the column are one decision
 made in two places, and the second place is usually a file somebody writes later from memory.
 
-Where a generated repository goes is *read off the repositories that exist* rather than assumed —
-"where do repositories live" is a convention every codebase settles differently, and guessing wrong
-puts the file in the wrong package every single time.
+A repository is planned rather than written ([`repository_gen`](src/repository_gen.rs)): its package,
+base, id type, derived methods (each name parsed and resolved against the entity, so a method that
+would fail at start-up is refused) and imports, for the backend to lay out with the project's
+`repository` template. Where it goes is *read off the repositories that exist* rather than assumed —
+as a relation to the entity's package (beside it, a sibling, one central package), because "where do
+repositories live" is a convention every codebase settles differently, and guessing wrong puts the
+file in the wrong package every single time.
 
 ## Public API
 

@@ -29,6 +29,7 @@
 //! parameter and the assignment as well would assign a `final` twice — a new compile error in place
 //! of the old one.
 
+use bennu_java::prelude::JavaCodeStyle;
 use tree_sitter::Node;
 
 use crate::body::{
@@ -81,6 +82,7 @@ pub fn final_field_fixes(
     source: &str,
     offset: usize,
     blanks: &[(usize, usize)],
+    style: &JavaCodeStyle,
 ) -> Option<FinalFieldFixes> {
     if blanks.is_empty() || offset > source.len() {
         return None;
@@ -111,11 +113,11 @@ pub fn final_field_fixes(
     if !is_static {
         // An enum's constants are its constructor's callers: a new parameter breaks every one of them.
         if is_class {
-            let edits = add_constructor_parameters(&type_decl, &body, source, std::slice::from_ref(&chosen));
+            let edits = add_constructor_parameters(&type_decl, &body, source, std::slice::from_ref(&chosen), style);
             push_fix(&mut fixes, "add-constructor-parameter", "Add constructor parameter", edits, None);
             let all = instance_blanks(&body, source, blanks);
             if all.len() > 1 {
-                let edits = add_constructor_parameters(&type_decl, &body, source, &all);
+                let edits = add_constructor_parameters(&type_decl, &body, source, &all, style);
                 push_fix(
                     &mut fixes,
                     "add-constructor-parameters",
@@ -250,16 +252,17 @@ fn add_constructor_parameters(
     body: &Node<'_>,
     source: &str,
     fields: &[BlankField],
+    style: &JavaCodeStyle,
 ) -> Vec<RefactorEdit> {
     let assignments: Vec<String> = fields.iter().map(|f| format!("this.{0} = {0};", f.name)).collect();
     let ctors = constructors_of(body);
     if ctors.is_empty() {
-        let params = fields.iter().map(|f| format!("{} {}", f.ty, f.name)).collect::<Vec<_>>().join(", ");
+        let params = fields.iter().map(|f| style.param(&f.ty, &f.name)).collect::<Vec<_>>().join(", ");
         return new_constructor(type_decl, body, source, &params, &assignments).into_iter().collect();
     }
     let mut edits = Vec::new();
     for ctor in ctors.iter().filter(|c| !delegates_to_this(c, source)) {
-        edits.extend(parameter_edit(ctor, source, fields));
+        edits.extend(parameter_edit(ctor, source, fields, style));
         edits.extend(append_statements(ctor, source, &assignments));
     }
     edits
@@ -287,13 +290,13 @@ fn initialize_in_constructors(
 
 /// The parameters `fields` add to `ctor` — only the ones it has no parameter of that name for, and
 /// before a varargs parameter, which has to stay last.
-fn parameter_edit(ctor: &Node<'_>, source: &str, fields: &[BlankField]) -> Option<RefactorEdit> {
+fn parameter_edit(ctor: &Node<'_>, source: &str, fields: &[BlankField], style: &JavaCodeStyle) -> Option<RefactorEdit> {
     let params = ctor.child_by_field_name("parameters")?;
     let taken = declared_names(params, source);
     let missing: Vec<String> = fields
         .iter()
         .filter(|f| !taken.contains(&f.name))
-        .map(|f| format!("{} {}", f.ty, f.name))
+        .map(|f| style.param(&f.ty, &f.name))
         .collect();
     if missing.is_empty() {
         return None;
@@ -410,8 +413,23 @@ mod tests {
     }
 
     fn fixes_at(src: &str, caret: usize, names: &[&str]) -> Option<FinalFieldFixes> {
+        fixes_in_style(src, caret, names, &JavaCodeStyle::default())
+    }
+
+    fn fixes_in_style(src: &str, caret: usize, names: &[&str], style: &JavaCodeStyle) -> Option<FinalFieldFixes> {
         let tree = parse_java(src).unwrap();
-        final_field_fixes(tree.root_node(), src, caret, &blanks(src, names))
+        final_field_fixes(tree.root_node(), src, caret, &blanks(src, names), style)
+    }
+
+    /// Code Style's `final` parameters reach the constructor the fix writes or extends.
+    #[test]
+    fn constructor_parameters_follow_the_code_style() {
+        let finals = JavaCodeStyle { final_params: true, ..JavaCodeStyle::default() };
+        let src = "class A {\n    private final String name;\n}\n";
+        let fixes = fixes_in_style(src, src.find("name;").unwrap(), &["name"], &finals).expect("fixes");
+        let fix = fixes.fixes.iter().find(|f| f.id == "add-constructor-parameter").expect("offered");
+        let out = apply(src, &fix.edits);
+        assert!(out.contains("A(final String name) {"), "{out}");
     }
 
     fn ids(src: &str, caret: usize, names: &[&str]) -> Vec<String> {

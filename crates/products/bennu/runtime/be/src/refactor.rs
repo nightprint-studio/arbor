@@ -96,7 +96,8 @@ pub(crate) fn bennu_refactorings(
     if !is_java(&args.file) {
         return Ok(Vec::new());
     }
-    let mut offers: Vec<RefactorOffer> = refactorings_at(&args.source, args.start, args.end)
+    // The rows only: what a plan writes is computed again, with the code style, once one is picked.
+    let mut offers: Vec<RefactorOffer> = refactorings_at(&args.source, args.start, args.end, &Default::default())
         .into_iter()
         .map(|outcome| match outcome {
             Ok(plan) => RefactorOffer {
@@ -176,7 +177,13 @@ pub(crate) fn bennu_refactor_plan(
     // check that follows, and a string typed in the wrong place here would refuse every instance
     // member for a reason that has nothing to do with what was asked.
     let outcome = if args.target.is_empty() {
-        plan_for(&args.id, &args.source, args.start, args.end)
+        plan_for(
+            &args.id,
+            &args.source,
+            args.start,
+            args.end,
+            &crate::templates_facts::java_style_of_file(&args.file),
+        )
             .ok_or_else(|| format!("`{}` no longer applies here", args.id))?
     } else {
         bennu_refactor::prelude::move_member_plan(
@@ -216,7 +223,10 @@ pub(crate) fn bennu_refactor_plan(
 
     if let Some(slot) = plan.type_slot.clone() {
         use bennu_intel::prelude::Declarable;
+        use bennu_java::prelude::LOMBOK_VAL;
         use bennu_refactor::prelude::TypeNeed;
+        // An extracted local is declared as Settings › Java › Code Style says — see `TypeSlot::declaration`.
+        let style = crate::templates_facts::java_style_of_file(&args.file);
         match crate::index_service::IndexService::global().infer_type_detail(
             &args.file,
             &args.source,
@@ -224,8 +234,14 @@ pub(crate) fn bennu_refactor_plan(
             slot.end,
         ) {
             Declarable::Writable(written, needed) => {
-                plan.fill_type(&written);
-                imports = needed;
+                let declared = slot.declaration(&style, Some(&written));
+                plan.fill_type(&declared);
+                // The type's imports only where the type is what got written.
+                imports = match declared.as_str() {
+                    "val" => vec![LOMBOK_VAL.to_string()],
+                    d if d.ends_with(written.as_str()) => needed,
+                    _ => Vec::new(),
+                };
             }
             // A type WAS inferred and is not one a declaration may carry — `void`, a type variable,
             // a captured wildcard flattened to `Object`. Both kinds of requirement refuse here: for
@@ -244,8 +260,15 @@ pub(crate) fn bennu_refactor_plan(
                 return Err(unnameable(&args.source, &slot))
             }
             // The plan stands and carries `var`; the caller is told, because an editor that writes
-            // `var` into a Java 8 project without saying so is worse than one that declines.
-            _ => plan.type_slot = None,
+            // `var` into a Java 8 project without saying so is worse than one that declines. A local
+            // still takes the code style's spelling of it: `final var`, or Lombok's `val`.
+            _ => {
+                let declared = slot.declaration(&style, None);
+                if declared == "val" {
+                    imports = vec![LOMBOK_VAL.to_string()];
+                }
+                plan.fill_type(&declared);
+            }
         }
     }
 
@@ -775,8 +798,12 @@ fn bennu_create_class(_ctx: &BennuState, args: CreateClassArgs) -> Result<String
     }
     let package = package_of(&args.source);
     let body = new_type_source(package.as_deref(), missing.keyword, &missing.name);
-    std::fs::write(&target, body).map_err(|e| format!("could not write {}: {e}", target.display()))?;
-    Ok(target.display().to_string())
+    std::fs::write(&target, &body).map_err(|e| format!("could not write {}: {e}", target.display()))?;
+    let path = target.display().to_string();
+    // The type the quick fix was for must resolve NOW — the file that named it is still red otherwise,
+    // and Go-to-Class does not know it yet.
+    crate::index_service::IndexService::global().patch_files(&[(path.replace('\\', "/"), Some(body))]);
+    Ok(path)
 }
 
 /// The package a Java source declares, if it declares one.

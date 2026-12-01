@@ -42,3 +42,16 @@ export async function getFileCommitPatchByPath(file: string, commit: string): Pr
   await ensureBackend('corvus');
   return corvus<string>('file_commit_patch_by_path', { file, commit });
 }
+
+/** How the saved `file` differs from its version on `rev` (a branch, tag or commit), as unified-diff text: empty when
+ *  they are the same. */
+export async function getFileDiffWithRefByPath(file: string, rev: string): Promise<string> {
+  await ensureBackend('corvus');
+  return corvus<string>('file_diff_with_ref_by_path', { file, rev });
+}
+
+/** Commits that added or removed `text` in `file` (`git log -S`), newest first: where a name came in. */
+export async function getPickaxeByPath(file: string, text: string, limit?: number): Promise<FileHistoryEntry[]> {
+  await ensureBackend('corvus');
+  return corvus<FileHistoryEntry[]>('pickaxe_by_path', { file, text, limit });
+}

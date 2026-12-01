@@ -165,6 +165,16 @@ pub struct ActionHit {
     pub arg: Option<String>,
 }
 
+/// One thing found: what it is, a line more about it, and where it is declared.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FoundItem {
+    pub label: String,
+    pub detail: String,
+    pub file: String,
+    /// 1-based; `None` opens the file at its top.
+    pub line: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Silent {
     pub why: String,
@@ -199,6 +209,20 @@ pub enum Outcome {
     /// A question about the IDE answered from its documentation: the sections that answer, best first; ↵ opens the one
     /// picked in the docs panel.
     Docs { hits: Vec<crate::docs::DocHit>, why: Vec<Reason> },
+    /// `ancora`, `di nuovo`, `again`: the window runs its last command again.
+    Repeat { why: Vec<Reason> },
+    /// A question only the project's index can answer (endpoints, forms, history): the backend turns it into `Found`
+    /// (or an action), never sent to the window as it is.
+    Lookup { lookup: crate::lookups::Lookup, why: Vec<Reason> },
+    /// What the project has that answers a question: ↑↓ pick, ↵ opens it where it is declared.
+    Found { title: String, items: Vec<FoundItem>, why: Vec<Reason> },
+    /// Several actions run in order on ↵ (`formatta, ottimizza gli import e poi esegui i test`); `save_as`, when the command
+    /// named the sequence, is the rule line that keeps it as a macro.
+    /// Each step waits for the one before when that one starts a process, and runs only when its condition holds;
+    /// `save_global` keeps the macro in the profile's rules rather than the project's.
+    Steps { steps: Vec<crate::steps::Step>, save_as: Option<String>, save_global: bool, why: Vec<Reason> },
+    /// Something to wait for and what to do then (`avvisami quando finisce la clean install`); ↵ starts watching.
+    Watch { plan: crate::watches::WatchPlan, why: Vec<Reason> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

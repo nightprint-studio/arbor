@@ -118,6 +118,20 @@ impl ClassNameIndex {
         self.insert(simple.to_string(), fqn.to_string());
     }
 
+    /// Take one project type back out — a class that was renamed, moved to another package or
+    /// deleted. The simple name stays a project name only while another project type still has it.
+    /// Call [`finalize`](Self::finalize) after the batch, as after adding.
+    pub fn remove_fqn(&mut self, simple: &str, fqn: &str) {
+        let Some(v) = self.by_simple.get_mut(simple) else { return };
+        if let Ok(pos) = v.binary_search_by(|f| f.as_str().cmp(fqn)) {
+            v.remove(pos);
+        }
+        if v.is_empty() {
+            self.by_simple.remove(simple);
+            self.project.remove(simple);
+        }
+    }
+
     fn insert(&mut self, simple: String, fqn: String) {
         let v = self.by_simple.entry(simple).or_default();
         if let Err(pos) = v.binary_search(&fqn) {
@@ -258,6 +272,20 @@ impl ClassNameIndex {
     /// Case-insensitive on the typed part, because a package segment is lower case and the letter
     /// you are unsure about is never the one you are looking for.
     pub fn segments_under(&self, qualifier: &str, typed: &str, limit: usize) -> Vec<Segment> {
+        self.segments_under_where(qualifier, typed, limit, &mut |_| true)
+    }
+
+    /// [`segments_under`](Self::segments_under), keeping only what leads to a class `keep` accepts
+    /// (dotted FQN): a class row when it is accepted, a package row when at least one class beneath
+    /// it is. What lets a module's completion leave out the packages of a module it does not depend
+    /// on. `keep` is asked in order and stops at the first class it accepts under a package.
+    pub fn segments_under_where(
+        &self,
+        qualifier: &str,
+        typed: &str,
+        limit: usize,
+        keep: &mut dyn FnMut(&str) -> bool,
+    ) -> Vec<Segment> {
         let mut out = Vec::new();
         let lower = typed.to_ascii_lowercase();
         let mut i = self.sorted_fqns.partition_point(|f| f.as_str() < qualifier);
@@ -274,9 +302,13 @@ impl ClassNameIndex {
                 f.starts_with(&span) && matches!(f.as_bytes().get(span.len()), None | Some(b'.'))
             });
             let fqn = self.sorted_fqns[i].clone();
+            let span_range = i..next.max(i + 1);
             i = next.max(i + 1);
             if seg.is_empty() || (!lower.is_empty() && !seg.to_ascii_lowercase().starts_with(&lower))
             {
+                continue;
+            }
+            if !self.sorted_fqns[span_range].iter().any(|f| keep(f)) {
                 continue;
             }
             out.push(Segment { fqn: leaf.then_some(fqn), name: seg, is_class: leaf });
@@ -377,6 +409,42 @@ mod tests {
             idx.candidates("List"),
             &["com.acme.List".to_string(), "java.util.List".to_string()]
         );
+    }
+
+    #[test]
+    fn a_moved_project_type_leaves_its_old_package_and_keeps_the_libraries_name() {
+        let mut idx = ClassNameIndex::new();
+        idx.add_binary("java/util/List");
+        idx.add_fqn("List", "com.acme.List");
+        idx.add_fqn("Audit", "com.acme.old.Audit");
+        idx.finalize();
+        // `com.acme.old.Audit` moved to `com.acme.ann`; `com.acme.List` was deleted.
+        idx.remove_fqn("Audit", "com.acme.old.Audit");
+        idx.add_fqn("Audit", "com.acme.ann.Audit");
+        idx.remove_fqn("List", "com.acme.List");
+        idx.finalize();
+        assert_eq!(idx.candidates("Audit"), &["com.acme.ann.Audit".to_string()]);
+        assert_eq!(idx.candidates("List"), &["java.util.List".to_string()]);
+        assert_eq!(idx.matches_for_prefix("Aud", 5), ["Audit"]);
+        assert!(!idx.all_fqns().contains(&"com.acme.old.Audit".to_string()));
+    }
+
+    /// A package with nothing the caller keeps is not offered; one with a single kept class is.
+    #[test]
+    fn a_package_only_hidden_classes_live_in_is_not_offered() {
+        let mut idx = ClassNameIndex::new();
+        idx.add_binaries([
+            "com/acme/core/Order".to_string(),
+            "com/acme/web/Page".to_string(),
+            "com/acme/web/Form".to_string(),
+        ]);
+        idx.finalize();
+        let names = |keep: &mut dyn FnMut(&str) -> bool| -> Vec<String> {
+            idx.segments_under_where("com.acme.", "", 10, keep).into_iter().map(|s| s.name).collect()
+        };
+        assert_eq!(names(&mut |_| true), ["core", "web"]);
+        assert_eq!(names(&mut |f| !f.starts_with("com.acme.web.")), ["core"]);
+        assert_eq!(names(&mut |f| f != "com.acme.web.Page"), ["core", "web"], "Form keeps the package");
     }
 
     #[test]

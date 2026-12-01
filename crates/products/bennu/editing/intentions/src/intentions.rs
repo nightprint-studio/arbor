@@ -28,8 +28,9 @@ fn offer(id: &str, label: &str, e: Edit) -> Offer {
     Offer { id: id.to_string(), label: label.to_string(), start: e.start, end: e.end, replacement: e.replacement }
 }
 
-/// Every intention applicable at byte `offset` in `source`, in a stable order.
-pub fn intentions_at(source: &str, offset: usize) -> Vec<Offer> {
+/// Every intention applicable at byte `offset` in `source`, in a stable order. `blank_line_between_members`
+/// is the Code Style's, for an intention that writes members (the interface getters).
+pub fn intentions_at(source: &str, offset: usize, blank_line_between_members: bool) -> Vec<Offer> {
     let mut out = Vec::new();
 
     if let Some(rw) = parameterize_log_call(source, offset) {
@@ -60,10 +61,10 @@ pub fn intentions_at(source: &str, offset: usize) -> Vec<Offer> {
         out.push(offer("simplify-negated-cmp", "Simplify negated comparison", e));
     }
     // an interface whose fields were meant as its accessors: the abstract getters, or default ones keeping the values
-    if let Some(e) = fields_to_getters(source, offset, false) {
+    if let Some(e) = fields_to_getters(source, offset, false, blank_line_between_members) {
         out.push(offer(INTERFACE_GETTERS, "Convert the interface's fields to getters", e));
     }
-    if let Some(e) = fields_to_getters(source, offset, true) {
+    if let Some(e) = fields_to_getters(source, offset, true, blank_line_between_members) {
         out.push(offer(INTERFACE_DEFAULT_GETTERS, "Convert the interface's fields to default getters", e));
     }
 
@@ -77,7 +78,7 @@ mod tests {
     #[test]
     fn aggregates_the_applicable_intention() {
         let src = "if (list.size() == 0) {";
-        let offers = intentions_at(src, src.find("size").unwrap());
+        let offers = intentions_at(src, src.find("size").unwrap(), false);
         assert_eq!(offers.len(), 1);
         assert_eq!(offers[0].id, "simplify-isempty");
         let o = &offers[0];
@@ -87,20 +88,20 @@ mod tests {
 
     #[test]
     fn nothing_applies_off_a_plain_statement() {
-        assert!(intentions_at("int x = 1;", 4).is_empty());
+        assert!(intentions_at("int x = 1;", 4, false).is_empty());
     }
 
     #[test]
     fn an_interface_with_fields_offers_both_getter_forms() {
         let src = "interface Plico {\n    String nome;\n}";
-        let ids: Vec<String> = intentions_at(src, src.find("nome").unwrap()).into_iter().map(|o| o.id).collect();
+        let ids: Vec<String> = intentions_at(src, src.find("nome").unwrap(), false).into_iter().map(|o| o.id).collect();
         assert_eq!(ids, [INTERFACE_GETTERS, INTERFACE_DEFAULT_GETTERS]);
     }
 
     #[test]
     fn np_equals_still_flows_through() {
         let src = r#"if (s.equals("x")) {"#;
-        let offers = intentions_at(src, src.find("equals").unwrap());
+        let offers = intentions_at(src, src.find("equals").unwrap(), false);
         assert!(offers.iter().any(|o| o.id == "np-equals"));
     }
 }

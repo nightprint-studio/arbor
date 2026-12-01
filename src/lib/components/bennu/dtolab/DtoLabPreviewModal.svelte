@@ -42,17 +42,26 @@
     return root && path.startsWith(root) ? path.slice(root.length).replace(/^[\\/]/, '') : path;
   }
 
-  function onWindowKeydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-      e.preventDefault();
-      void lab.apply();
-    }
+  /** Never while a regeneration is under way: the preview on screen is about to be replaced, and
+   *  applying it would write tests for the class that was picked before. */
+  function apply() {
+    if (lab.generating || lab.applying) return;
+    void lab.apply();
   }
+
+  // The body has nothing to type in — a read-only preview — so the caret goes to the button that
+  // does what the dialog is for. Otherwise the Modal lands on Cancel, and an Enter from habit drops
+  // the tests.
+  let applyEl = $state<HTMLButtonElement | undefined>(undefined);
+  let focusedApply = false;
+  $effect(() => {
+    if (focusedApply || !preview || !applyEl) return;
+    focusedApply = true;
+    queueMicrotask(() => applyEl?.focus());
+  });
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
-
-<Modal onClose={close} width="860px" height="640px" padBody={false} ariaLabel="Generated tests">
+<Modal onClose={close} width="860px" height="640px" padBody={false} ariaLabel="Generated tests" onSubmit={apply}>
   {#snippet header()}
     <ModalHeader onClose={close}>
       <Wand2 size={14} />
@@ -113,7 +122,7 @@
       <span class="hint">Nothing is written until you apply — Ctrl+Enter</span>
       <div class="buttons">
         <Button variant="ghost" onclick={close}>Cancel</Button>
-        <Button variant="primary" loading={lab.applying || lab.generating} onclick={() => void lab.apply()}>
+        <Button variant="primary" bind:element={applyEl} loading={lab.applying || lab.generating} onclick={apply}>
           {preview?.exists ? 'Add the tests' : 'Create the file'}
         </Button>
       </div>

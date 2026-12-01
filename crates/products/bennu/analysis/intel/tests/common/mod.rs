@@ -371,6 +371,7 @@ impl Project {
             offset,
             Default::default(),
             Some(&self.completion_resolver),
+            &Default::default(),
         )
     }
 
@@ -381,6 +382,7 @@ impl Project {
             offset,
             Default::default(),
             Some(&self.completion_resolver),
+            &Default::default(),
         )
     }
 
@@ -399,6 +401,7 @@ impl Project {
             &self.completion_resolver,
             None,
             None,
+            Default::default(),
             Default::default(),
         )
     }

@@ -45,7 +45,8 @@ fn read(root: &str) -> TemplateFacts {
         lombok_val: config.java_lombok_val && project.version_of("org.projectlombok:lombok").is_some(),
         // A level not known yet (`0`) is not 10: `var` in a Java 8 project is a compile error, a type is not.
         local_var: config.java_local_var && project.java >= 10,
-        switch_with_return: config.java_switch_with_return,
+        // The arrow form is Java 14: before it, the colon form compiles and the arrow does not.
+        switch_with_return: config.java_switch_with_return && project.java >= 14,
         space_in_braces: config.java_space_in_braces,
         blank_line_between_members: config.java_blank_line_between_members,
         rust: RustStyleFacts {
@@ -79,4 +80,26 @@ pub(crate) fn facts_of_file(file: &str) -> TemplateFacts {
         .root_for_file(file)
         .map(|root| facts_at(&root, file))
         .unwrap_or_default()
+}
+
+/// How generated Java is written in `file`'s project — what every quick fix, refactoring and postfix
+/// template applies, gated like the templates' `style` (`val` only with Lombok, `var` only from Java 10).
+///
+/// Read through [`facts_for`]'s cache and not [`facts_of_file`]: completion asks on keystrokes, and the
+/// naming half of the facts is not needed here. Outside any project the choices stand as made, minus
+/// the two a project has to allow.
+pub(crate) fn java_style_of_file(file: &str) -> bennu_java::prelude::JavaCodeStyle {
+    if let Some(root) = IndexService::global().root_for_file(file) {
+        return facts_for(&root).style.java();
+    }
+    let config = bennu_core::config::load();
+    bennu_java::prelude::JavaCodeStyle {
+        final_params: config.java_final_params,
+        lombok_val: false,
+        local_var: false,
+        // no level to tell whether the arrow form compiles: the colon form always does
+        switch_with_return: false,
+        space_in_braces: config.java_space_in_braces,
+        blank_line_between_members: config.java_blank_line_between_members,
+    }
 }

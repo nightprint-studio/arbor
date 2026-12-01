@@ -7,6 +7,7 @@ use super::body::Body;
 use super::shape::ValueShape;
 use super::{loops, optional};
 use super::{Expansion, PostfixContext, Subject, Written};
+use crate::code_style::JavaCodeStyle;
 
 type Build = fn(&Subject, &PostfixContext<'_>) -> Option<Body>;
 
@@ -90,20 +91,33 @@ fn condition(subject: &Subject) -> Option<&str> {
     value(subject).filter(|(_, shape)| shape.boolean).map(|(text, _)| text)
 }
 
-/// The declaration keyword: `var` where the module has it, the written type where it does not.
+/// The code style as this module can write it: `var` only where its level has it, whatever the
+/// project's level says.
+fn local_style(ctx: &PostfixContext<'_>) -> JavaCodeStyle {
+    JavaCodeStyle { local_var: ctx.style.local_var && ctx.level >= 10, ..ctx.style }
+}
+
+/// What a local an expansion declares is declared with — Settings › Java › Code Style: Lombok's
+/// `val`, `var`, or the written type, `final` when locals are. The type's imports only where the
+/// type is what gets written.
 pub(crate) fn declared(body: Body, ty: &Written, ctx: &PostfixContext<'_>) -> Body {
-    match ctx.level >= 10 {
-        true => body.push("var"),
-        false => body.push(&ty.text).imports_of(ty),
+    let style = local_style(ctx);
+    let body = body.push(&style.local(&ty.text));
+    match style.local_import() {
+        Some(val) => body.import(val),
+        None if style.local_var => body,
+        None => body.imports_of(ty),
     }
 }
 
 /// What [`declared`] writes, for a detail.
-pub(crate) fn shown<'a>(ty: &'a Written, ctx: &PostfixContext<'_>) -> &'a str {
-    match ctx.level >= 10 {
-        true => "var",
-        false => &ty.text,
-    }
+pub(crate) fn shown(ty: &Written, ctx: &PostfixContext<'_>) -> String {
+    local_style(ctx).local(&ty.text)
+}
+
+/// `ctx` for a try-with-resources header: Lombok's `val` is for locals and `for` loops only.
+fn without_val<'a>(ctx: &PostfixContext<'a>) -> PostfixContext<'a> {
+    PostfixContext { style: JavaCodeStyle { lombok_val: false, ..ctx.style }, ..*ctx }
 }
 
 fn declare_var(s: &Subject, c: &PostfixContext<'_>) -> Option<Body> {
@@ -219,6 +233,7 @@ fn try_with_resources(s: &Subject, c: &PostfixContext<'_>) -> Option<Body> {
     if !v.closeable || c.level < 7 {
         return None;
     }
+    let c = &without_val(c);
     let detail = format!("try ({} {} = …) {{ … }}", shown(&v.ty, c), v.name);
     let body = declared(Body::new(detail).push("try ("), &v.ty, c);
     Some(body.push(" ").stop(&v.name, 1).push(" = ").push(e).push(")").block(c.unit))

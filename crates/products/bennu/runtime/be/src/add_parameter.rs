@@ -72,6 +72,7 @@ fn bennu_add_parameter_plan(
         default_value,
         before: args.before,
         overload: args.overload,
+        final_modifier: final_style(&args.file),
     };
     let plan = IndexService::global().plan_add_parameter(
         &args.file,
@@ -104,6 +105,12 @@ fn bennu_add_parameter_for_call(
 ) -> Result<Vec<RenameEdit>, String> {
     let plan = IndexService::global().add_parameter_for_call(&args.file, &args.source, args.start)?;
     Ok(plan.plan.files.into_iter().flat_map(|f| f.edits).map(wire_edit).collect())
+}
+
+/// Whether a new parameter of a method in `file` is declared `final` — Settings › Java › Code Style,
+/// *Final generated params and locals*. Read per plan, so a change applies to the next one.
+pub(crate) fn final_style(file: &str) -> bool {
+    crate::templates_facts::java_style_of_file(file).final_params
 }
 
 /// Whether `offset` is in a method declaration's signature — its modifiers, return type, name,

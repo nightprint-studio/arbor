@@ -9,8 +9,12 @@ description  = "Short commands typed in the editor (`lista messaggi bozza`, `apr
 
 [dependencies]
 serde       = { workspace = true }
+serde_json  = { workspace = true }
 bennu-java  = { path = "../../analysis/java" }
+# Time spans, recency and numbers in words: the reading every request-in-words shares.
+arbor-phrase = { path = "../../../../foundation/phrase" }
+# A sentence that waits for something (`avvisami quando finisce la clean install`) is read into a watch, in its own shape.
+arbor-watch  = { path = "../../../../platform/watch" }
 tree-sitter = "0.25"
 
 [dev-dependencies]
-serde_json = { workspace = true }

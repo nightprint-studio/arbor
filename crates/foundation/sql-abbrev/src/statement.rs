@@ -49,23 +49,156 @@ pub struct ColumnRef {
 pub struct JoinCondition {
     pub left: ColumnRef,
     pub right: ColumnRef,
+    /// Equality for a foreign key; whatever the user wrote in `@[…]`.
+    #[serde(default)]
+    pub op: Operator,
 }
 
-/// How one table attaches to another. Always an inner join, always read from a
-/// foreign key — this crate never invents a join condition.
+/// Which rows a join keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JoinKind {
+    /// `>` — only the rows that match.
+    #[default]
+    Inner,
+    /// `>?` — every row of the table already there, matched or not.
+    Left,
+}
+
+impl JoinKind {
+    pub fn keyword(self) -> &'static str {
+        match self {
+            JoinKind::Inner => "JOIN",
+            JoinKind::Left => "LEFT JOIN",
+        }
+    }
+}
+
+/// How one table attaches to another.
+///
+/// The column equalities in `on` come from a foreign key unless the user wrote them in `@[…]` —
+/// this crate never invents one. `filters` are the `@[col=value]` conditions the user added to the
+/// join itself, which on a left join is not the same as a `WHERE`: a `WHERE` would drop the
+/// unmatched rows the left join was written to keep.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Join {
     /// Index into `Statement::Select::tables` of the table being joined in.
     pub table: usize,
     /// Index into `Statement::Select::tables` of the table it attaches to.
     pub to: usize,
+    #[serde(default)]
+    pub kind: JoinKind,
     pub on: Vec<JoinCondition>,
+    /// Extra conditions of the `ON`, with a value on the right (`@[attivo=1]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filters: Vec<Predicate>,
+}
+
+/// An aggregate function of a `(...)` list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Aggregate {
+    Count,
+    Sum,
+    Avg,
+    Min,
+    Max,
+}
+
+impl Aggregate {
+    pub fn from_name(name: &str) -> Option<Aggregate> {
+        Some(match name.to_ascii_lowercase().as_str() {
+            "count" => Aggregate::Count,
+            "sum" => Aggregate::Sum,
+            "avg" => Aggregate::Avg,
+            "min" => Aggregate::Min,
+            "max" => Aggregate::Max,
+            _ => return None,
+        })
+    }
+
+    pub fn keyword(self) -> &'static str {
+        match self {
+            Aggregate::Count => "COUNT",
+            Aggregate::Sum => "SUM",
+            Aggregate::Avg => "AVG",
+            Aggregate::Min => "MIN",
+            Aggregate::Max => "MAX",
+        }
+    }
+
+    /// Every function, for a completion list.
+    pub const ALL: &'static [Aggregate] = &[Aggregate::Count, Aggregate::Sum, Aggregate::Avg, Aggregate::Min, Aggregate::Max];
+}
+
+/// What one entry of a `SELECT` list computes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SelectExpr {
+    Column { column: ColumnRef },
+    /// `column: None` is `*`, which only `COUNT` takes.
+    Aggregate {
+        func: Aggregate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        column: Option<ColumnRef>,
+        #[serde(default)]
+        distinct: bool,
+    },
+}
+
+/// One entry of a `SELECT` list, and what it is called.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectItem {
+    pub expr: SelectExpr,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+}
+
+impl SelectItem {
+    pub fn is_aggregate(&self) -> bool {
+        matches!(self.expr, SelectExpr::Aggregate { .. })
+    }
+
+    /// The kind of value it produces — a count is a number whatever it counts.
+    pub fn kind(&self) -> ValueKind {
+        match &self.expr {
+            SelectExpr::Column { column } => column.kind,
+            SelectExpr::Aggregate { func: Aggregate::Count | Aggregate::Sum | Aggregate::Avg, .. } => ValueKind::Number,
+            SelectExpr::Aggregate { column, .. } => column.as_ref().map_or(ValueKind::Other, |c| c.kind),
+        }
+    }
+}
+
+/// What a row is sorted by: a column, or an entry of the list by its alias.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum OrderTarget {
+    Column { column: ColumnRef },
+    Alias { alias: String },
+}
+
+/// One key of an `ORDER BY`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderKey {
+    pub target: OrderTarget,
+    #[serde(default)]
+    pub descending: bool,
+}
+
+/// A condition on an aggregate — what goes in `HAVING` (`[n>5]` where `n` is `count(*):n`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HavingCondition {
+    /// The entry of the select list it is about.
+    pub item: SelectItem,
+    pub op: Operator,
+    pub value: Value,
 }
 
 /// A comparison.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Operator {
+    #[default]
     Eq,
     NotEq,
     Lt,
@@ -174,12 +307,24 @@ impl Value {
         if KEYWORDS.contains(&text.to_ascii_uppercase().as_str()) {
             return false;
         }
+        // A bind parameter — `:stato`, `?`, `?1` — is filled in by whoever runs the statement.
+        if is_parameter(text) {
+            return false;
+        }
         match kind {
             ValueKind::Number => !is_plain_number(text),
             ValueKind::Boolean => !matches!(text.to_ascii_lowercase().as_str(), "true" | "false"),
             _ => true,
         }
     }
+}
+
+/// `:name`, `?` or `?1`: a placeholder the statement is run with, never a literal.
+pub fn is_parameter(text: &str) -> bool {
+    if let Some(name) = text.strip_prefix(':') {
+        return name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+    }
+    text.strip_prefix('?').is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// A decimal number with no exponent, no sign games and no spaces — conservative
@@ -248,11 +393,22 @@ pub struct ColumnChange {
 pub enum Statement {
     /// `tables[0]` is the root; `joins[i]` says how a later one attaches. An
     /// empty `columns` means `*`.
+    ///
+    /// `group_by` is never written by the user: with an aggregate in the list, every plain column
+    /// beside it is grouped on, which is the only reading that runs.
     Select {
         tables: Vec<TableRef>,
         joins: Vec<Join>,
-        columns: Vec<ColumnRef>,
+        columns: Vec<SelectItem>,
         predicates: Vec<Predicate>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        group_by: Vec<ColumnRef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        having: Vec<HavingCondition>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        order_by: Vec<OrderKey>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u64>,
     },
     /// Columns, and one entry per row of values for them.
     ///
@@ -369,6 +525,16 @@ mod tests {
         }
         for odd in ["1e5", "1.2.3", "+3", "0x1F", ".5", "5.", "1 2", ""] {
             assert!(Value::Bare(odd.into()).needs_quotes(ValueKind::Number), "{odd}");
+        }
+    }
+
+    #[test]
+    fn a_bind_parameter_is_never_quoted() {
+        for p in [":stato", ":id_cliente", "?", "?1", "?12"] {
+            assert!(!Value::Bare(p.into()).needs_quotes(ValueKind::Text), "{p}");
+        }
+        for not in [":", ":1x", "?a", "a:b"] {
+            assert!(Value::Bare(not.into()).needs_quotes(ValueKind::Text), "{not}");
         }
     }
 

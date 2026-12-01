@@ -519,8 +519,12 @@ const JDK_INDEX_SCHEMA: u32 = 2;
 ///
 /// The combined source is dropped first: it holds every jar open, and a second set beside it is what ran a 150-jar project out of
 /// file descriptors. With nothing to open as a block the combined source is kept, as it was.
+///
+/// One set of jars for the whole reactor, opened once (and shared in memory with any other open project
+/// that names the same jar); `modules` says which of them each module's files may see.
 fn shared_dep_input(
     jars: &[String],
+    modules: &[crate::dep_classpath::ModuleClasspath],
     source: Box<dyn bennu_classpath::prelude::ClassSource>,
     memo_path: PathBuf,
 ) -> bennu_query::prelude::DepInput {
@@ -530,7 +534,16 @@ fn shared_dep_input(
     }
     drop(source);
     let paths: Vec<PathBuf> = jars.iter().map(PathBuf::from).collect();
-    DepInput::Blocks(JarBlocks::open(&paths, &arbor_core::prelude::bennu_data_dir().join("jar-index")))
+    let scopes: Vec<(String, Vec<usize>)> = modules.iter().map(|m| (m.id.clone(), m.jars.clone())).collect();
+    DepInput::Blocks(JarBlocks::open_scoped(&paths, &arbor_core::prelude::bennu_data_dir().join("jar-index"), &scopes))
+}
+
+/// Which modules each module's sources may use the classes of, from the resolved build. `None` when
+/// the build did not say (a single module, or a resolver that cannot tell).
+fn module_graph(modules: &[crate::dep_classpath::ModuleClasspath]) -> Option<Arc<bennu_query::prelude::ModuleGraph>> {
+    (modules.len() > 1).then(|| {
+        Arc::new(bennu_query::prelude::ModuleGraph::new(modules.iter().map(|m| (m.id.clone(), m.sees.clone()))))
+    })
 }
 
 fn jdk_index_path(jdk_version: &str) -> Option<PathBuf> {
@@ -932,6 +945,14 @@ struct ProjectSlot {
     /// Set when a newer slot has replaced this one: the sweep running on it is for a build that no longer
     /// counts, so it stops and its results are dropped, and the newer slot's sweep takes the lock.
     sweep_stop: AtomicBool,
+    /// `.java` edits that arrived while the build was still running — the last text of each file.
+    ///
+    /// The build reads the sources once, at its start, and installs a provider and a reference engine
+    /// built from THAT text; a patch landing in between went to the empty placeholder (a no-op) or to
+    /// a provider about to be replaced. Typing during a first open, or during *Rebuild index*, was
+    /// therefore forgotten until the file was edited again. Held here and replayed once the build is
+    /// in place.
+    held_patches: Mutex<HashMap<PathBuf, Option<String>>>,
 }
 
 impl ProjectSlot {
@@ -1277,6 +1298,7 @@ impl IndexService {
             config_rebuild: ConfigRebuild::default(),
             sweep,
             sweep_stop: AtomicBool::new(false),
+            held_patches: Mutex::new(HashMap::new()),
         });
         self.slots.lock().unwrap_or_else(|p| p.into_inner()).insert(root_path.clone(), slot.clone());
 
@@ -1555,6 +1577,15 @@ impl IndexService {
             // boot for zero interactive benefit — completion / go-to don't depend on it, and per-file
             // diagnostics on open are served from (or lazily fill) the same cache regardless.
             slot.ready.store(true, Ordering::Relaxed);
+            // What was typed while this build ran is laid back on top of it — see `held_patches`.
+            // After `ready`, so the replay is not held again.
+            let held: Vec<(PathBuf, Option<String>)> =
+                std::mem::take(&mut *slot.held_patches.lock().unwrap_or_else(|p| p.into_inner())).into_iter().collect();
+            if !held.is_empty() {
+                eprintln!("bennu-be: replaying {} edit(s) made while {} was indexing", held.len(), root_path.display());
+                let batch: Vec<(PathBuf, Option<&str>)> = held.iter().map(|(p, t)| (p.clone(), t.as_deref())).collect();
+                svc.patch_java_files(&slot, &batch);
+            }
             emit_progress(&sink, &root_str, "ready", "end");
             card.closed();
 
@@ -1838,9 +1869,11 @@ impl IndexService {
             let g = slot.provider.read().unwrap_or_else(|p| p.into_inner());
             Arc::clone(&g)
         };
+        let _module = in_module_of(file);
         let prep = crate::perf::phase("completion", "level+naming");
         let level = level_of_file(&slot, file);
         let naming = crate::naming::declared_convention(file, bennu_naming::prelude::Target::Local);
+        let style = crate::templates_facts::java_style_of_file(file);
         drop(prep);
         let at = Position { file: file.to_string(), offset };
         let provider_phase = crate::perf::phase_with("completion", "provider", || file.to_string());
@@ -1848,7 +1881,7 @@ impl IndexService {
             .complete_at(
                 &at,
                 source,
-                CompletionOptions { census: import_census_enabled(), case, level, naming },
+                CompletionOptions { census: import_census_enabled(), case, level, naming, style },
             )
             .unwrap_or_default();
         drop(provider_phase);
@@ -1863,7 +1896,7 @@ impl IndexService {
                     .complete_at(
                         &Position { file: file.to_string(), offset: at_offset },
                         Some(widened),
-                        CompletionOptions { census: import_census_enabled(), case, level, naming },
+                        CompletionOptions { census: import_census_enabled(), case, level, naming, style },
                     )
                     .unwrap_or_default()
             });
@@ -2876,6 +2909,7 @@ impl IndexService {
     ) -> Option<bennu_intel::prelude::AddParameterPlan> {
         use bennu_intel::prelude::{Edit, EditReason, FileEdits};
         let slot = self.slot_for_file(file)?;
+        let _module = in_module_of(file);
         let mut plan = slot.semantics()?.add_parameter(file, source, offset, param, anchor)?;
         if plan.plan.blocked.is_some() {
             return Some(plan);
@@ -2889,7 +2923,7 @@ impl IndexService {
             if fqns.iter().any(|f| f.rsplit('.').next() == Some(simple.as_str())) {
                 continue;
             }
-            if let [only] = provider.import_candidates(&simple) {
+            if let [only] = provider.import_candidates(&simple).as_slice() {
                 fqns.push(only.clone());
             }
         }
@@ -2972,6 +3006,7 @@ impl IndexService {
             type_text,
             before: None,
             overload: None,
+            final_modifier: crate::add_parameter::final_style(file),
         };
         let plan = self
             .plan_add_parameter(
@@ -3278,6 +3313,7 @@ impl IndexService {
         if !understands(file) {
             return None;
         }
+        let _module = in_module_of(file);
         let engine = self.semantics_for(file)?;
         // A `None` here is what sends the editor down its fallback chain, at the end of which sits
         // the decompiled view. Saying so — with the classification that produced it — is the
@@ -3316,6 +3352,7 @@ impl IndexService {
             return None;
         }
         let slot = self.slot_for_file(file)?;
+        let _module = in_module_of(file);
         let provider = {
             let g = slot.provider.read().unwrap_or_else(|p| p.into_inner());
             Arc::clone(&g)
@@ -3366,6 +3403,7 @@ impl IndexService {
         let Some(slot) = self.slot_for_file(file) else {
             return Vec::new();
         };
+        let _module = in_module_of(file);
         let provider = {
             let g = slot.provider.read().unwrap_or_else(|p| p.into_inner());
             Arc::clone(&g)
@@ -3428,6 +3466,7 @@ impl IndexService {
             &target_source,
             simple,
             &call,
+            &crate::templates_facts::java_style_of_file(&target),
             &fqn_of,
             &|source, fqn| crate::intentions::import_edit_for(source, fqn),
         )
@@ -3782,6 +3821,7 @@ impl IndexService {
             let g = slot.provider.read().unwrap_or_else(|p| p.into_inner());
             Arc::clone(&g)
         };
+        let _module = in_module_of(file);
         provider.type_named(source, name).is_some()
     }
 
@@ -3824,6 +3864,9 @@ impl IndexService {
     /// is the right one either way: a completion cannot wait.
     pub fn type_name_matches(&self, root: &str, typed: &str, limit: usize) -> Vec<String> {
         let Some(slot) = self.slot_for_file(root) else { return Vec::new() };
+        // Asked with a file by the editor, with the root by the Spring extension: a root's module is
+        // nobody's, and every name is offered.
+        let _module = in_module_of(root);
         let provider = {
             let g = slot.provider.read().unwrap_or_else(|p| p.into_inner());
             Arc::clone(&g)
@@ -4230,6 +4273,7 @@ impl IndexService {
             let g = slot.provider.read().unwrap_or_else(|p| p.into_inner());
             Arc::clone(&g)
         };
+        let _module = in_module_of(file);
         provider.import_choices(source, name)
     }
 
@@ -4250,6 +4294,7 @@ impl IndexService {
             let g = slot.provider.read().unwrap_or_else(|p| p.into_inner());
             Arc::clone(&g)
         };
+        let _module = in_module_of(file);
         provider.static_import_choices(source, name, kind)
     }
 
@@ -4471,7 +4516,19 @@ impl IndexService {
     /// [`Self::patch_file`] for several files at once — a deleted folder, a restored delete — in ONE
     /// pass over the index. `None` text means the file is gone. Files of kinds other than Java are
     /// left to their own paths (config rebuild, nothing), exactly as `patch_file` does.
+    /// The one door for a file that changed ON DISK (written, created, pasted, restored, renamed,
+    /// deleted) as opposed to a buffer being typed in: besides the index, the framework models — Spring
+    /// beans, JPA, validation, Jackson — read the project's files and are refreshed too (coalesced, so a
+    /// batch costs one refresh). Every handler that writes a file goes through here.
     pub fn patch_files(&self, files: &[(String, Option<String>)]) {
+        for (f, _) in files {
+            crate::frameworks::FrameworkService::global().schedule_refresh(f);
+        }
+        self.patch_files_index_only(files);
+    }
+
+    /// [`Self::patch_files`] without the framework refresh — for a caller that schedules it itself.
+    fn patch_files_index_only(&self, files: &[(String, Option<String>)]) {
         let java: Vec<(&str, Option<&str>)> =
             files.iter().filter(|(f, _)| is_java(f)).map(|(f, t)| (f.as_str(), t.as_deref())).collect();
         if let Some(slot) = java.first().and_then(|(f, _)| self.slot_for_file(f)) {
@@ -4497,6 +4554,14 @@ impl IndexService {
     fn patch_java_files(&self, slot: &Arc<ProjectSlot>, files: &[(PathBuf, Option<&str>)]) {
         if files.is_empty() {
             return;
+        }
+        // A build in flight will install state read from disk before these edits: keep them to
+        // replay on top of it (see `held_patches`). Applied now as well, to whatever is live.
+        if !slot.ready.load(Ordering::Relaxed) {
+            let mut held = slot.held_patches.lock().unwrap_or_else(|p| p.into_inner());
+            for (path, source) in files {
+                held.insert(path.clone(), source.map(str::to_string));
+            }
         }
 
         // Buffer-edit bookkeeping for the out-of-code-block cache: bump the global count + each
@@ -4563,8 +4628,18 @@ impl IndexService {
             provider.apply_file_patch(&norm_path(path), symbols);
         }
 
-        // Go-to-Class reflects a rename without a full rebuild.
-        refresh_class_cache_for_files(slot, files, &extracted);
+        // Go-to-Class reflects a rename without a full rebuild — and so do completion and "Import
+        // class": a type created, renamed or moved is offered (from its new package) at once, rather
+        // than after the next rebuild. Only a change to the set of types costs anything here.
+        let changes = refresh_class_cache_for_files(slot, files, &extracted);
+        provider.update_project_types(&changes.removed, &changes.added);
+        // The config graph's annotation beans (`@Service`, `@Component`, a Struts action's class) are
+        // collected from the project's types: one created, renamed or deleted is a new graph — JSP
+        // action → class, XML bean references and the Beans tab read it. Coalesced, and only when the
+        // set of types moved, never on an edit inside one.
+        if !changes.removed.is_empty() || !changes.added.is_empty() {
+            self.schedule_config_rebuild(slot);
+        }
 
         // Find-usages and rename reflect the edit too. Their reference index used to be a pure
         // build artefact — walked when the project opened and left alone until something rebuilt
@@ -4679,6 +4754,11 @@ impl IndexService {
         let files = changed_java_files(slot, paths);
         if files.is_empty() {
             return DiskSync::default();
+        }
+        // A checkout that brings in, removes or changes a `@Service` changes the bean model too.
+        // Coalesced: the burst costs one framework refresh.
+        for path in &files {
+            crate::frameworks::FrameworkService::global().schedule_refresh(&norm_path(path));
         }
 
         // Read the whole burst in parallel — a checkout can move hundreds of files — and decide
@@ -5369,8 +5449,8 @@ fn build_dependency_tier(
             // NOT recorded on the slot yet — see the swap below. The jar list is what
             // `classpath_complete` is derived from, and publishing it here would say "we can see the
             // whole classpath" while the resolver still cannot see any of it.
-            let input = shared_dep_input(&d.jars, d.source, d.memo_path);
-            Some((d.jars, input))
+            let input = shared_dep_input(&d.jars, &d.modules, d.source, d.memo_path);
+            Some((d.jars, input, module_graph(&d.modules)))
         }
         // A Maven project with no dependency tier is NOT a benign degradation: every library type in
         // it reads as "cannot resolve", which looks like thousands of unrelated errors. Say so once,
@@ -5391,7 +5471,7 @@ fn build_dependency_tier(
 
     // A project with no dependency tier keeps stage 1's provider: rebuilding an identical one would
     // cost a second JDK enumeration to arrive at the same object.
-    if let Some((jars, input)) = deps {
+    if let Some((jars, input, graph)) = deps {
         // Derived from stage 1 wherever stage 1 exists: same decoded JDK, same enumeration, one
         // more tier. A full rebuild would open the JVM image and all 150 jars a second time while
         // the first set is still held — which is how this ran the process out of file descriptors.
@@ -5425,6 +5505,8 @@ fn build_dependency_tier(
         match built {
             Ok(p) => {
                 slot.type_names.store(p.class_name_count(), Ordering::Relaxed);
+                // Before it goes live: a module must not see another's classes for even one request.
+                p.set_module_graph(graph);
                 *slot.provider.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(p);
                 // Only NOW are the jars the project's, because only now can anything read them.
                 // `classpath_complete` is this list being non-empty, and it is what lets the
@@ -5790,7 +5872,7 @@ fn refresh_class_cache_for_files(
     slot: &Arc<ProjectSlot>,
     files: &[(PathBuf, Option<&str>)],
     extracted: &[Option<FileSymbols>],
-) {
+) -> TypeChanges {
     let keys: HashSet<String> = files.iter().map(|(p, _)| norm_path(p)).collect();
     let in_batch = batch_matcher(&keys);
     let mut fresh: Vec<ClassEntry> = Vec::new();
@@ -5801,12 +5883,35 @@ fn refresh_class_cache_for_files(
     {
         let cache = slot.classes.read().unwrap_or_else(|p| p.into_inner());
         if class_entries_unchanged(&cache, &in_batch, &fresh) {
-            return;
+            return TypeChanges::default();
         }
     }
     let mut cache = slot.classes.write().unwrap_or_else(|p| p.into_inner());
+    let before: Vec<(String, String)> =
+        cache.iter().filter(|c| in_batch(&c.file)).map(|c| (c.simple.clone(), c.fqcn.clone())).collect();
+    let after: Vec<(String, String)> = fresh.iter().map(|c| (c.simple.clone(), c.fqcn.clone())).collect();
     cache.retain(|c| !in_batch(&c.file));
     cache.extend(fresh);
+    TypeChanges::between(&before, &after)
+}
+
+/// The project types a batch of patched files took away and brought in — `(simple, dotted FQN)` —
+/// what the completion provider's class-name index has to follow (`update_project_types`).
+#[derive(Default, Debug, PartialEq)]
+struct TypeChanges {
+    removed: Vec<(String, String)>,
+    added: Vec<(String, String)>,
+}
+
+impl TypeChanges {
+    /// The difference between the types the batch's files declared before and after. A type that is
+    /// on both sides (an edit inside it) is in neither list.
+    fn between(before: &[(String, String)], after: &[(String, String)]) -> Self {
+        Self {
+            removed: before.iter().filter(|t| !after.contains(t)).cloned().collect(),
+            added: after.iter().filter(|t| !before.contains(t)).cloned().collect(),
+        }
+    }
 }
 
 /// A membership test over a batch's file keys. One key — the per-keystroke case — is a plain string
@@ -6022,6 +6127,14 @@ fn not_indexed_diagnostic(source: &str) -> bennu_proto::prelude::Diagnostic {
 
 fn norm_path(p: &Path) -> String {
     p.to_string_lossy().replace('\\', "/")
+}
+
+/// Resolve as a file of `file`'s own module until the guard drops: a library only another reactor
+/// module depends on is not resolved, completed or offered for import, and a type two modules declare
+/// reads as this module's copy. What validation already does for itself, for the requests that ask
+/// about one file at a caret.
+fn in_module_of(file: &str) -> bennu_query::prelude::ModuleScope {
+    bennu_query::prelude::enter_module(bennu_index::prelude::module_of(Path::new(file)))
 }
 
 /// Whether `file` is a `.java` source (re-indexed into the Java symbol index on edit).
@@ -6414,6 +6527,23 @@ pub struct MapperDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ty(simple: &str, fqn: &str) -> (String, String) {
+        (simple.to_string(), fqn.to_string())
+    }
+
+    #[test]
+    fn a_move_or_rename_is_a_type_removed_and_one_added_and_a_body_edit_is_neither() {
+        let before = [ty("Audit", "com.acme.old.Audit"), ty("Keep", "com.acme.Keep")];
+        let after = [ty("Audit", "com.acme.ann.Audit"), ty("Keep", "com.acme.Keep")];
+        let c = TypeChanges::between(&before, &after);
+        assert_eq!(c.removed, vec![ty("Audit", "com.acme.old.Audit")]);
+        assert_eq!(c.added, vec![ty("Audit", "com.acme.ann.Audit")]);
+        assert_eq!(TypeChanges::between(&after, &after), TypeChanges::default());
+        // A new file: everything added. A deleted one: everything removed.
+        assert_eq!(TypeChanges::between(&[], &after).added.len(), 2);
+        assert_eq!(TypeChanges::between(&before, &[]).removed.len(), 2);
+    }
 
     #[test]
     fn the_java_engine_declines_every_language_that_is_not_its_own() {

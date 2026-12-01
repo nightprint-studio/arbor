@@ -48,17 +48,24 @@
     if (draft.canApply && (await draft.apply())) onClose();
   }
 
-  function onKeydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-      e.preventDefault();
-      void confirm();
-    }
-  }
+  // The dialog opens while the project is read, with nothing to focus but the footer; once the form is
+  // there, the caret goes to its first control — once, so a later reload never pulls it back.
+  let pjEl = $state<HTMLElement | null>(null);
+  let focusedForm = false;
+  $effect(() => {
+    if (focusedForm || draft.loading || !pjEl) return;
+    const first = pjEl.querySelector<HTMLElement>(
+      '[data-modal-autofocus], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), textarea:not([disabled])',
+    );
+    if (!first) return;
+    focusedForm = true;
+    first.focus();
+  });
 </script>
 
-<svelte:window onkeydown={onKeydown} />
-
-<Modal {onClose} width="min(1360px, 96vw)" height="min(820px, 94vh)" padBody={false} ariaLabel="Create projection">
+<!-- Ctrl+Enter through the Modal, which answers only while it is on top: the package chooser it opens
+     keeps its own. -->
+<Modal {onClose} width="min(1360px, 96vw)" height="min(820px, 94vh)" padBody={false} ariaLabel="Create projection" onSubmit={() => void confirm()}>
   {#snippet header()}
     <ModalHeader {onClose}>
       <span class="pj-crest"><Layers size={15} /></span>
@@ -69,7 +76,7 @@
     </ModalHeader>
   {/snippet}
 
-  <div class="pj">
+  <div class="pj" bind:this={pjEl}>
     {#if draft.loadError}
       <Alert variant="error">{draft.loadError}</Alert>
     {:else if draft.loading}

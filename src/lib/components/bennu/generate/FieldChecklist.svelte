@@ -17,7 +17,11 @@
    * A checklist of named things with a detail beside each — the fields of a class, the endpoints of a
    * controller. The selection is a list of names so it round-trips through a generator's options as it is;
    * a group header selects or clears its whole group.
+   *
+   * Keyboard: one Tab stop for the whole list; ↑↓ / Home / End / PgUp / PgDn move between the boxes,
+   * Space ticks, Ctrl/Cmd+A ticks every one or clears them.
    */
+  import { listNav } from '$lib/components/shared/ui/list-nav';
   import Badge from '$lib/components/shared/ui/Badge.svelte';
   import Checkbox from '$lib/components/shared/ui/Checkbox.svelte';
   import EmptyState from '$lib/components/shared/ui/EmptyState.svelte';
@@ -63,7 +67,13 @@
   };
 </script>
 
-<div class="fcl" role="group" aria-label={ariaLabel} style:max-height={`${maxHeight}px`}>
+<div
+  class="fcl"
+  role="group"
+  aria-label={ariaLabel}
+  style:max-height={`${maxHeight}px`}
+  use:listNav={{ selector: 'input[type=checkbox]', roving: true, toggleAll: true, pageKeys: true }}
+>
   {#if items.length === 0}
     <EmptyState compact message={empty} />
   {/if}

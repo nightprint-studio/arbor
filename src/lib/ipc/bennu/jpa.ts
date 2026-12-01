@@ -231,8 +231,18 @@ export interface JpaGenerateRequest {
   /** Fully-qualified or simple entity name. For `projection-query` it is only the fallback: the
    *  entity the query reads decides the package and the types. */
   entity: string;
+  /** For `repository`: what it extends; the project's commonest when omitted. */
   base?: string;
-  /** The name being given: the projection interface, the named query, the callback method. */
+  /** For `repository`: its package; the project's convention when omitted. */
+  package?: string;
+  /** For `repository`: extend `JpaSpecificationExecutor` too. */
+  specification?: boolean;
+  /** For `repository`: annotate it `@Repository`. */
+  annotate?: boolean;
+  /** For `repository`: derived query methods, by name. */
+  methods?: string[];
+  /** The name being given: the projection interface, the named query, the callback method — or the
+   *  repository, `<Entity>Repository` when omitted. */
   name?: string;
   fields?: string[];
   /** The repository to write into — required for a query or modify method, optional for a
@@ -448,6 +458,36 @@ export function jpaGenerate(req: JpaGenerateRequest): Promise<JpaGenerated> {
   return bennu('bennu_jpa_generate', { args: req });
 }
 
+/** What Generate repository opens on for an entity: the project's answers before anything is chosen. */
+export interface JpaRepositoryDefaults {
+  package: string;
+  /** Why that package — `beside the entity, like 12 repositories`. */
+  package_why: string;
+  /** The folder a package is relative to. */
+  source_root: string;
+  base: string;
+  /** Every base offered, with how many of the project's repositories extend it. */
+  bases: { name: string; uses: number }[];
+  /** As the repository writes it: `Long`, `WConfig.Key`. */
+  id_type: string;
+  /** The field it was read from; empty when the entity has no `@Id` the model could read. */
+  id_field: string;
+  suggestions: { name: string; why: string }[];
+  /** The entity's properties, for completing a derived method's name. */
+  properties: string[];
+}
+
+/** Wire: `bennu_jpa_repository_defaults`. */
+export function jpaRepositoryDefaults(root: string, entity: string): Promise<JpaRepositoryDefaults> {
+  return bennu('bennu_jpa_repository_defaults', { args: { root, entity } });
+}
+
+/** The declaration a derived method name implies on `entity` — rejected with the reason when it is
+ *  not one. Wire: `bennu_jpa_derived_method`. */
+export function jpaDerivedMethod(root: string, entity: string, name: string): Promise<string> {
+  return bennu('bennu_jpa_derived_method', { args: { root, entity, name } });
+}
+
 /** A class or record of the project a projection could be linked to. */
 export interface JpaDtoCandidate {
   fqcn: string;
@@ -460,4 +500,35 @@ export interface JpaDtoCandidate {
  *  be linked to, the ones named like a DTO first. Wire: `bennu_jpa_projection_dtos`. */
 export function jpaProjectionDtos(root: string): Promise<JpaDtoCandidate[]> {
   return bennu('bennu_jpa_projection_dtos', { args: { root } });
+}
+
+/** A name worth offering inside a query abbreviation. */
+export interface JpaAbbrevOption {
+  label: string;
+  /** A field's type, an entity's table, a relation's target. */
+  detail: string;
+  kind: 'verb' | 'entity' | 'field' | 'relation' | 'operator';
+}
+
+/** What the abbreviation at the caret of a Java file expands to, and what to offer inside it — one
+ *  parse behind both. Offsets are UTF-8 bytes. */
+export interface JpaAbbrev {
+  /** Is there an abbreviation under the caret? Everything else is empty when not. */
+  isAbbreviation: boolean;
+  /** The byte range the expansion replaces. */
+  start: number;
+  end: number;
+  /** The query (escaped for its string) or the whole repository method. */
+  text?: string;
+  /** Why it does not expand. */
+  error?: string;
+  /** What a pick replaces of the word under the caret. */
+  prefix: string;
+  options: JpaAbbrevOption[];
+}
+
+/** Emmet for queries at `offset` (bytes) of a Java `source`: inside a query string, or on a line of
+ *  its own in a repository. Wire: `bennu_jpa_abbrev`. */
+export function jpaAbbrev(file: string, source: string, offset: number): Promise<JpaAbbrev> {
+  return bennu('bennu_jpa_abbrev', { args: { file, source, offset } });
 }

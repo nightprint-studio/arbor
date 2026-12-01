@@ -55,14 +55,41 @@
     value = v;
     onchange?.(v);
   }
+
+  // ── Keyboard: the radiogroup pattern ──────────────────────────────────────
+  // Segment and card options are buttons, so out of the box each was its own Tab stop and the arrows did
+  // nothing. As a radio group they are ONE Tab stop — the chosen option (or the first usable one) — and
+  // the arrow keys move the choice, the way native radios do. The `radio` appearance is native already.
+  const buttons = $derived(appearance === 'segment' || appearance === 'card');
+  const usable = $derived(options.filter((o) => !o.disabled));
+  const tabStop = $derived(usable.some((o) => o.value === value) ? value : usable[0]?.value);
+  let groupEl = $state<HTMLElement | null>(null);
+
+  function onKeydown(e: KeyboardEvent) {
+    if (!buttons || disabled || e.ctrlKey || e.altKey || e.metaKey) return;
+    const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+    const fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+    if (!back && !fwd && e.key !== 'Home' && e.key !== 'End') return;
+    const n = usable.length;
+    if (n === 0) return;
+    const at = usable.findIndex((o) => o.value === value);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (Math.max(at, 0) + (fwd ? 1 : -1) + n) % n;
+    e.preventDefault();
+    select(usable[next].value);
+    groupEl?.querySelectorAll<HTMLElement>('[role=radio]')[options.indexOf(usable[next])]?.focus();
+  }
 </script>
 
+<!-- The keys are the options' own, caught here once for the group. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_static_element_interactions -->
 <div
   class="radio-group app-{appearance} sz-{size} dir-{direction}"
   class:disabled
   class:block
   class:nowrap
-  role={appearance === 'segment' || appearance === 'card' ? 'radiogroup' : undefined}
+  role={buttons ? 'radiogroup' : undefined}
+  bind:this={groupEl}
+  onkeydown={onKeydown}
 >
   {#each options as opt}
     {#if appearance === 'segment'}
@@ -72,7 +99,9 @@
         class:selected={value === opt.value}
         disabled={disabled || opt.disabled}
         use:tooltip={opt.description ?? ''}
-        aria-pressed={value === opt.value}
+        role="radio"
+        aria-checked={value === opt.value}
+        tabindex={opt.value === tabStop ? 0 : -1}
         onclick={() => select(opt.value)}
       >
         {#if opt.icon}
@@ -87,7 +116,9 @@
         class="card-opt"
         class:selected={value === opt.value}
         disabled={disabled || opt.disabled}
-        aria-pressed={value === opt.value}
+        role="radio"
+        aria-checked={value === opt.value}
+        tabindex={opt.value === tabStop ? 0 : -1}
         onclick={() => select(opt.value)}
       >
         {#if opt.icon}

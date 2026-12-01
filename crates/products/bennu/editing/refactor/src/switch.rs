@@ -34,12 +34,15 @@
 //! conversion a refusal. Guessing here produces either a file that does not compile or a silent
 //! fall-through, and there is no third outcome worth having.
 //!
-//! ## Colons, not arrows
+//! ## Colons, unless the code style asks for arrows
 //!
-//! `case L: { … }` and not `case L -> { … }`: the arrow form is Java 14, and this editor exists for
-//! codebases that are not. The braces are not decoration either — the arms of a colon `switch` share
+//! `case L: { … }` by default: the arrow form is Java 14, and this editor exists for codebases that are
+//! not. Where Code Style's *Switch with return* is on — which the caller turns on only for a project on
+//! Java 14 or later — the arms are `case L -> { … }`, and no `break` is written, since an arrow arm
+//! never falls through. The braces are not decoration either — the arms of a colon `switch` share
 //! one scope, so two arms each declaring `int n` collide without them.
 
+use bennu_java::prelude::JavaCodeStyle;
 use tree_sitter::Node;
 
 use crate::body::reindent;
@@ -53,7 +56,10 @@ const ID: (&str, &str) = ("if-chain-to-switch", "Replace `if` chain with `switch
 const ENOUGH_BRANCHES: usize = 3;
 
 /// Plan a *replace `if` chain with `switch`* for the chain the caret's `if` heads.
-pub fn if_chain_to_switch(root: Node<'_>, source: &str, start: usize, end: usize) -> Outcome {
+///
+/// `style.switch_with_return` writes arrow arms (`case 1 -> { … }`); it is only true where the project is on Java 14.
+pub fn if_chain_to_switch(root: Node<'_>, source: &str, start: usize, end: usize, style: &JavaCodeStyle) -> Outcome {
+    let arrow = style.switch_with_return;
     let (id, label) = ID;
     let head = chain_head(root, start, end)?;
 
@@ -121,14 +127,14 @@ pub fn if_chain_to_switch(root: Node<'_>, source: &str, start: usize, end: usize
     let nl = newline(source);
     let mut out = format!("switch ({subject}) {{{nl}");
     for rung in &rungs {
-        let arm = render_arm(&format!("case {}", rung.test.label), &rung.body, source, &base, &unit, nl);
+        let arm = render_arm(&format!("case {}", rung.test.label), &rung.body, source, &base, &unit, nl, arrow);
         match arm {
             Some(text) => out.push_str(&text),
             None => return Some(Err(unknown_completion(id, label))),
         }
     }
     if let Some(default) = default {
-        match render_arm("default", &default, source, &base, &unit, nl) {
+        match render_arm("default", &default, source, &base, &unit, nl, arrow) {
             Some(text) => out.push_str(&text),
             None => return Some(Err(unknown_completion(id, label))),
         }
@@ -332,16 +338,18 @@ fn render_arm(
     base: &str,
     unit: &str,
     nl: &str,
+    arrow: bool,
 ) -> Option<String> {
     let leaves = !completes_normally(body, source)?;
     let arm_indent = format!("{base}{unit}");
     let inner_indent = format!("{arm_indent}{unit}");
-    let mut out = format!("{arm_indent}{label}: {{{nl}");
+    // an arrow arm never falls through, so it needs no `break`; its completion is still read, for the refusal it decides
+    let mut out = if arrow { format!("{arm_indent}{label} -> {{{nl}") } else { format!("{arm_indent}{label}: {{{nl}") };
     for line in inner_lines(body, source) {
         out.push_str(&reindent(&line.0, &line.1, &inner_indent));
         out.push_str(nl);
     }
-    if !leaves {
+    if !leaves && !arrow {
         out.push_str(&format!("{inner_indent}break;{nl}"));
     }
     out.push_str(&format!("{arm_indent}}}{nl}"));
@@ -454,7 +462,7 @@ mod tests {
     fn outcome(source: &str, needle: &str) -> Outcome {
         let tree = parse_java(source).unwrap();
         let at = source.find(needle).unwrap();
-        if_chain_to_switch(tree.root_node(), source, at, at)
+        if_chain_to_switch(tree.root_node(), source, at, at, &JavaCodeStyle::default())
     }
 
     fn applied(source: &str, needle: &str) -> String {
@@ -490,6 +498,20 @@ mod tests {
         let out = parses(src, "if (k == 1)");
         assert!(out.contains("case 1: {"), "{out}");
         assert!(out.contains("break;"), "{out}");
+    }
+
+    /// Code Style's *Switch with return*: arrow arms, and no `break` — an arrow arm does not fall through.
+    #[test]
+    fn the_arrow_form_when_the_style_asks_for_it() {
+        let src = "class A {\n    void f(int k) {\n        if (k == 1) {\n            a();\n        } else if (k == 2) {\n            b();\n        } else {\n            c();\n        }\n    }\n}";
+        let tree = parse_java(src).unwrap();
+        let at = src.find("if (k == 1)").unwrap();
+        let arrows = JavaCodeStyle { switch_with_return: true, ..JavaCodeStyle::default() };
+        let Some(Ok(plan)) = if_chain_to_switch(tree.root_node(), src, at, at, &arrows) else { panic!("no plan") };
+        let out = plan.apply(src);
+        assert!(parse_java(&out).is_some_and(|t| !t.root_node().has_error()), "does not parse:\n{out}");
+        assert!(out.contains("case 1 -> {") && out.contains("default -> {"), "{out}");
+        assert!(!out.contains("break;"), "{out}");
     }
 
     /// The braces are what makes two arms declaring the same name legal.

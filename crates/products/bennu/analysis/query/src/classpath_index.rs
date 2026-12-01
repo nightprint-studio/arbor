@@ -115,6 +115,13 @@ impl MemberIndex for DepTier {
         }
     }
 
+    fn enum_values(&self, binary_name: &str) -> Vec<(String, Vec<String>)> {
+        match self {
+            DepTier::Single(i) => i.enum_values(binary_name),
+            DepTier::Blocks(b) => b.enum_values(binary_name),
+        }
+    }
+
     fn package_exists(&self, package: &str) -> Option<bool> {
         match self {
             DepTier::Single(i) => i.package_exists(package),
@@ -163,6 +170,32 @@ impl ClasspathIndex {
         self.jdk
             .members_unmemoized(binary_name)
             .or_else(|| self.deps.as_ref().and_then(|d| d.members_unmemoized(binary_name)))
+    }
+
+    /// Whether the dotted `fqn` is a library class the module being resolved in does not depend on
+    /// — declared only by jars another reactor module brings in. Such a name must not be offered for
+    /// completion or import. `false` outside a module, and for anything that is not a dependency
+    /// class.
+    ///
+    /// Dotted, because that is how the class-name index lists names, and a dotted name does not say
+    /// where the package ends and a nested class begins: each split is tried, innermost last.
+    pub fn is_hidden_fqn(&self, fqn: &str) -> bool {
+        let Some(DepTier::Blocks(blocks)) = &self.deps else { return false };
+        if !blocks.scoped() {
+            return false;
+        }
+        let mut binary = fqn.replace('.', "/");
+        // Three levels of nesting is more than any library declares.
+        for _ in 0..4 {
+            if blocks.hidden(&binary) {
+                return self.jdk.origin(&binary).is_none();
+            }
+            match binary.rfind('/') {
+                Some(at) => binary.replace_range(at..=at, "$"),
+                None => break,
+            }
+        }
+        false
     }
 
     /// Whether this view carries a dependency tier at all — "can this resolver see the project's
@@ -241,6 +274,33 @@ impl MemberIndex for ClasspathIndex {
         self.jdk
             .constant_value(binary_name, field)
             .or_else(|| self.deps.as_ref().and_then(|d| d.constant_value(binary_name, field)))
+    }
+
+    fn enum_values(&self, binary_name: &str) -> Vec<(String, Vec<String>)> {
+        let from_jdk = self.jdk.enum_values(binary_name);
+        if !from_jdk.is_empty() {
+            return from_jdk;
+        }
+        self.deps.as_ref().map(|d| d.enum_values(binary_name)).unwrap_or_default()
+    }
+
+    fn module_scoped(&self) -> bool {
+        matches!(&self.deps, Some(DepTier::Blocks(b)) if b.scoped())
+    }
+
+    /// The dependency jar an unscoped lookup reads `binary_name` from — `None` when the JDK has it
+    /// (the JDK answers first, and every module sees it).
+    fn gating_jar(&self, binary_name: &str) -> Option<usize> {
+        let Some(DepTier::Blocks(blocks)) = &self.deps else { return None };
+        let jar = blocks.first_holder(binary_name)?;
+        self.jdk.members_of(binary_name).is_none().then_some(jar)
+    }
+
+    fn sees_jar(&self, jar: usize) -> bool {
+        match &self.deps {
+            Some(DepTier::Blocks(blocks)) => blocks.sees(jar),
+            _ => true,
+        }
     }
 
     /// Present in either tier is present. Absent needs every tier to have enumerated and found

@@ -292,6 +292,14 @@ mod tests {
     }
 
     #[test]
+    fn long_equals_integer_object_is_flagged() {
+        let m = messages("l.equals(i);");
+        assert!(m.iter().any(|msg| msg.contains("Long") && msg.contains("Integer")), "two boxed objects: {m:?}");
+        let m = messages("i.equals(l);");
+        assert!(m.iter().any(|msg| msg.contains("Integer") && msg.contains("Long")), "{m:?}");
+    }
+
+    #[test]
     fn long_equals_int_primitive_is_flagged() {
         let m = messages("l.equals(p);");
         assert!(m.iter().any(|msg| msg.contains("Long") && msg.contains("Integer")), "{m:?}");

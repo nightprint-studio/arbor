@@ -62,7 +62,7 @@ fn tables(model: &JpaModel) -> Vec<Table<'_>> {
 }
 
 /// `createdAt` → `CREATED_AT`: what a mapping with no `@Table` / `@Column` ends up named.
-fn snake_upper(name: &str) -> String {
+pub(crate) fn snake_upper(name: &str) -> String {
     let mut out = String::with_capacity(name.len() + 4);
     for (i, c) in name.char_indices() {
         if c.is_uppercase() && i > 0 && !out.ends_with('_') {
@@ -80,7 +80,7 @@ fn spelled(written: &str, explicit: bool, shout: bool) -> String {
 
 /// The column a field owns, with the text to show beside it. `None` when the field has no column
 /// of its own that can be named with certainty.
-fn column_of(field: &EntityField) -> Option<(String, bool, String)> {
+pub(crate) fn column_of(field: &EntityField) -> Option<(String, bool, String)> {
     if field.transient || field.embedded {
         return None;
     }

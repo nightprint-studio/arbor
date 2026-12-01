@@ -21,6 +21,12 @@
      *  filtered out), so the field says what it did without a separate counter beside it. */
     shown?: number;
     total?: number;
+    /** For a list the field drives while keeping the focus (the combobox pattern): the list's id, and the id
+     *  of the row under the list's cursor, so a screen reader follows the arrows. */
+    controls?: string;
+    activeDescendant?: string;
+    /** Keys the field does not handle itself, after its own Esc. */
+    onkeydown?: (e: KeyboardEvent) => void;
   }
 
   let {
@@ -30,6 +36,9 @@
     ariaLabel,
     shown,
     total,
+    controls,
+    activeDescendant,
+    onkeydown,
   }: Props = $props();
 
   const count = $derived(total === undefined ? null : shown === undefined || shown === total ? String(total) : `${shown} of ${total}`);
@@ -37,7 +46,8 @@
   function clear() { value = ''; element?.focus(); }
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape' && value) { e.preventDefault(); e.stopPropagation(); clear(); }
+    if (e.key === 'Escape' && value) { e.preventDefault(); e.stopPropagation(); clear(); return; }
+    onkeydown?.(e);
   }
 </script>
 
@@ -48,6 +58,8 @@
     bind:value
     {placeholder}
     aria-label={ariaLabel}
+    aria-controls={controls}
+    aria-activedescendant={activeDescendant}
     spellcheck="false"
     onkeydown={onKey}
   />

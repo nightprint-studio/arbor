@@ -295,8 +295,6 @@ export interface InterfaceModel {
   methods: InterfaceMethod[];
   /** The folder a package is relative to; empty when it could not be worked out. */
   source_root: string;
-  /** The project's packages, the type's own first. */
-  packages: string[];
 }
 
 /** The methods the class or record at the caret can give to an interface; `null` when the caret is

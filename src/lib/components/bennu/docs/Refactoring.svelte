@@ -349,9 +349,14 @@ total = a + b;`, 'java')}</code></pre>
 
 <h2>Implement / override methods</h2>
 <p>
-  With the caret in a class, <kbd>Alt</kbd> + <kbd>Enter</kbd> → <strong>Implement / override methods…</strong> — or the command palette — lists what the class
-  inherits and may override, <strong>grouped by the declaring type</strong>. Tick them — a group's box takes all — and <kbd>Ctrl</kbd> + <kbd>Enter</kbd> writes
+  With the caret in a class, <kbd>Ctrl</kbd> + <kbd>I</kbd>, <kbd>Alt</kbd> + <kbd>Enter</kbd> → <strong>Implement / override methods…</strong> or the command palette
+  lists what the class inherits and may override, <strong>grouped by the declaring type</strong>. Tick them — a group's header takes all — and <kbd>Enter</kbd> writes
   them inside the closing brace, as one undo step.
+</p>
+<p>
+  It is driven from the filter, which keeps the caret: type to narrow the list, <kbd>↑</kbd> <kbd>↓</kbd> (and <kbd>PgUp</kbd> <kbd>PgDn</kbd>) move over
+  methods and type headers, <kbd>Space</kbd> ticks the row — on a header, the whole type — <kbd>Ctrl</kbd> + <kbd>A</kbd> ticks every listed method or clears
+  them, <kbd>Enter</kbd> generates and <kbd>Esc</kbd> clears the filter, then closes. Implementing an interface is <kbd>Ctrl</kbd> + <kbd>I</kbd>, <kbd>Enter</kbd>.
 </p>
 <ul>
   <li><strong>Abstract methods start ticked</strong>, and nothing else: those the compiler demands. Their body throws <code>UnsupportedOperationException</code> —

@@ -10,5 +10,5 @@ mod store;
 mod when;
 
 pub use job::{clip, Job, JobAction, JobInput, LastRun, Tick, MAX_DETAIL_CHARS, MAX_NAME_CHARS, MAX_PROMPT_CHARS};
-pub use store::{new_id, now_ms, parse, write_atomic, Reader, Store};
+pub use store::{new_id, now_ms, parse, write_atomic, write_json_atomic, Reader, Store};
 pub use when::when_to_recurrence;

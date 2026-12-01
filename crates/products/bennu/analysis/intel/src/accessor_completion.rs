@@ -51,7 +51,8 @@
 use bennu_complete::prelude::{MatchCase, Typed};
 use bennu_intentions::prelude::{accessor_name, offers, render_accessor, Accessor, FieldSpec};
 use bennu_java::prelude::{
-    extract_symbols, parse_java, type_decl_at, FileSymbols, InferCache, TypeDecl, TypeRef, TypeResolver,
+    extract_symbols, parse_java, type_decl_at, FileSymbols, InferCache, JavaCodeStyle, TypeDecl, TypeRef,
+    TypeResolver,
 };
 use bennu_refactor::prelude::{LocalCall, LocalReference};
 use bennu_proto::prelude::CompletionItem;
@@ -71,10 +72,11 @@ pub fn generated_members(
     byte_offset: usize,
     case: MatchCase,
     resolver: Option<&dyn TypeResolver>,
+    style: &JavaCodeStyle,
 ) -> Vec<CompletionItem> {
-    let mut out = accessor_completions(source, byte_offset, case);
+    let mut out = accessor_completions(source, byte_offset, case, style);
     if let Some(resolver) = resolver {
-        out.extend(missing_method_completions(source, byte_offset, case, resolver));
+        out.extend(missing_method_completions(source, byte_offset, case, resolver, style));
     }
     out
 }
@@ -90,6 +92,8 @@ struct Site<'t> {
     /// The caret, in `sited` coordinates (which are the source's, since the placeholder is spliced
     /// AT it and moves nothing before it).
     at: usize,
+    /// How the members are written — Settings › Java › Code Style (`final` parameters).
+    style: JavaCodeStyle,
 }
 
 impl Site<'_> {
@@ -105,6 +109,7 @@ fn with_site<R>(
     source: &str,
     byte_offset: usize,
     case: MatchCase,
+    style: &JavaCodeStyle,
     f: impl FnOnce(&Site<'_>) -> R,
 ) -> Option<R> {
     let mut at = byte_offset.min(source.len());
@@ -136,6 +141,7 @@ fn with_site<R>(
         type_node,
         symbols,
         sited,
+        style: *style,
     };
     Some(f(&site))
 }
@@ -145,8 +151,13 @@ fn with_site<R>(
 /// Empty — and cheaply so — for every caret that is not at a member position, which is nearly all
 /// of them. Needs no resolver: the fields of the class being edited are written in the buffer,
 /// with their types as written, and so are the methods that already exist.
-pub fn accessor_completions(source: &str, byte_offset: usize, case: MatchCase) -> Vec<CompletionItem> {
-    with_site(source, byte_offset, case, accessors_at).unwrap_or_default()
+pub fn accessor_completions(
+    source: &str,
+    byte_offset: usize,
+    case: MatchCase,
+    style: &JavaCodeStyle,
+) -> Vec<CompletionItem> {
+    with_site(source, byte_offset, case, style, accessors_at).unwrap_or_default()
 }
 
 fn accessors_at(site: &Site<'_>) -> Vec<CompletionItem> {
@@ -177,7 +188,7 @@ fn accessors_at(site: &Site<'_>) -> Vec<CompletionItem> {
             if !typed.matches(&name) || declares(decl, &name) {
                 continue;
             }
-            out.push(item(&spec, which, &name, indent));
+            out.push(item(&spec, which, &name, indent, site.style.final_params));
         }
     }
     out
@@ -194,8 +205,9 @@ pub fn missing_method_completions(
     byte_offset: usize,
     case: MatchCase,
     resolver: &dyn TypeResolver,
+    style: &JavaCodeStyle,
 ) -> Vec<CompletionItem> {
-    with_site(source, byte_offset, case, |site| missing_methods_at(site, resolver))
+    with_site(source, byte_offset, case, style, |site| missing_methods_at(site, resolver))
         .unwrap_or_default()
 }
 
@@ -230,7 +242,7 @@ fn missing_methods_at(site: &Site<'_>, resolver: &dyn TypeResolver) -> Vec<Compl
             label: call.name.clone(),
             kind: "generate".to_string(),
             detail: Some(call.detail()),
-            insert_text: Some(call.render(&site.indent, nl)),
+            insert_text: Some(call.render(&site.indent, nl, &site.style)),
             ..Default::default()
         });
     }
@@ -257,7 +269,7 @@ fn missing_methods_at(site: &Site<'_>, resolver: &dyn TypeResolver) -> Vec<Compl
             label: referenced.call.name.clone(),
             kind: "generate".to_string(),
             detail: Some(referenced.call.detail()),
-            insert_text: Some(referenced.call.render(&site.indent, nl)),
+            insert_text: Some(referenced.call.render(&site.indent, nl, &site.style)),
             ..Default::default()
         });
     }
@@ -282,7 +294,7 @@ fn missing_methods_at(site: &Site<'_>, resolver: &dyn TypeResolver) -> Vec<Compl
                 label: call.name.clone(),
                 kind: "generate".to_string(),
                 detail: Some(call.detail()),
-                insert_text: Some(call.render(&site.indent, nl)),
+                insert_text: Some(call.render(&site.indent, nl, &site.style)),
                 ..Default::default()
             });
         }
@@ -463,6 +475,7 @@ pub fn generated_hint(
     byte_offset: usize,
     case: MatchCase,
     resolver: Option<&dyn TypeResolver>,
+    style: &JavaCodeStyle,
 ) -> Option<AccessorHint> {
     /// Fewer typed characters than this and a unique match is an accident of arithmetic.
     const MIN_TYPED: usize = 3;
@@ -475,7 +488,7 @@ pub fn generated_hint(
     if prefix.chars().count() < MIN_TYPED {
         return None;
     }
-    let mut candidates = generated_members(source, at, case, resolver);
+    let mut candidates = generated_members(source, at, case, resolver, style);
     if candidates.len() != 1 {
         return None;
     }
@@ -506,7 +519,7 @@ pub struct AccessorHint {
 
 /// One candidate. The inserted text is the whole member; the label is only its name, so the row
 /// reads like every other method in the list.
-fn item(spec: &FieldSpec, which: Accessor, name: &str, indent: &str) -> CompletionItem {
+fn item(spec: &FieldSpec, which: Accessor, name: &str, indent: &str, final_params: bool) -> CompletionItem {
     let ty = spec.type_text.trim();
     let detail = match which {
         Accessor::Get => format!("() : {ty}"),
@@ -519,7 +532,7 @@ fn item(spec: &FieldSpec, which: Accessor, name: &str, indent: &str) -> Completi
         // that drew it identically to one that does would be claiming it did.
         kind: "generate".to_string(),
         detail: Some(detail),
-        insert_text: Some(render_accessor(spec, which, indent)),
+        insert_text: Some(render_accessor(spec, which, indent, final_params)),
         ..Default::default()
     }
 }

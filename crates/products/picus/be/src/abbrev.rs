@@ -106,7 +106,8 @@ fn picus_expand_sql(
     dialect: EngineKind,
 ) -> Result<Expansion, String> {
     let context = context_at(&input, cursor);
-    if !looks_like_abbreviation(&input) {
+    let request = crate::nl_sql::is_request(&input);
+    if !request && !looks_like_abbreviation(&input) {
         return Ok(Expansion::plain(context));
     }
 
@@ -119,6 +120,13 @@ fn picus_expand_sql(
     };
 
     let view = view_of(&schema);
+    // `? clienti di Milano` — a request in words, read and bound against the same schema.
+    if request {
+        return Ok(match crate::nl_sql::natural_sql(&input, &view, dialect) {
+            Ok(sql) => Expansion::expanded(sql, CursorContext::None),
+            Err(reason) => Expansion::refused(reason, CursorContext::None),
+        });
+    }
     let expanded = expand(&input, &view)
         .map_err(|error| refusal_text(&error, &view))
         .and_then(|statement| sql_for(&statement, &schema, DialectScope::One(dialect)));

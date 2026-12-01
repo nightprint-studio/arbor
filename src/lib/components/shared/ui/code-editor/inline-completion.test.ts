@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EditorState, type TransactionSpec } from '@codemirror/state';
-import { acceptInlineCompletion, acceptInlineCompletionLine, dismissInlineCompletion, inlineCompletion, inlineOutcomes, inlineSuggestionField, setInlineSuggestion } from './inline-completion';
+import { acceptInlineCompletion, acceptInlineCompletionLine, dismissInlineCompletion, firstInlineSource, inlineCompletion, inlineOutcomes, inlineSuggestionField, setInlineSuggestion } from './inline-completion';
 
 /** A state with the ghost-text field, holding `text` and a proposal drawn after it. */
 function drawn(proposal: string, meta?: unknown) {
@@ -132,5 +132,30 @@ describe('accepting a block one line at a time', () => {
     const v = fake(state);
     expect(acceptInlineCompletion(v as never)).toBe(true);
     expect(v.state.doc.toString()).toBe('    @Override\n    public String toString() {\n    }');
+  });
+});
+
+describe('several inline sources as one', () => {
+  const view = {} as never;
+
+  it('answers with the first source that has something, without asking the rest', async () => {
+    const asked: string[] = [];
+    const source = firstInlineSource(
+      () => { asked.push('certain'); return null; },
+      async () => { asked.push('derived'); return 'orderRepository'; },
+      () => { asked.push('guess'); return 'guess'; },
+    );
+    expect(await source(view, 0)).toBe('orderRepository');
+    expect(asked).toEqual(['certain', 'derived']);
+  });
+
+  it('treats a source that throws as one with nothing to say', async () => {
+    const source = firstInlineSource(
+      () => { throw new Error('backend gone'); },
+      () => Promise.reject(new Error('still gone')),
+      () => ({ text: 'x' }),
+    );
+    expect(await source(view, 0)).toEqual({ text: 'x' });
+    expect(await firstInlineSource()(view, 0)).toBeNull();
   });
 });

@@ -21,9 +21,9 @@ import {
   formatDetect, formatPreview, formatSetGlobal, formatSetProject, formatSettings,
 } from '$lib/ipc/bennu/format-style';
 import {
-  DEFAULT_FORMAT_STYLE, effectiveStyle, originOf, sameValue, styleBelowProject, type StyleLayers,
+  DEFAULT_FORMAT_STYLE, effectiveStyle, mergeLayers, originOf, sameValue, styleBelowProject, type StyleLayers,
 } from '$lib/components/bennu/format-layers';
-import { FORMAT_SAMPLE } from '$lib/components/bennu/format-sample';
+import { sampleSource, type FormatSampleId } from '$lib/components/bennu/format-sample';
 import { toastStore } from '$lib/feedback/stores/toasts.svelte';
 import type {
   FormatDetection, FormatKey, FormatLayer, FormatPatch, FormatStyle,
@@ -51,6 +51,9 @@ function createFormatStyleStore() {
 
   let previewText = $state('');
   let previewError = $state<string | null>(null);
+  /** `false` when the formatter gave up on the sample and only re-indented it. */
+  let previewComplete = $state(true);
+  let sampleId = $state<FormatSampleId>('flow');
 
   const layers = $derived<StyleLayers>({ defaults, global, detected, editorconfig, project });
   const effective = $derived(effectiveStyle(layers));
@@ -58,6 +61,15 @@ function createFormatStyleStore() {
   const activeScope = $derived<FormatScope>(root ? scope : 'global');
   /** What the rows show, and what the preview formats. */
   const viewStyle = $derived(activeScope === 'project' ? effective : global);
+  /** What the preview formats: the style being edited, with a detection that is waiting to be applied
+   *  laid over it — so what was measured can be seen before it is stored. */
+  const previewStyle = $derived(detection ? mergeLayers(viewStyle, detection.patch) : viewStyle);
+  /** In the Global scope with a project open: the options on which the project formats differently
+   *  from what the rows (and the preview) show — its override, .editorconfig or detection. */
+  const projectDiffers = $derived.by<FormatKey[]>(() => {
+    if (activeScope !== 'global' || !root) return [];
+    return (Object.keys(effective) as FormatKey[]).filter((k) => !sameValue(effective[k], global[k]));
+  });
 
   // ── Loading ────────────────────────────────────────────────────────────────────────────────
   let loadToken = 0;
@@ -150,9 +162,10 @@ function createFormatStyleStore() {
   async function runPreview() {
     const mine = ++previewToken;
     try {
-      const text = await formatPreview(viewStyle, FORMAT_SAMPLE);
+      const result = await formatPreview(previewStyle, sampleSource(sampleId));
       if (mine !== previewToken) return; // a newer edit already asked; this answer is stale
-      previewText = text;
+      previewText = result.text;
+      previewComplete = result.complete;
       previewError = null;
     } catch (err) {
       if (mine !== previewToken) return;
@@ -218,7 +231,13 @@ function createFormatStyleStore() {
     detecting = true;
     try {
       const result = await formatDetect(target);
-      if (root === target) detection = result;
+      if (root === target) {
+        detection = result;
+        // The backend keeps the measurement as the project's detected layer; with auto-detect on it is
+        // in force from now on, so the rows' badges and the effective style follow at once.
+        detected = Object.keys(result.patch).length ? result.patch : null;
+        schedulePreview();
+      }
     } catch (err) {
       toastStore.show(`Could not measure the project: ${err}`, 'error');
     } finally {
@@ -253,6 +272,18 @@ function createFormatStyleStore() {
     get detecting() { return detecting; },
     get previewText() { return previewText; },
     get previewError() { return previewError; },
+    get previewComplete() { return previewComplete; },
+    /** The margin of the style the preview shows — where its guide is drawn. */
+    get previewWidth() { return previewStyle.line_width; },
+    /** The preview shows a detection that has not been applied. */
+    get previewingDetection() { return !!detection; },
+    get projectDiffers() { return projectDiffers; },
+    get sampleId() { return sampleId; },
+    setSample(id: FormatSampleId) {
+      if (id === sampleId) return;
+      sampleId = id;
+      schedulePreview();
+    },
     /** Whether a Java buffer is formatted on save, in the project open. */
     get formatOnSave() { return effective.format_on_save; },
     load,
@@ -268,7 +299,10 @@ function createFormatStyleStore() {
     layerOf,
     detect,
     applyDetection,
-    dismissDetection() { detection = null; },
+    dismissDetection() {
+      detection = null;
+      schedulePreview();
+    },
   };
 }
 

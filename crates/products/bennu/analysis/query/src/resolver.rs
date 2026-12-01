@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 use crate::dep_record;
+use crate::module_graph::ModuleGraph;
 use crate::module_scope;
 use crate::rank::ProjectUsage;
 use bennu_classpath::prelude::MemberIndex as CpMemberIndex;
@@ -49,6 +50,19 @@ pub struct IndexResolver<M: CpMemberIndex> {
     /// the overlay changes ([`apply_file_patch`](Self::apply_file_patch)), since an edit can
     /// change a type's members.
     members_cache: RwLock<HashMap<String, Option<Arc<JClassMembers>>>>,
+    /// For a classpath that scopes its dependencies by module: binary name → the dependency jar the
+    /// memoized (module-free) answer came from, `None` for one every module sees. The memo above is
+    /// shared by every module, so a module that does not see that jar must not be handed its answer
+    /// — see [`Self::gate`]. Never cleared: the jars of a resolver do not change.
+    dep_jars: RwLock<HashMap<String, Option<usize>>>,
+    /// Which modules of the build a module's sources may use the types of — see [`ModuleGraph`].
+    /// `None` (no build graph) leaves every project type visible from everywhere.
+    modules: RwLock<Option<Arc<ModuleGraph>>>,
+    /// Project binary name → the module that declares it, as [`module_scope`] names modules.
+    /// Dropped for the types a patch touches.
+    type_modules: RwLock<HashMap<String, Option<Arc<str>>>>,
+    /// Directory → module, for [`Self::type_modules`].
+    module_dirs: bennu_index::prelude::ModuleCache,
     /// When set, `members_of` resolves ONLY project types — it never decodes JDK / library
     /// bytecode. Used by the reference / semantic engine: a use site on a JDK member is never
     /// queried by find-usages / rename (you can't rename it), so decoding the JDK for it is
@@ -122,7 +136,7 @@ impl<M: CpMemberIndex> IndexResolver<M> {
 /// The edited-file overlay: a binary→members-JSON lookup for the resolver, plus a
 /// simple→binary hint map, plus a per-file record of what each file contributed (so a
 /// re-patch of the same file drops that file's stale entries — rename/remove correctness).
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Overlay {
     /// binary-name → resolved members JSON. `Some` overrides the persisted record; an
     /// absent key falls through to the mmap.
@@ -132,6 +146,12 @@ struct Overlay {
     /// file key → the (binary, simple) names that file currently contributes, so the next
     /// patch of the same file drops exactly its prior overlay entries.
     by_file: HashMap<String, Vec<(String, String)>>,
+    /// Project types that no longer exist — deleted, or renamed / moved away — although the
+    /// persisted index (memory-mapped until the next full build) still has their records. Checked
+    /// before every fall-back to it, so a deleted `Foo` stops resolving, completing and counting as
+    /// a project type the moment it goes, rather than at the next rebuild. A type written again (an
+    /// undo, a restore) leaves this set when its file is patched.
+    removed: std::collections::HashSet<String>,
 }
 
 impl<M: CpMemberIndex> IndexResolver<M> {
@@ -148,6 +168,10 @@ impl<M: CpMemberIndex> IndexResolver<M> {
             simple_hints,
             overlay: RwLock::new(Overlay::default()),
             members_cache: RwLock::new(HashMap::new()),
+            dep_jars: RwLock::new(HashMap::new()),
+            modules: RwLock::new(None),
+            type_modules: RwLock::new(HashMap::new()),
+            module_dirs: bennu_index::prelude::ModuleCache::default(),
             project_only: false,
             module_aliases,
             usage: RwLock::new(None),
@@ -200,10 +224,16 @@ impl<M: CpMemberIndex> IndexResolver<M> {
     /// cache fingerprints: two validations of a file agree iff this string is unchanged for every
     /// project type the file read.
     fn project_members_json(&self, binary: &str) -> Option<String> {
+        if self.hides_project_type(binary) {
+            return None;
+        }
         {
             let ov = self.overlay.read().unwrap_or_else(|p| p.into_inner());
             if let Some(json) = ov.members.get(binary) {
                 return Some(json.clone());
+            }
+            if ov.removed.contains(binary) {
+                return None;
             }
         }
         let sym = self.project.get(&self.scoped_key(binary))?;
@@ -225,15 +255,69 @@ impl<M: CpMemberIndex> IndexResolver<M> {
     /// [`resolve_simple_name`](TypeResolver::resolve_simple_name) (minus imports / JDK), so a
     /// recorded "simple hit" and its freshness check agree by construction.
     pub fn project_simple(&self, simple: &str) -> Option<String> {
-        {
-            let ov = self.overlay.read().unwrap_or_else(|p| p.into_inner());
-            if let Some(binary) = ov.simple.get(simple) {
-                return Some(binary.clone());
-            }
+        let edited = self.overlay.read().unwrap_or_else(|p| p.into_inner()).simple.get(simple).cloned();
+        if let Some(binary) = edited {
+            return (!self.hides_project_type(&binary)).then_some(binary);
         }
         let sym = self.project.get(simple)?;
-        // Types only — see `is_type_symbol`.
-        (is_type_symbol(&sym) && !sym.fqn.is_empty()).then_some(sym.fqn)
+        // Types only — see `is_type_symbol`. And not one that has since gone, nor one of a module
+        // the asking module does not depend on.
+        (is_type_symbol(&sym) && !sym.fqn.is_empty() && !self.is_retired(&sym.fqn) && !self.hides_project_type(&sym.fqn))
+            .then_some(sym.fqn)
+    }
+
+    /// Install the build's module graph — see [`ModuleGraph`]. `None` makes every project type
+    /// visible from every module again.
+    pub fn set_module_graph(&self, graph: Option<Arc<ModuleGraph>>) {
+        *self.modules.write().unwrap_or_else(|p| p.into_inner()) = graph.filter(|g| !g.is_empty());
+        self.members_cache.write().unwrap_or_else(|p| p.into_inner()).clear();
+    }
+
+    /// Whether `binary` is a project type declared in a module the module being resolved in does
+    /// not depend on — a class of `web`, asked from `core`. `false` without a module graph, outside
+    /// a module, and for anything that is not a project type.
+    pub fn hides_project_type(&self, binary: &str) -> bool {
+        let Some(graph) = self.modules.read().unwrap_or_else(|p| p.into_inner()).clone() else { return false };
+        module_scope::with_current(|here| {
+            let Some(here) = here else { return false };
+            match self.declaring_module(binary) {
+                Some(there) => !graph.allows(here, &there),
+                None => false,
+            }
+        })
+    }
+
+    /// The module that declares project type `binary`: the module of the file it is in.
+    fn declaring_module(&self, binary: &str) -> Option<Arc<str>> {
+        if let Some(known) = self.type_modules.read().unwrap_or_else(|p| p.into_inner()).get(binary) {
+            return known.clone();
+        }
+        let edited = {
+            let ov = self.overlay.read().unwrap_or_else(|p| p.into_inner());
+            ov.by_file.iter().find(|(_, types)| types.iter().any(|(b, _)| b == binary)).map(|(file, _)| file.clone())
+        };
+        let file = edited.or_else(|| self.project.get(binary).map(|s| s.loc_file).filter(|f| !f.is_empty()));
+        let module: Option<Arc<str>> =
+            file.and_then(|f| self.module_dirs.module_of(std::path::Path::new(&f))).map(Arc::from);
+        self.type_modules.write().unwrap_or_else(|p| p.into_inner()).insert(binary.to_string(), module.clone());
+        module
+    }
+
+    /// `binary` as declared by a module the asking module may use, when one of them has its own copy
+    /// (two modules declaring the same type) — the answer [`Self::hides_project_type`] took away.
+    fn visible_copy(&self, binary: &str) -> Option<Arc<JClassMembers>> {
+        if !self.module_aliases {
+            return None;
+        }
+        let graph = self.modules.read().unwrap_or_else(|p| p.into_inner()).clone()?;
+        let here = module_scope::with_current(|m| m.map(str::to_string))?;
+        let module = graph
+            .visible_from(&here)
+            .into_iter()
+            .find(|m| self.project.contains(&bennu_index::prelude::module_alias_key(m, binary)))?
+            .to_string();
+        let _there = module_scope::enter(Some(module));
+        self.compute_members(binary).map(|m| self.with_delegates(binary, m)).map(Arc::new)
     }
 
     /// Whether `key` names a PROJECT type — as a binary name OR a simple name. The diagnostic
@@ -304,6 +388,7 @@ impl<M: CpMemberIndex> IndexResolver<M> {
                     continue;
                 }
                 touched.push(sym.fqn.clone());
+                ov.removed.remove(&sym.fqn);
                 ov.members.insert(sym.fqn.clone(), sym.members_json.clone());
                 if !sym.simple_name.is_empty() {
                     ov.simple.insert(sym.simple_name.clone(), sym.fqn.clone());
@@ -319,6 +404,12 @@ impl<M: CpMemberIndex> IndexResolver<M> {
           // what stops a Ctrl+click / completion right after a keystroke from re-decoding the world —
           // the previous behaviour cleared the ENTIRE memo on every debounced patch.
         if !touched.is_empty() {
+            {
+                let mut modules = self.type_modules.write().unwrap_or_else(|p| p.into_inner());
+                for binary in &touched {
+                    modules.remove(binary);
+                }
+            }
             let mut cache = self
                 .members_cache
                 .write()
@@ -335,7 +426,58 @@ impl<M: CpMemberIndex> IndexResolver<M> {
                     })
                 });
             }
+            // A type whose members are folded in from another (Lombok's `@Delegate`) is stale when
+            // that other one changes, and nothing records which it reads: such entries are few, so
+            // they go whenever anything is patched. Recognised by the annotation, not by
+            // `has_hidden_members` — a complete expansion clears that flag on what it caches.
+            cache.retain(|_, entry| {
+                !entry.as_ref().is_some_and(|cm| {
+                    cm.fields.iter().chain(cm.methods.iter()).any(|m| m.annotations.iter().any(|a| a.name == "Delegate"))
+                })
+            });
         }
+    }
+
+    /// Whether `binary` is a project type that has gone since the persisted index was written.
+    fn is_retired(&self, binary: &str) -> bool {
+        let ov = self.overlay.read().unwrap_or_else(|p| p.into_inner());
+        !ov.removed.is_empty() && ov.removed.contains(binary)
+    }
+
+    /// Mark project types as gone — a class deleted, or renamed / moved to another name — so the
+    /// persisted index (which still holds them until the next full build) stops answering for them:
+    /// no members, no simple-name hit, not a project type. Binary names (`p/Foo`). A type that comes
+    /// back is un-retired by the patch that brings it.
+    pub fn retire_types(&self, binaries: &[String]) {
+        if binaries.is_empty() {
+            return;
+        }
+        {
+            let mut ov = self.overlay.write().unwrap_or_else(|p| p.into_inner());
+            for binary in binaries {
+                // Still declared by an edited file (a type moved between two files of one batch):
+                // not gone.
+                if ov.members.contains_key(binary) {
+                    continue;
+                }
+                ov.removed.insert(binary.clone());
+                ov.simple.retain(|_, b| b != binary);
+            }
+        }
+        let mut cache = self.members_cache.write().unwrap_or_else(|p| p.into_inner());
+        for binary in binaries {
+            cache.remove(binary);
+        }
+    }
+
+    /// Take over `other`'s edits — its overlay of patched files and retired types — for a resolver
+    /// built to REPLACE it (the dependency tier landing): built from the persisted index, a new
+    /// resolver knows the project as it was at the last full build, and everything typed meanwhile
+    /// would silently revert until each file was edited again.
+    pub fn adopt_overlay_from<N: CpMemberIndex>(&self, other: &IndexResolver<N>) {
+        let theirs = other.overlay.read().unwrap_or_else(|p| p.into_inner()).clone();
+        *self.overlay.write().unwrap_or_else(|p| p.into_inner()) = theirs;
+        self.members_cache.write().unwrap_or_else(|p| p.into_inner()).clear();
     }
 }
 
@@ -361,7 +503,8 @@ impl<M: CpMemberIndex> IndexResolver<M> {
         // a type variable written like that was handed the members of whichever nested `A` some file
         // declares — and a call on it judged against that class. Silence beats a wrong class.
         let type_variable_shaped = binary_name.len() == 1 && binary_name.bytes().all(|b| b.is_ascii_uppercase());
-        if let Some(sym) = self.project.get(&self.scoped_key(binary_name)).filter(|_| !type_variable_shaped) {
+        let retired = self.is_retired(binary_name);
+        if let Some(sym) = self.project.get(&self.scoped_key(binary_name)).filter(|_| !type_variable_shaped && !retired) {
             if !sym.members_json.is_empty() {
                 if let Ok(mut cm) = serde_json::from_str::<JClassMembers>(&sym.members_json) {
                     // Every reference type ultimately extends `java.lang.Object`. A project class
@@ -399,6 +542,14 @@ impl<M: CpMemberIndex> IndexResolver<M> {
         if self.project_only {
             return None;
         }
+        // Read as no module would: this answer is memoized for all of them, and what one module may
+        // not see is taken out on the way back (`gate`).
+        let _anywhere = module_scope::enter(None);
+        self.classpath_members(binary_name)
+    }
+
+    /// A JDK or dependency type's members, as the module scope currently in effect sees them.
+    fn classpath_members(&self, binary_name: &str) -> Option<JClassMembers> {
         if let Some(cp) = self.jdk.members_of(binary_name) {
             return Some(convert_members(&cp));
         }
@@ -488,6 +639,51 @@ impl<M: CpMemberIndex> IndexResolver<M> {
             _ => binary_name.to_string(),
         }
     }
+
+    /// The memoized answer for `binary_name`, as the module being resolved in may see it.
+    ///
+    /// The memo holds what the whole classpath says, shared by every module. When that answer came
+    /// out of a dependency jar this module does not depend on, the module is asked again on its own
+    /// terms — which finds its own version of the library when it has one, and nothing when it has
+    /// none. Rare, so not memoized; the jar's own block remembers the decode either way.
+    fn gate(&self, binary_name: &str, found: Option<Arc<JClassMembers>>) -> Option<Arc<JClassMembers>> {
+        if found.is_none() || self.project_only {
+            return found;
+        }
+        // A project type of a module this one does not depend on — unless a module it does depend on
+        // declares its own copy.
+        if self.hides_project_type(binary_name) {
+            return self.visible_copy(binary_name);
+        }
+        if !self.jdk.module_scoped() {
+            return found;
+        }
+        let jar = self.dep_jar(binary_name);
+        match jar {
+            Some(jar) if !self.jdk.sees_jar(jar) => self
+                .classpath_members(binary_name)
+                .map(|m| self.with_delegates(binary_name, m))
+                .map(Arc::new),
+            _ => found,
+        }
+    }
+
+    /// The dependency jar the module-free answer for `binary_name` comes from — see `dep_jars`.
+    fn dep_jar(&self, binary_name: &str) -> Option<usize> {
+        if let Some(known) = self.dep_jars.read().unwrap_or_else(|p| p.into_inner()).get(binary_name) {
+            return *known;
+        }
+        let jar = if self.project_contains(binary_name) {
+            None
+        } else {
+            let _anywhere = module_scope::enter(None);
+            self.jdk
+                .gating_jar(binary_name)
+                .or_else(|| nested_bytecode_name(binary_name).and_then(|alt| self.jdk.gating_jar(&alt)))
+        };
+        self.dep_jars.write().unwrap_or_else(|p| p.into_inner()).insert(binary_name.to_string(), jar);
+        jar
+    }
 }
 
 impl<M: CpMemberIndex> TypeResolver for IndexResolver<M> {
@@ -505,19 +701,21 @@ impl<M: CpMemberIndex> TypeResolver for IndexResolver<M> {
         // Memoized under the SCOPED key: the same binary read from two modules is two different
         // answers, and one memo slot would hand the first module's members to the second.
         let key = self.scoped_key(binary_name);
-        {
-            let cache = self.members_cache.read().unwrap_or_else(|p| p.into_inner());
-            if let Some(hit) = cache.get(&*key) {
-                return hit.clone();
+        let hit = self.members_cache.read().unwrap_or_else(|p| p.into_inner()).get(&*key).cloned();
+        let found = match hit {
+            Some(hit) => hit,
+            None => {
+                // Miss — resolve once, then memoize (the walk re-asks for the same types constantly).
+                let computed =
+                    self.compute_members(binary_name).map(|m| self.with_delegates(binary_name, m)).map(Arc::new);
+                self.members_cache
+                    .write()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(key.into_owned(), computed.clone());
+                computed
             }
-        }
-        // Miss — resolve once, then memoize (the walk re-asks for the same types constantly).
-        let computed = self.compute_members(binary_name).map(|m| self.with_delegates(binary_name, m)).map(Arc::new);
-        self.members_cache
-            .write()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(key.into_owned(), computed.clone());
-        computed
+        };
+        self.gate(binary_name, found)
     }
 
     fn is_project_type(&self, binary_name: &str) -> bool {
@@ -555,6 +753,18 @@ impl<M: CpMemberIndex> TypeResolver for IndexResolver<M> {
         })
     }
 
+    fn enum_values(&self, owner: &str) -> Vec<(String, Vec<String>)> {
+        // a project enum's values are its source's, read by the caller
+        if self.project_only || self.project_contains(owner) {
+            return Vec::new();
+        }
+        let found = self.jdk.enum_values(owner);
+        if !found.is_empty() {
+            return found;
+        }
+        nested_bytecode_name(owner).map(|alt| self.jdk.enum_values(&alt)).unwrap_or_default()
+    }
+
     fn nested_types(&self, binary_name: &str) -> Vec<String> {
         // The index files every declared type under its BINARY name, so a nested type of `p/Outer`
         // is literally the key `p/Outer/Inner` — a prefix scan on the fst, which costs the matches
@@ -589,13 +799,21 @@ impl<M: CpMemberIndex> TypeResolver for IndexResolver<M> {
             return None;
         }
         let prefix = format!("{package}/");
-        {
+        // Only the types the asking module may use count: a package that lives in a module it does
+        // not depend on is, for it, a package that does not exist.
+        let edited: Vec<String> = {
             let ov = self.overlay.read().unwrap_or_else(|p| p.into_inner());
-            if ov.members.keys().any(|binary| binary.starts_with(&prefix)) {
-                return Some(true);
-            }
+            ov.members.keys().filter(|binary| binary.starts_with(&prefix)).cloned().collect()
+        };
+        if edited.iter().any(|binary| !self.hides_project_type(binary)) {
+            return Some(true);
         }
-        if self.project.prefix(&prefix).iter().any(is_type_symbol) {
+        if self
+            .project
+            .prefix(&prefix)
+            .iter()
+            .any(|s| is_type_symbol(s) && !self.is_retired(&s.fqn) && !self.hides_project_type(&s.fqn))
+        {
             return Some(true);
         }
         // The project index is not the classpath: a project-only resolver never sees the JDK, so
@@ -701,7 +919,10 @@ impl<M: CpMemberIndex> TypeResolver for IndexResolver<M> {
         }
         // The project has no type named `name` → a negative dependency (a future project type of
         // this name would resolve here first, shadowing the JDK fall-through below).
-        if recording {
+        // Not for a name shaped like a type variable: the project was never asked about it (see the
+        // guard above), so no project type appearing under it could change the answer — and recording
+        // it made every cached file that wrote `B b` stale the moment a class `B` was in the project.
+        if recording && !type_variable_shaped {
             dep_record::note_simple_miss(name);
         }
         // The same guard as the project map above: a name shaped like a type variable is the class's own.
@@ -1075,6 +1296,38 @@ mod tests {
     }
 
     /// Build a persisted index with one class type, then a resolver over it + `NoJdk`.
+    /// A class of `web` does not exist for `core`, which does not depend on it; it does for `web`,
+    /// and outside any module.
+    #[test]
+    fn a_type_of_a_module_not_depended_on_does_not_resolve() {
+        let root = std::env::temp_dir().join(format!("bennu-module-graph-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for module in ["core", "web"] {
+            std::fs::create_dir_all(root.join(module)).unwrap();
+            std::fs::write(root.join(module).join("pom.xml"), "<project/>").unwrap();
+        }
+        let r = resolver_with("p/Other", "Other", &members_json_with_field("x"));
+        let page = root.join("web").join("Page.java");
+        r.apply_file_patch(&page.to_string_lossy(), &[class_symbol("Page", "w/Page", &members_json_with_field("y"))]);
+        let core = bennu_index::prelude::module_id(&root.join("core"));
+        let web = bennu_index::prelude::module_id(&root.join("web"));
+        r.set_module_graph(Some(Arc::new(ModuleGraph::new([(core.clone(), vec![]), (web.clone(), vec![core.clone()])]))));
+        {
+            let _core = module_scope::enter(Some(core));
+            assert!(r.members_of("w/Page").is_none());
+            assert!(r.project_simple("Page").is_none());
+            assert!(!r.project_contains("w/Page"));
+            assert_ne!(r.package_exists("w"), Some(true), "web's package is not core's");
+        }
+        {
+            let _web = module_scope::enter(Some(web.clone()));
+            assert!(r.members_of("w/Page").is_some());
+            assert_eq!(r.package_exists("w"), Some(true));
+        }
+        assert!(r.members_of("w/Page").is_some(), "outside a module everything is seen");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     fn resolver_with(binary: &str, simple: &str, members_json: &str) -> IndexResolver<NoJdk> {
         let dir = std::env::temp_dir().join(format!(
             "bennu-overlay-{}-{:?}",

@@ -16,7 +16,7 @@
 //! of the line (`@Override` above the `Object` methods, unless one is there), and the host replaces what was typed on the line and the
 //! editor's closers after the caret with it, hiding them meanwhile — see `java-flc.ts`.
 
-use bennu_java::prelude::parse_java;
+use bennu_java::prelude::{parse_java, JavaCodeStyle};
 use tree_sitter::{Node, Tree};
 
 /// A block written out from the class, and how sure it is.
@@ -30,11 +30,12 @@ const MAX_FIELDS: usize = 12;
 /// A one-line expression longer than this is broken before each operator.
 const WRAP_AT: usize = 100;
 
-pub(crate) fn suggest(source: &str, offset: usize) -> Option<Derived> {
+/// `style` is Settings › Java › Code Style: the parameters and the local written are declared as it says.
+pub(crate) fn suggest(source: &str, offset: usize, style: &JavaCodeStyle) -> Option<Derived> {
     let caret = Caret::at(source, offset)?;
     let tree = parse_java(&caret.clean)?;
     let class = caret.class(&tree)?;
-    constructor(&caret, &class).or_else(|| object_method(&caret, &class))
+    constructor(&caret, &class, style).or_else(|| object_method(&caret, &class, style))
 }
 
 /// Where the caret is: at the end of what has been typed of a declaration on its own line.
@@ -121,7 +122,7 @@ pub(crate) fn text_of<'a>(n: Node<'_>, source: &'a str) -> &'a str {
 
 // ── the constructor ──────────────────────────────────────────────────────────────────────────────────────────────
 
-fn constructor(caret: &Caret<'_>, class: &Class<'_>) -> Option<Derived> {
+fn constructor(caret: &Caret<'_>, class: &Class<'_>, style: &JavaCodeStyle) -> Option<Derived> {
     let name = if caret.paren { caret.head.strip_suffix('(')?.trim_end() } else { caret.head };
     if name != class.name {
         return None;
@@ -131,7 +132,7 @@ fn constructor(caret: &Caret<'_>, class: &Class<'_>) -> Option<Derived> {
         return None;
     }
     let unit = caret.unit();
-    let params = fields.iter().map(|f| format!("{} {}", f.ty, f.name)).collect::<Vec<_>>().join(", ");
+    let params = fields.iter().map(|f| style.param(&f.ty, &f.name)).collect::<Vec<_>>().join(", ");
     let assigns = fields.iter().map(|f| format!("{}{unit}this.{n} = {n};", caret.indent, n = f.name)).collect::<Vec<_>>().join("\n");
     let modifier = if caret.modifier.is_empty() { "public" } else { caret.modifier };
     Some(Derived { text: format!("{modifier} {name}({params}) {{\n{assigns}\n{}}}", caret.indent), confidence: 0.95 })
@@ -209,7 +210,7 @@ fn object_signature(caret: &Caret<'_>) -> Option<(&'static str, &'static str)> {
     }
 }
 
-fn object_method(caret: &Caret<'_>, class: &Class<'_>) -> Option<Derived> {
+fn object_method(caret: &Caret<'_>, class: &Class<'_>, style: &JavaCodeStyle) -> Option<Derived> {
     let (ret, name) = object_signature(caret)?;
     let method = match name {
         "equals" => Method::Equals,
@@ -226,9 +227,9 @@ fn object_method(caret: &Caret<'_>, class: &Class<'_>) -> Option<Derived> {
     let unit = caret.unit();
     let ind = format!("{}{unit}", caret.indent);
     let (params, body) = match method {
-        Method::Equals => ("Object o", equals_body(caret, class, &fields, &ind, unit)),
-        Method::HashCode => ("", hash_body(caret, &fields, &ind)),
-        Method::ToString => ("", to_string_body(caret, class, &fields, &ind, unit)),
+        Method::Equals => (style.param("Object", "o"), equals_body(caret, class, &fields, &ind, unit, style)),
+        Method::HashCode => (String::new(), hash_body(caret, &fields, &ind)),
+        Method::ToString => (String::new(), to_string_body(caret, class, &fields, &ind, unit)),
     };
     // `@Override` goes above unless one is there already: the block starts at the line's first character, so it carries its own
     let annotation = if caret.annotated { String::new() } else { format!("@Override\n{}", caret.indent) };
@@ -249,7 +250,7 @@ fn is_array(ty: &str) -> bool {
     ty.ends_with(']')
 }
 
-fn equals_body(caret: &Caret<'_>, class: &Class<'_>, fields: &[Field], ind: &str, unit: &str) -> String {
+fn equals_body(caret: &Caret<'_>, class: &Class<'_>, fields: &[Field], ind: &str, unit: &str, style: &JavaCodeStyle) -> String {
     let (objects, arrays) = (caret.util("Objects"), caret.util("Arrays"));
     // the other object's name: the class's own, lower-cased, unless that is taken
     let mut other = class.name.chars().next().map(|c| c.to_lowercase().collect::<String>() + &class.name[c.len_utf8()..]).unwrap_or_else(|| "that".into());
@@ -273,8 +274,10 @@ fn equals_body(caret: &Caret<'_>, class: &Class<'_>, fields: &[Field], ind: &str
         })
         .collect();
     let ret = wrapped(&format!("{ind}return "), &tests, " && ", &format!("{ind}{unit}{unit}"), "&& ");
+    // the cast local as Code Style declares it — never Lombok's `val`, which would need an import the ghost cannot add
+    let local = JavaCodeStyle { lombok_val: false, ..*style }.local(&ty);
     format!(
-        "{ind}if (this == o) {{\n{ind}{unit}return true;\n{ind}}}\n{ind}if (o == null || getClass() != o.getClass()) {{\n{ind}{unit}return false;\n{ind}}}\n{ind}{ty} {other} = ({ty}) o;\n{ret};"
+        "{ind}if (this == o) {{\n{ind}{unit}return true;\n{ind}}}\n{ind}if (o == null || getClass() != o.getClass()) {{\n{ind}{unit}return false;\n{ind}}}\n{ind}{local} {other} = ({ty}) o;\n{ret};"
     )
 }
 
@@ -330,7 +333,7 @@ mod tests {
 
     fn at(head: &str, after: &str) -> Option<Derived> {
         let src = format!("{ORDER}{head}{after}\n}}\n");
-        suggest(&src, ORDER.len() + head.len())
+        suggest(&src, ORDER.len() + head.len(), &JavaCodeStyle::default())
     }
 
     #[test]
@@ -338,6 +341,21 @@ mod tests {
         let d = at("public Order(", ")").expect("a constructor");
         assert_eq!(d.text, "public Order(Customer customer, List<Item> items, int count) {\n        this.customer = customer;\n        this.items = items;\n        this.count = count;\n    }");
         assert!(d.confidence > 0.9);
+    }
+
+    /// Code Style reaches the constructor's parameters and `equals`'s parameter and cast local; `hashCode`'s
+    /// `result` is reassigned, so it never becomes final.
+    #[test]
+    fn the_blocks_follow_the_code_style() {
+        let finals = JavaCodeStyle { final_params: true, ..JavaCodeStyle::default() };
+        let in_style = |head: &str| {
+            let src = format!("{ORDER}{head})\n}}\n");
+            suggest(&src, ORDER.len() + head.len(), &finals).expect("offered").text
+        };
+        assert!(in_style("public Order(").starts_with("public Order(final Customer customer, final List<Item> items, final int count) {"));
+        let e = in_style("public boolean equals(");
+        assert!(e.contains("public boolean equals(final Object o) {"), "{e}");
+        assert!(e.contains("final Order order = (Order) o;"), "{e}");
     }
 
     #[test]
@@ -353,27 +371,27 @@ mod tests {
         assert!(at("public Customer(", ")").is_none(), "not the class's own name");
         assert!(at("public Order(Customer c", ")").is_none(), "parameters already started");
         assert!(at("public Order(", ") throws X {").is_none(), "a signature that is already written");
-        assert!(suggest("public interface Order {\n    Order(", 31).is_none());
+        assert!(suggest("public interface Order {\n    Order(", 31, &JavaCodeStyle::default()).is_none());
     }
 
     #[test]
     fn a_class_that_has_the_constructor_is_left_alone() {
         let src = "public class P {\n    private final int a;\n    private final int b;\n\n    public P(int a, int b) {\n        this.a = a;\n        this.b = b;\n    }\n\n    P(";
         let full = format!("{src})\n}}\n");
-        assert!(suggest(&full, src.len()).is_none());
+        assert!(suggest(&full, src.len(), &JavaCodeStyle::default()).is_none());
     }
 
     #[test]
     fn tabs_indent_the_body_with_tabs() {
         let src = "public class P {\n\tprivate int a;\n\n\tpublic P()\n}\n";
         let at = src.find("P()").unwrap() + 2;
-        let d = suggest(src, at).expect("a constructor");
+        let d = suggest(src, at, &JavaCodeStyle::default()).expect("a constructor");
         assert_eq!(d.text, "public P(int a) {\n\t\tthis.a = a;\n\t}");
     }
 
     #[test]
     fn no_fields_no_constructor() {
-        assert!(suggest("public class P {\n    public P()\n}\n", "public class P {\n    public P(".len()).is_none());
+        assert!(suggest("public class P {\n    public P()\n}\n", "public class P {\n    public P(".len(), &JavaCodeStyle::default()).is_none());
     }
 
     #[test]
@@ -401,14 +419,14 @@ mod tests {
     fn what_the_file_imports_is_written_short_and_floating_point_and_arrays_have_their_own_forms() {
         let src = "import java.util.Objects;\nimport java.util.Arrays;\n\nclass Box<T> {\n    double w;\n    int[] ids;\n    transient int cache;\n    T value;\n\n    boolean equals(\n}\n";
         let at = src.find("equals(").unwrap() + 7;
-        let e = suggest(src, at).expect("equals").text;
+        let e = suggest(src, at, &JavaCodeStyle::default()).expect("equals").text;
         assert!(e.contains("Box<?> box = (Box<?>) o;"));
         assert!(e.contains("Double.compare(box.w, w) == 0"));
         assert!(e.contains("Arrays.equals(ids, box.ids)"));
         assert!(e.contains("Objects.equals(value, box.value)"));
         assert!(!e.contains("cache"), "a transient field is not compared");
         let at = src.replace("boolean equals(", "int hashCode(");
-        let h = suggest(&at, at.find("hashCode(").unwrap() + 9).expect("hashCode").text;
+        let h = suggest(&at, at.find("hashCode(").unwrap() + 9, &JavaCodeStyle::default()).expect("hashCode").text;
         assert_eq!(h, "@Override\n    public int hashCode() {\n        int result = Objects.hash(w, value);\n        result = 31 * result + Arrays.hashCode(ids);\n        return result;\n    }");
     }
 
@@ -429,23 +447,23 @@ mod tests {
         assert!(at("toString", "x").is_none());
         // `@Override` on the line above: not written twice
         let src = format!("{ORDER}@Override\n    toString\n}}\n");
-        let d = suggest(&src, ORDER.len() + "@Override\n    toString".len()).expect("toString");
+        let d = suggest(&src, ORDER.len() + "@Override\n    toString".len(), &JavaCodeStyle::default()).expect("toString");
         assert!(d.text.starts_with("public String toString() {"), "{}", d.text);
     }
 
     #[test]
     fn a_method_the_class_already_has_is_not_offered_again() {
         let src = "class P {\n    int a;\n\n    @Override\n    public String toString() {\n        return \"P\";\n    }\n\n    public int hashCode(\n}\n";
-        assert!(suggest(src, src.find("hashCode(").unwrap() + 9).is_some());
+        assert!(suggest(src, src.find("hashCode(").unwrap() + 9, &JavaCodeStyle::default()).is_some());
         let again = src.replace("public int hashCode(\n", "public String toString(\n");
-        assert!(suggest(&again, again.rfind("toString(").unwrap() + 9).is_none());
+        assert!(suggest(&again, again.rfind("toString(").unwrap() + 9, &JavaCodeStyle::default()).is_none());
     }
 
     #[test]
     fn a_long_expression_breaks_before_each_operator() {
         let fields = (0..8).map(|i| format!("    private String longFieldName{i};\n")).collect::<String>();
         let src = format!("class P {{\n{fields}\n    public String toString(\n}}\n");
-        let d = suggest(&src, src.find("toString(").unwrap() + 9).expect("toString").text;
+        let d = suggest(&src, src.find("toString(").unwrap() + 9, &JavaCodeStyle::default()).expect("toString").text;
         assert!(d.lines().filter(|l| l.trim_start().starts_with("+ ")).count() > 4, "{d}");
     }
 }

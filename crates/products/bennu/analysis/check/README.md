@@ -20,7 +20,8 @@ One folder per area; each check is one module inside it.
 | `hierarchy/` | extends/implements, cycles, overrides, `super` calls, visibility, static context |
 | `calls/` | unknown members/fields, argument count and types, unresolved names, lambdas and captures |
 | `typing/` | unresolved types, type-argument arity, casts, narrowing, condition types |
-| `flow/` | returns, reachability, final reassignment, break/continue, data flow, expression lints |
+| `flow/` | returns, reachability, final reassignment, break/continue, data flow, expression lints; the loop that never ends, the branch that never runs, the local that may be null (`locals.rs`: the syntax questions they share, and a per-method memo of a method's locals) |
+| `hygiene/` | code that compiles and is wrong anyway — warnings: objects compared with `==`, `BigDecimal.equals`, discarded results (these two need a type: resolver tier), `equals`/`hashCode`, unclosed resources, swallowed exceptions, concurrent modification, format arguments (`String.format`, loggers, `MessageFormat`), suspicious locks |
 | `throwing/` | checked exceptions, try/catch legality, dead catches |
 | `switching/` | switch selectors, yields, labels, enum exhaustiveness, fall-through |
 

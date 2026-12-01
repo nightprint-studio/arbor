@@ -78,6 +78,25 @@ pub struct Resolution {
     /// dependencies silently dropped out of the walk, the resolve still looked complete, it was
     /// cached, and Maven — which would have refused the reactor outright — was never asked.
     pub missing_modules: Vec<MissingModule>,
+    /// What each reactor module compiles against — see [`ModuleClasspath`].
+    ///
+    /// [`Self::jars`] is the union, and a reactor is not one classpath: a library `web` declares is
+    /// not visible to `core`, and an editor that let `core` import it was reporting as fine a class
+    /// the build refuses.
+    pub module_jars: Vec<ModuleClasspath>,
+}
+
+/// One reactor module's classpath.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModuleClasspath {
+    /// The module's directory.
+    pub dir: PathBuf,
+    /// Indices into [`Resolution::jars`]: the jars its own graph reaches, plus those its reactor
+    /// dependencies pass on.
+    pub jars: Vec<usize>,
+    /// The directories of the reactor modules whose classes it compiles against — those it depends
+    /// on, and what they pass on in turn. Itself not included.
+    pub modules: Vec<PathBuf>,
 }
 
 /// A `<module>` a reactor pom declares that has no `pom.xml` on disk.
@@ -242,14 +261,24 @@ pub fn resolve(root: &Path, repo: &LocalRepo) -> Resolution {
     };
     out.reactor.sort();
 
-    let mut chosen: HashMap<String, usize> = HashMap::new();
+    // Mediated per module, as Maven does: two modules may settle on different versions of one
+    // artifact, and each sees its own.
+    let mut chosen: HashMap<(usize, String), usize> = HashMap::new();
     let mut seen_missing: HashSet<String> = HashSet::new();
     let mut queue: VecDeque<Node> = VecDeque::new();
+    let module_of_ga: HashMap<String, usize> =
+        effectives.iter().enumerate().map(|(i, e)| (e.coord.ga(), i)).collect();
+    let mut walks: Vec<ModuleWalk> = (0..effectives.len()).map(|_| ModuleWalk::default()).collect();
 
-    for (eff, (dir, _)) in effectives.iter().zip(modules.iter()) {
+    for (mi, (eff, (dir, _))) in effectives.iter().zip(modules.iter()).enumerate() {
         let module: Rc<str> = Rc::from(module_label(root, dir, eff).as_str());
         for dep in &eff.dependencies {
             if reactor.contains(&dep.coord.ga()) {
+                if let Some(&target) = module_of_ga.get(&dep.coord.ga()) {
+                    if target != mi {
+                        walks[mi].reactor_deps.push((target, dep.scope.clone()));
+                    }
+                }
                 continue;
             }
             // A `system`-scoped dependency is a jar at an explicit `<systemPath>` — outside the
@@ -272,13 +301,14 @@ pub fn resolve(root: &Path, repo: &LocalRepo) -> Resolution {
                 excluded: dep.exclusions.iter().cloned().collect(),
                 from_profile: !dep.profile.is_empty(),
                 module: Rc::clone(&module),
+                module_index: mi,
                 via: None,
             });
         }
     }
 
     while let Some(node) = queue.pop_front() {
-        let key = node.coord.key();
+        let key = (node.module_index, node.coord.key());
         // Nearest wins: the first time a key is reached is by the shortest path, because the queue
         // is walked breadth-first. A later, deeper sighting of the same artifact is Maven's
         // "omitted for conflict" and contributes nothing.
@@ -293,8 +323,15 @@ pub fn resolve(root: &Path, repo: &LocalRepo) -> Resolution {
             Some(file) => {
                 // A BOM resolves to a `.pom`, which is not a classpath entry — it is management,
                 // and putting it on the classpath would hand the compiler a file it cannot read.
-                if !node.coord.is_pom() && !out.jars.contains(&file) {
-                    out.jars.push(file);
+                if !node.coord.is_pom() {
+                    let index = match out.jars.iter().position(|j| *j == file) {
+                        Some(i) => i,
+                        None => {
+                            out.jars.push(file);
+                            out.jars.len() - 1
+                        }
+                    };
+                    walks[node.module_index].reach(index, passes_on(&node.scope));
                 }
             }
             None => {
@@ -377,11 +414,20 @@ pub fn resolve(root: &Path, repo: &LocalRepo) -> Resolution {
                 // amount of downloading would ever make right, since nothing wants it.
                 from_profile: node.from_profile || !child.profile.is_empty(),
                 module: Rc::clone(&node.module),
+                module_index: node.module_index,
                 via: Some(Rc::clone(&via)),
             });
         }
     }
 
+    out.module_jars = modules
+        .iter()
+        .enumerate()
+        .map(|(mi, (dir, _))| {
+            let (jars, reached) = module_classpath(&walks, mi);
+            ModuleClasspath { dir: dir.clone(), jars, modules: reached.into_iter().map(|m| modules[m].0.clone()).collect() }
+        })
+        .collect();
     out.missing.sort();
     out.missing.dedup();
     out.unversioned.sort();
@@ -401,8 +447,57 @@ struct Node {
     from_profile: bool,
     /// The reactor module this branch started from. See [`Origin::module`].
     module: Rc<str>,
+    /// The same module, as its index in the reactor — whose classpath this artifact joins.
+    module_index: usize,
     /// The artifact that declares this one, `None` for a module's own declaration.
     via: Option<Rc<str>>,
+}
+
+/// What one reactor module's walk reached.
+#[derive(Default)]
+struct ModuleWalk {
+    /// Index into [`Resolution::jars`] → whether a module depending on this one sees it too
+    /// (compile and runtime do; test and provided stay with the module).
+    jars: HashMap<usize, bool>,
+    /// The reactor modules it depends on, with the scope it declared.
+    reactor_deps: Vec<(usize, String)>,
+}
+
+impl ModuleWalk {
+    fn reach(&mut self, jar: usize, passed_on: bool) {
+        let entry = self.jars.entry(jar).or_insert(false);
+        *entry |= passed_on;
+    }
+}
+
+/// Whether a dependency reached in `scope` is passed on to a module that depends on this one —
+/// Maven's rule: `test` and `provided` are not transitive, nor is a `system` jar.
+fn passes_on(scope: &str) -> bool {
+    !matches!(scope, "test" | "provided" | "system")
+}
+
+/// The jars module `mi` compiles against — everything its own graph reached, plus what each reactor
+/// module it depends on passes on — as sorted indices into [`Resolution::jars`], and the reactor
+/// modules it reaches, sorted, itself not included.
+fn module_classpath(walks: &[ModuleWalk], mi: usize) -> (Vec<usize>, Vec<usize>) {
+    let mut out: HashSet<usize> = walks[mi].jars.keys().copied().collect();
+    let mut seen: HashSet<usize> = HashSet::from([mi]);
+    // Whatever scope `mi` declared its reactor dependency in, it sees what that module passes on;
+    // past the first hop only compile and runtime edges carry anything.
+    let mut stack: Vec<usize> = walks[mi].reactor_deps.iter().map(|(t, _)| *t).collect();
+    while let Some(t) = stack.pop() {
+        if !seen.insert(t) {
+            continue;
+        }
+        out.extend(walks[t].jars.iter().filter(|(_, passed)| **passed).map(|(j, _)| *j));
+        stack.extend(walks[t].reactor_deps.iter().filter(|(_, s)| passes_on(s)).map(|(u, _)| *u));
+    }
+    let mut out: Vec<usize> = out.into_iter().collect();
+    out.sort_unstable();
+    seen.remove(&mi);
+    let mut reached: Vec<usize> = seen.into_iter().collect();
+    reached.sort_unstable();
+    (out, reached)
 }
 
 /// Why an artifact with no jar on disk is not, in fact, missing.
@@ -767,6 +862,56 @@ mod tests {
         let r = f.resolve();
         assert!(r.missing.is_empty(), "{:?}", r.missing);
         assert_eq!(r.reactor, ["p:core", "p:root", "p:web"]);
+    }
+
+    /// Each module sees its own graph and what its reactor dependencies pass on — never a library
+    /// only a sibling declares, nor a sibling's test dependency.
+    #[test]
+    fn each_module_sees_only_its_own_classpath() {
+        let f = Fixture::new("per-module");
+        f.install("com.acme", "a", "1", &lib("com.acme", "a", "1", ""));
+        f.install("com.acme", "b", "1", &lib("com.acme", "b", "1", ""));
+        f.install("com.acme", "t", "1", &lib("com.acme", "t", "1", ""));
+        f.write_pom(
+            "",
+            "<project><groupId>p</groupId><artifactId>root</artifactId><version>1</version>\
+             <packaging>pom</packaging><modules><module>core</module><module>web</module></modules></project>",
+        );
+        let parent = "<parent><groupId>p</groupId><artifactId>root</artifactId><version>1</version></parent>";
+        f.write_pom(
+            "core",
+            &format!(
+                "<project>{parent}<artifactId>core</artifactId><dependencies>{}\
+                 <dependency><groupId>com.acme</groupId><artifactId>t</artifactId><version>1</version><scope>test</scope></dependency>\
+                 </dependencies></project>",
+                dep("com.acme", "a", "1")
+            ),
+        );
+        f.write_pom(
+            "web",
+            &format!(
+                "<project>{parent}<artifactId>web</artifactId><dependencies>{}{}</dependencies></project>",
+                dep("p", "core", "1"),
+                dep("com.acme", "b", "1")
+            ),
+        );
+        let r = f.resolve();
+        let seen = |module: &str| -> Vec<String> {
+            let m = r.module_jars.iter().find(|m| m.dir.ends_with(module)).expect(module);
+            let mut names: Vec<String> = m
+                .jars
+                .iter()
+                .map(|&i| r.jars[i].file_name().unwrap().to_string_lossy().to_string())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(seen("core"), ["a-1.jar", "t-1.jar"]);
+        assert_eq!(seen("web"), ["a-1.jar", "b-1.jar"], "core's test jar is not passed on");
+        let web = r.module_jars.iter().find(|m| m.dir.ends_with("web")).unwrap();
+        assert!(web.modules.iter().any(|d| d.ends_with("core")), "web compiles against core");
+        let core = r.module_jars.iter().find(|m| m.dir.ends_with("core")).unwrap();
+        assert!(core.modules.is_empty(), "core depends on no other module");
     }
 
     /// An exclusion is the difference between the classpath the build produces and the one a naive
@@ -1136,7 +1281,7 @@ mod tests {
         assert!(out.missing.is_empty(), "{:?}", out.missing);
         // The group's dots are directories in a repository path, so this is `new/group`.
         assert!(
-            out.jars.iter().any(|j| j.to_string_lossy().contains("new/group")),
+            out.jars.iter().any(|j| j.to_string_lossy().replace('\\', "/").contains("new/group")),
             "{:?}",
             out.jars
         );

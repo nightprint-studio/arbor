@@ -41,6 +41,7 @@ import { isJavaFile } from '$lib/components/bennu/file-kind';
 import { formatBuffer } from '$lib/ipc/bennu/format';
 import { bennuFormatStyleStore } from './format-style.svelte';
 import { javaKindStore } from './java-kinds.svelte';
+import { bennuDebugStore } from './debug.svelte';
 // Which files open as a preview instead of as text — one predicate, so the store (which
 // decides whether to read the file at all), `saveText` (which refuses to write one) and the
 // editor (which decides what to mount) cannot disagree about what has a buffer behind it.
@@ -78,6 +79,7 @@ import { directoryKeys, relativeKey } from '$lib/components/bennu/tree-expansion
 import { findNode, graftChildren, hasUnloaded, nextUnloadedOnTheWay, openAndUnlisted } from './tree-graft';
 import type { ProjectSession } from '$lib/ipc/bennu/config';
 import { composeSnapshot, inStoredOrder } from './session-snapshot';
+import { createPendingPatches } from './pending-patches';
 import type { ProjectInfo, SourceEdit, TreeNode } from '$lib/types/bennu';
 import { toastStore } from '$lib/feedback/stores/toasts.svelte';
 // MOCK — remove when bennu-be serves real data.
@@ -403,12 +405,14 @@ function createProjectStore() {
     if (isDemoPath(path)) return;
     const text = sources.get(path);
     if (text === undefined) return;
-    void ipcDidChange(path, text)
+    const patch = ipcDidChange(path, text)
       // A NEW type reaches the index only now. Every open file that was validated a moment ago —
       // the class that was just made to implement an interface this file declares — judged it
       // against an index that did not have it, and nothing would re-check it until its next edit.
       .then(() => { if (announce) bennuIndexStore.noteIndexPatched(); })
       .catch(() => { /* BE absent / unowned — ignore */ });
+    // Inside a bulk edit the open files are re-checked once, when every file it wrote is indexed.
+    if (bulkEditDepth > 0) bulkPatches.track(patch);
   }
 
   /** Debounced re-index: reset `path`'s timer so a keystroke burst coalesces into
@@ -432,6 +436,8 @@ function createProjectStore() {
    * A counter rather than a flag so nested bulk edits can't end each other's suppression.
    */
   let bulkEditDepth = 0;
+  /** The index patches the open bulk edit started — see [`inBulkEdit`]. */
+  const bulkPatches = createPendingPatches();
   let problemsRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   let problemsRefreshToken = 0;
   /** A whole-project validation is already running — see [`runProblemsRefresh`]. */
@@ -503,6 +509,12 @@ function createProjectStore() {
       if (bulkEditDepth === 0 && problemsRefreshPending) {
         problemsRefreshPending = false;
         scheduleProblemsRefresh();
+      }
+      // The open files were validated against the index before the edit: a call that passed one
+      // argument too many keeps its error after the declaration, in another file, gained the
+      // parameter. Once every written file is indexed, tell the open editors to check again.
+      if (bulkEditDepth === 0) {
+        void bulkPatches.drain().then((any) => { if (any) bennuIndexStore.noteIndexPatched(); });
       }
     }
   }
@@ -983,6 +995,10 @@ function createProjectStore() {
       markSaved(path, text);
       return true;
     }
+    // The tree's icon follows what the file declares (a new `interface` is not a class). Read
+    // BEFORE the write: the file watcher can put a newly created file in the tree before the write
+    // returns, and a row drawn then wore the default class icon.
+    if (isJavaFile(path)) javaKindStore.observe(path, text);
     try {
       const res = await ipcWriteFile(
         project?.root ?? path,
@@ -1011,8 +1027,6 @@ function createProjectStore() {
     // Now clean: record the saved snapshot, clear the dirty mark, and drop a pending autosave (this
     // write supersedes it). Best-effort: even if the disk write failed above, we don't loop-retry.
     markSaved(path, text);
-    // The tree's icon follows what the file now declares (a new `@interface` is not a class).
-    if (isJavaFile(path)) javaKindStore.observe(path, text);
     reindexNow(path, unseen && isJavaFile(path));
     // Refresh the Problems panel project-wide (silent, debounced) so cross-file effects of this
     // save appear without a manual "Validate".
@@ -1149,6 +1163,44 @@ function createProjectStore() {
     }
   }
 
+  /** Who has to hear that a file changed path — the editor, whose per-file view state and undo
+   *  history are keyed by it. Called BEFORE the tabs are re-pointed: once the old path is no longer
+   *  open, what is filed under it is pruned. */
+  const relocationListeners = new Set<(from: string, to: string) => void>();
+
+  /**
+   * Everything that follows a file to its new path, whichever way it got there (a rename, a move, a
+   * move to its package's folder): what the tree knows it declares, its cached text, encoding and
+   * caret, its breakpoints, the editor's view state and undo history — all keyed by path, and each
+   * one, left behind, was a small way the file lost its past at the moment it was renamed. Then the
+   * open files re-validate and the class list is read again: the backend has already re-indexed both
+   * paths before answering the move.
+   */
+  async function followRelocation(path: string, newPath: string, source: string): Promise<void> {
+    javaKindStore.moved(path, newPath);
+    if (isJavaFile(newPath)) javaKindStore.observe(newPath, source);
+    for (const listener of relocationListeners) listener(path, newPath);
+
+    // The cached text carries over so a reopened tab is instant; the old stamp is dropped — it
+    // describes a path that no longer exists, and a stale one would make the next save refuse.
+    sources.set(newPath, source);
+    savedContent.set(newPath, source);
+    const enc = encodings.get(path);
+    if (enc) encodings.set(newPath, enc);
+    const caret = carets.get(path);
+    if (caret) carets.set(newPath, caret);
+    for (const table of [sources, savedContent, encodings, carets, stamps]) table.delete(path);
+    dirty.delete(path);
+    conflicted.delete(path);
+    cancelAutosave(path);
+    if (project?.root) bennuDebugStore.renameFileBreakpoints(project.root, path, newPath);
+    bennuIndexStore.noteIndexPatched();
+    try {
+      const [fresh] = await ipcFileStamps([newPath]);
+      if (fresh?.stamp) stamps.set(newPath, fresh.stamp);
+    } catch { /* the guard simply stays off for this path until it is re-read */ }
+  }
+
   /** The body a rename and a move both are: `path` ends up at `targetPath`, code and tabs
    *  following. A closure and not a method, so the two callers reach it without `this` — the
    *  store is an object literal, and a consumer that destructures a method would break one. */
@@ -1164,36 +1216,7 @@ function createProjectStore() {
 
     const res = await ipcRenamePath(project?.root ?? '', path, target);
     const newPath = canonPath(res.new_path);
-
-    // Carry the cached text / encoding to the new key so a reopened tab is instant, and drop the
-    // old stamp: it describes a path that no longer exists, and a stale one would make the next
-    // save refuse for no reason.
-    sources.set(newPath, source);
-    const enc = encodings.get(path);
-    if (enc) encodings.set(newPath, enc);
-    savedContent.set(newPath, source);
-    sources.delete(path);
-    savedContent.delete(path);
-    stamps.delete(path);
-    dirty.delete(path);
-    conflicted.delete(path);
-    try {
-      const [fresh] = await ipcFileStamps([newPath]);
-      if (fresh?.stamp) stamps.set(newPath, fresh.stamp);
-    } catch { /* the guard simply stays off for this path until it is re-read */ }
-
-    // The index follows the file: the old path is dropped (`null` is a deletion) and the new one read.
-    // The backend moves bytes and tells nobody — without this a moved file was in the project and in no
-    // index until something happened to save it, and every lookup that went through the index said the
-    // type was gone.
-    if (!isDemoPath(path) && !isDemoPath(newPath)) {
-      // In that order, one after the other: a rename that only changes the case is one path on Windows, and
-      // a deletion landing after the addition would take the new entry with it.
-      void ipcDidChange(path, null)
-        .catch(() => { /* no BE / unowned — ignore */ })
-        .then(() => ipcDidChange(newPath, source))
-        .catch(() => { /* ditto */ });
-    }
+    await followRelocation(path, newPath, source);
 
     // Re-point the tab only if one was open: renaming from the tree must not open the file.
     // The tab keeps its pane and its place; only its name changes.
@@ -1762,6 +1785,13 @@ function createProjectStore() {
      * Returns the new path. Throws with a message the caller can show — the refusals (a name already
      * taken, a missing directory) are the interesting outcomes, not exceptional ones.
      */
+    /** Be told when a file changes path (rename / move), before its tabs are re-pointed — for state
+     *  keyed by path that has to follow it. Returns the unsubscribe. */
+    onRelocated(listener: (from: string, to: string) => void): () => void {
+      relocationListeners.add(listener);
+      return () => relocationListeners.delete(listener);
+    },
+
     async renameFile(path: string, newName: string): Promise<string> {
       const trimmed = newName.trim();
       if (!trimmed) throw new Error('A file needs a name');
@@ -1800,20 +1830,8 @@ function createProjectStore() {
       }
       const res = await ipcMoveToPackage(path, source);
       const newPath = canonPath(res.new_path);
-      // Carry the cached source/encoding to the new key so the reopened tab is instant.
-      sources.set(newPath, source);
-      const enc = encodings.get(path);
-      if (enc) encodings.set(newPath, enc);
-      savedContent.set(newPath, source);
-      // The rename happened behind us, so the new path's stamp is unknown — and a stale one
-      // would make the next save refuse for no reason. Stat it; if that fails, leave it absent
-      // (no stamp = no guard, which is the safe direction).
-      stamps.delete(path);
-      conflicted.delete(path);
-      try {
-        const [fresh] = await ipcFileStamps([newPath]);
-        if (fresh?.stamp) stamps.set(newPath, fresh.stamp);
-      } catch { /* the guard simply stays off for this path until it is re-read */ }
+      // The same following-through a rename does (the backend has re-indexed both paths).
+      await followRelocation(path, newPath, source);
       // Re-point the tab: drop the old path, open the new one, refresh the tree to show the move.
       panes = replacePath(panes, path, newPath);
       await openFileInternal(newPath);
@@ -1828,12 +1846,46 @@ function createProjectStore() {
       // The neighbour that takes over is the one in the SAME pane, and closing the last tab of a
       // pane collapses the split — see `editor-panes.ts`.
       panes = closeTab(panes, path);
+      // A CLEAN buffer is not kept: nothing watches a closed file's stamp, so a later checkout, Imber
+      // edit or structural replace left the cached text stale — and a rename's edits were then spliced
+      // into it, refused, and reported as "could not be updated". The next read goes to the disk. A
+      // dirty one stays (see below).
+      if (!dirty.has(path) && !conflicted.has(path)) {
+        for (const table of [sources, savedContent, stamps]) table.delete(path);
+      }
       // The conflict flag deliberately SURVIVES the close. Closing a tab doesn't discard its
       // unsaved edits here (`dirty` and the buffer both persist, so reopening restores them),
       // so clearing the flag would re-arm autosave on a file that is still mid-conflict — the
       // exact overwrite this guards against. `conflictedPaths` hides it from the modal while
       // no tab shows it; the decision comes back with the tab.
       // A restored neighbour may be lazy, in whichever pane it took over.
+      for (const active of panes.active) if (active) void ensureLoaded(active);
+      persistWorkspace();
+    },
+
+    /**
+     * Files (or folders, and everything under them) that were DELETED: their tabs close, and
+     * everything kept for them goes — the buffer, the dirty mark, a pending autosave, the stamp.
+     *
+     * A plain close keeps a tab's unsaved edits on purpose, and that is exactly wrong here: the
+     * dirty buffer stayed behind, and the next autosave (or the save-all on blur) wrote it back —
+     * recreating the file that had just been deleted.
+     */
+    forgetPaths(paths: string[]) {
+      const gone = paths.map(canonPath);
+      const under = (p: string) => {
+        const c = canonPath(p);
+        return gone.some((g) => c === g || c.startsWith(`${g}/`));
+      };
+      const known = new Set<string>([...sources.keys(), ...dirty, ...openFilePaths]);
+      for (const path of known) {
+        if (!under(path)) continue;
+        cancelAutosave(path);
+        if (paneOf(panes, path) !== null) panes = closeTab(panes, path);
+        for (const table of [sources, savedContent, encodings, carets, stamps]) table.delete(path);
+        dirty.delete(path);
+        conflicted.delete(path);
+      }
       for (const active of panes.active) if (active) void ensureLoaded(active);
       persistWorkspace();
     },

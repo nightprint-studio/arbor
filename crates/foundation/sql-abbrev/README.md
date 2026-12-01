@@ -73,19 +73,22 @@ to write it.
 ## The grammar
 
 ```
-<verb> '#' <table> <chain>* <changes>* <cols>? <preds>? <mult>? <template>?
+<verb> '#' <table> <chain>* <changes>* <cols>? <preds>? <order>? <limit>? <mult>? <template>?
 
-<chain>    ::= '>' <table> (':' <column>)?
+<chain>    ::= '>' '?'? <table> (':' <column>)? ('@' <preds>)?
 <changes>  ::= ('+' | '~') name ':' type
-<cols>     ::= '(' name ('=' value)? (',' ...)* ')'
+<cols>     ::= '(' <col> (',' ...)* ')'
+<col>      ::= name ('=' value)? | name (':' alias)? | agg '(' ('*' | 'distinct'? name) ')' (':' alias)?
 <preds>    ::= '[' name op value (',' ...)* ']'
+<order>    ::= '^' '-'? name (',' ...)*
+<limit>    ::= '!' digits
 <mult>     ::= '*' digits
 <template> ::= '{' value (',' ...)* '}'
 ```
 
 | Verb | Means | `>` chain | `(...)` | `[...]` | `*n` / `{…}` | `+`/`~` |
 |---|---|---|---|---|---|---|
-| `s` | SELECT | yes | column names, no values; `*` if absent | optional, any operator | — | — |
+| `s` | SELECT | yes, `>?` left | columns and aggregates (`count/sum/avg/min/max`), `:alias`; `*` if absent | optional, any operator; an aggregate's alias goes to `HAVING` | — | — |
 | `i` | INSERT | — | names, value optional per column; **all columns** if absent | — | rows, 1..=1000 | — |
 | `u` | UPDATE | — | `name=value`, **required** | **required**, any operator | — | — |
 | `d` | DELETE | — | — | **required**, any operator | — | — |
@@ -97,6 +100,13 @@ Operators: `=`, `!=` / `<>`, `<`, `<=`, `>`, `>=`, and `~` for `LIKE`. `>` is on
 outside `[...]` and only an operator inside it, which is why the chain is parsed before the
 brackets are ever opened. `~` is only ever the `LIKE` operator *inside* `[...]` and only ever a
 column change outside it, for the same reason and by the same means.
+
+Queries only (`s#`, `fc#`): with an aggregate in the list the plain columns beside it become the
+`GROUP BY`; `^a,-b` orders (by column or alias, `-` descending); `!n` limits, rendered as the
+standard `FETCH FIRST n ROWS ONLY`. A join's `@[…]` holding a column-against-column condition
+writes the join itself (no foreign key is read); holding only values, it narrows the foreign key's
+join. In `@[…]` the left name is looked for in the tables already joined first, the right one in
+the table being joined first.
 
 `m#`'s brackets are the one place `[...]` does not hold conditions. They name the columns that decide
 whether the row is already there, and writing an operator in them (`m#t[id=1]`) is refused rather

@@ -131,9 +131,9 @@ const COMMAND_PROJECT_TEMPLATES = [
 ];
 
 /** The Reasoning and Why tabs: Bennu's weights, a few learned ones, three candidates and four set aside. */
-const COMMAND_FEATURES = ['preferred', 'at_hand', 'used', 'related', 'named', 'method_said', 'project', 'declared', 'kept', 'calls', 'name_fit', 'arity'];
-const BENNU_WEIGHTS = [100, 30, 6, 4, 2.5, 1.5, 1, -1, 1, 0.3, 0.2, -0.05];
-const feats = (values: number[]) => COMMAND_FEATURES.map((name, i) => ({ name, value: values[i], contribution: values[i] * BENNU_WEIGHTS[i] }));
+const COMMAND_FEATURES = ['preferred', 'at_hand', 'used', 'related', 'named', 'method_said', 'project', 'declared', 'kept', 'calls', 'name_fit', 'arity', 'lemma_said', 'verb_fit', 'number_fit', 'type_fit', 'unsaid'];
+const BENNU_WEIGHTS = [100, 30, 6, 4, 2.5, 1.5, 1, -1, 1, 0.3, 0.2, -0.05, 0, 0, 0, 12, -5];
+const feats = (values: number[]) => COMMAND_FEATURES.map((name, i) => ({ name, value: values[i] ?? 0, contribution: (values[i] ?? 0) * BENNU_WEIGHTS[i] }));
 const COMMAND_MEASURE = (right: number) => ({
   n: 212, right, asked: 30, silent: 19, wrong: 212 - right - 49,
   misses: [

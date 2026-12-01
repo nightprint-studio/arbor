@@ -31,6 +31,10 @@
    *    someone opened the panel would show a log that begins when you looked at
    *    it, which is the opposite of what a record is for.
    *
+   *  • the command field (Ctrl+Shift+8) — watches, sequences, questions about the project
+   *    and its history, git in words: none of it needs an editor, so every window has it,
+   *    with the window it opens in as its host.
+   *
    * The switcher is always mounted (it owns the keybinding listener). The
    * credentials dialog is heavier — provider cards, OAuth forms — so its chunk
    * is pulled only the first time something raises it.
@@ -44,6 +48,9 @@
   import { credentialsStore } from '$lib/stores/credentials.svelte';
   import { mcpStore } from '$lib/stores/mcp.svelte';
   import type { McpAuditEntry, McpConsentRequest } from '$lib/types/mcp';
+  import { commandBarStore } from '$lib/stores/command-bar.svelte';
+  import { keybindingsStore } from '$lib/stores/keybindings.svelte';
+  import { matchesBinding } from '$lib/utils/keybindings';
 
   let Credentials = $state<Component | null>(null);
   let requested = false;
@@ -110,6 +117,32 @@
     return () => window.removeEventListener('arbor:open-processes', open);
   });
 
+  // The short command outside an editor: any window, one chord (`command_anywhere`), or `arbor:open-command-bar` from a
+  // palette. Its chunk is pulled on first open; the window it opens in is its host (see `commandBarStore`).
+  let CommandBar = $state<Component<{ onClose: () => void }> | null>(null);
+  onMount(() => {
+    const open = () => {
+      commandBarStore.show();
+      if (!CommandBar) {
+        void import('$lib/components/shared/CommandBar.svelte')
+          .then((m) => { CommandBar = m.default; })
+          .catch(() => commandBarStore.close());
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!matchesBinding(e, keybindingsStore.getBinding('command_anywhere'))) return;
+      e.preventDefault();
+      if (commandBarStore.open) commandBarStore.close();
+      else open();
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('arbor:open-command-bar', open);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('arbor:open-command-bar', open);
+    };
+  });
+
   // Collected in every window from the moment it mounts, panel open or not — see above.
   onMount(() => {
     const unlisten = listen<McpAuditEntry>('arbor://mcp-call', (e) => mcpStore.record(e.payload));
@@ -133,6 +166,10 @@
 
 <!-- Singleton image preview host: `imageLightbox.show()` from any window opens here. -->
 <ImageLightbox />
+
+{#if CommandBar && commandBarStore.open}
+  <CommandBar onClose={() => commandBarStore.close()} />
+{/if}
 
 {#if Credentials}
   <Credentials />

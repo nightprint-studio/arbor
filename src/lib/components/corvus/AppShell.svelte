@@ -177,7 +177,8 @@
   import { startIdeDetection } from '$lib/ipc/corvus/worktree';
   import { issuesStore, type IssueProvider } from '$lib/stores/corvus/issues.svelte';
   import { linearGetIssue, jiraGetIssue } from '$lib/ipc/corvus/issues';
-  import { matchesBinding } from '$lib/utils/keybindings';
+  import { DEFAULT_KEYBINDINGS, matchesBinding } from '$lib/utils/keybindings';
+  import { commandBarStore } from '$lib/stores/command-bar.svelte';
   import { firePluginAction, listPluginInfo, setActiveTab } from '$lib/ipc/plugin';
   import type { MergeRequest } from '$lib/types/corvus/mr';
   import type { Issue } from '$lib/types/corvus/issues';
@@ -1407,6 +1408,12 @@
         if (!ALLOWED_OFF_GRAPH.has(action)) return;
       }
 
+      runAction(action);
+    }
+
+    /** A keybinding's action by its id — from its chord, or named by the command field (`fetch e poi pull`). `false`
+     *  for an id Corvus has no such action for. */
+    function runAction(action: string): boolean {
       switch (action) {
         case 'open_repo':        handleOpenRepo(); break;
         case 'clone_repo':       window.dispatchEvent(new CustomEvent('arbor:clone-repo')); break;
@@ -1470,11 +1477,26 @@
         case 'open_recent':      uiStore.toggleRecentQuickSwitch(); break;
         case 'repo_browser':     uiStore.openRepoBrowser(); break;
         case 'toggle_right_sidebar': uiStore.toggleRightSidebarVisibility(); break;
+        default: return false;
       }
-
+      return true;
     }
+
+    // the command field names Corvus's actions by these ids: Corvus is its host in this window
+    commandBarStore.bindHost({
+      product: 'corvus',
+      root: () => tabsStore.activeTab?.path ?? '',
+      actions: () => Object.keys(DEFAULT_KEYBINDINGS).map((id) => {
+        const b = keybindingsStore.getBinding(id);
+        return { id, title: b.description, keywords: [b.group] };
+      }),
+      run: (id) => runAction(id),
+    });
     window.addEventListener('keydown', onKeydown);
-    return () => window.removeEventListener('keydown', onKeydown);
+    return () => {
+      window.removeEventListener('keydown', onKeydown);
+      commandBarStore.bindHost(null);
+    };
   });
 
   // ── Layout-zone focus cycling (F6 / Shift+F6) ──────────────────────────────

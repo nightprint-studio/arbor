@@ -287,6 +287,16 @@ export function describeReply(reply: CommandReply | null): TryView {
       return { tone: 'info', title: o.title, code: null, lines: o.lines };
     case 'docs':
       return { tone: 'info', title: 'From the documentation', code: null, lines: o.hits.map((h) => `${h.page} › ${h.title} — ${h.snippet}`) };
+    case 'steps':
+      return { tone: 'info', title: `${o.steps.length} actions in a row`, code: null, lines: [...o.steps.map((s) => s.title), ...(o.save_as ? [`saved as: ${o.save_as}`] : [])] };
+    case 'repeat':
+      return { tone: 'info', title: 'The last command again', code: null, lines: [] };
+    case 'lookup':
+      return { tone: 'info', title: 'A question for the project index', code: null, lines: o.why.map((w) => w.text) };
+    case 'found':
+      return { tone: 'info', title: o.title, code: null, lines: o.items.map((f) => `${f.label} — ${f.detail}`) };
+    case 'watch':
+      return { tone: 'info', title: 'A watch', code: null, lines: [o.plan.summary, ...o.why.map((w) => w.text)] };
     case 'silent':
       return { tone: 'warning', title: o.why, code: null, lines: [...(o.hint ? [o.hint] : []), ...(o.chips.length ? [`try: ${o.chips.join(', ')}`] : [])] };
   }

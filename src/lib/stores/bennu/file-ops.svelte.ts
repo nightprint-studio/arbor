@@ -110,7 +110,8 @@ function createFileOpsStore() {
       try {
         const res = await ipcDelete(root, paths);
         bennuIndexStore.noteIndexPatched();
-        for (const f of res.deleted) projectStore.closeFile(f);
+        // Not a plain close: a deleted file's unsaved buffer must not survive to be saved back.
+        projectStore.forgetPaths(res.deleted);
         projectStore.refreshTree();
 
         if (res.failed.length) {

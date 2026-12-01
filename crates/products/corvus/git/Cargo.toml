@@ -12,6 +12,8 @@ arbor-process-ext = { path = "../../../platform/process-ext" }
 # Encoding-aware decode/encode now lives in the foundation crate; this crate
 # re-exports `arbor_fs::prelude::encoding` (single canonical impl).
 arbor-fs    = { path = "../../../foundation/fs" }
+# `? commit di Mario della settimana scorsa` — commit search said in words.
+arbor-phrase = { path = "../../../foundation/phrase" }
 # git2 / encoding_rs are declared directly (not workspace deps); versions match
 # src-tauri so Cargo unifies them (incl. git2's `vendored-libgit2`). encoding_rs
 # stays because diff/merge/stash reference `encoding_rs::Encoding` types directly.

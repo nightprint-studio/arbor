@@ -23,6 +23,8 @@ mod synth;
 mod tests;
 
 pub use read::{returns_many, Candidate, Explanation, Feature, Rejected, Site};
+#[cfg(test)]
+pub(crate) use read::type_fit;
 
 use crate::decl::{kids, subject_of, text, Decls, TYPE_KINDS};
 use crate::words::subwords;
@@ -34,6 +36,50 @@ pub fn is_test_path(file: &str) -> bool {
 
 /// The words of a test's name that say it is a test, not what it does.
 const TEST_WORDS: &[&str] = &["test", "should", "dovrebbe", "deve", "when", "then", "given", "quando", "allora", "verifica", "correttamente", "correctly", "works", "funziona"];
+
+/// How many comments a shape keeps: enough to learn from, few enough to stay a sample.
+const MAX_COMMENTS: usize = 5;
+
+/// The comment right above the statement `call` is in — `// recupera le comunicazioni in bozza` — when it reads as words, not
+/// as code left commented out or a note to self (`TODO`). Contiguous line comments are one.
+fn comment_above(src: &str, call: &Node) -> Option<String> {
+    let mut statement = *call;
+    while !(statement.kind().ends_with("statement") || statement.kind() == "local_variable_declaration") {
+        statement = statement.parent()?;
+        if matches!(statement.kind(), "method_declaration" | "class_body" | "lambda_expression") {
+            return None;
+        }
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut row = statement.start_position().row;
+    let mut prev = statement.prev_sibling();
+    while let Some(p) = prev {
+        if !matches!(p.kind(), "line_comment" | "block_comment") || p.end_position().row + 1 != row {
+            break;
+        }
+        lines.push(comment_text(&src[p.byte_range()]));
+        row = p.start_position().row;
+        prev = p.prev_sibling();
+    }
+    lines.reverse();
+    let text = lines.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = text.split_whitespace().filter(|w| w.chars().any(char::is_alphabetic)).count();
+    let lower = text.to_lowercase();
+    let code = [";", "(", "{", "=", "->"].iter().any(|c| text.contains(c));
+    let note = ["todo", "fixme", "xxx", "hack"].iter().any(|n| lower.starts_with(n));
+    ((2..=20).contains(&words) && !code && !note).then_some(text)
+}
+
+fn comment_text(comment: &str) -> String {
+    comment
+        .trim_start_matches("//")
+        .trim_start_matches("/*")
+        .trim_end_matches("*/")
+        .lines()
+        .map(|l| l.trim().trim_start_matches('*').trim())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 /// One way the project calls something.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,6 +108,9 @@ pub struct Shape {
     pub arity: usize,
     /// Words a test says this call with: the name of the test method it is written in (`dovrebbeTrovarePraticheSospese`).
     pub aliases: Vec<String>,
+    /// What the project says this call does, in its own words: the comments written right above it
+    /// (`// recupera le comunicazioni in bozza`). A few at most; commented-out code is not one.
+    pub comments: Vec<String>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -361,6 +410,15 @@ impl Templates {
                         self.shapes.push(Shape { files: HashMap::new(), count: 0, seen: vec![Vec::new(); shape.slots.len()], seen_tests: vec![Vec::new(); shape.slots.len()], ..shape });
                         self.shapes.len() - 1
                     });
+                    // what the code says the call does, in the project's words
+                    if !test_file {
+                        if let Some(c) = comment_above(src, &n) {
+                            let s = &mut self.shapes[at];
+                            if s.comments.len() < MAX_COMMENTS && !s.comments.contains(&c) {
+                                s.comments.push(c);
+                            }
+                        }
+                    }
                     for (i, values) in seen.into_iter().enumerate() {
                         for v in values {
                             let s = &mut self.shapes[at];
@@ -456,6 +514,6 @@ impl Templates {
         out.push_str(&src[at..n.end_byte()]);
         let _ = start;
         let text = out.split_whitespace().collect::<Vec<_>>().join(" ").replace("( ", "(").replace(" )", ")").replace(" .", ".");
-        Some(Shape { text, receiver_type: rtype.clone(), method, seen_tests: vec![Vec::new(); slots.len()], slots, qualifiers, seen, files: HashMap::new(), count: 0, synthetic: false, ret, arity: args.len(), aliases: Vec::new() })
+        Some(Shape { text, receiver_type: rtype.clone(), method, seen_tests: vec![Vec::new(); slots.len()], slots, qualifiers, seen, files: HashMap::new(), count: 0, synthetic: false, ret, arity: args.len(), aliases: Vec::new(), comments: Vec::new() })
     }
 }

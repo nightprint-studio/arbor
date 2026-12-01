@@ -25,9 +25,16 @@
     size?: 'sm' | 'md';
     quiet?: boolean;
     ariaLabel?: string;
+    /** Shown under the field, which turns red. */
+    error?: string | null;
+    /** Keys the list does not take — all of them while it is closed, since it only takes the arrows,
+     *  Enter, Tab and Esc while it is open. */
+    onkeydown?: (e: KeyboardEvent) => void;
+    /** Passed to the input — `data-modal-autofocus`, say. */
+    attrs?: Record<string, unknown>;
   }
 
-  let { value, suggest, oninput, placeholder, size = 'sm', quiet = false, ariaLabel }: Props = $props();
+  let { value, suggest, oninput, placeholder, size = 'sm', quiet = false, ariaLabel, error, onkeydown: onkey, attrs }: Props = $props();
 
   const uid = `sg-${Math.random().toString(36).slice(2, 8)}`;
   let host = $state<HTMLElement | undefined>(undefined);
@@ -35,6 +42,8 @@
   let result = $state<SuggestResult | null>(null);
   let active = $state(0);
   let dismissed = $state(false);
+  /** The user typed, or moved through the list, since the field took the focus. */
+  let engaged = false;
   let box = $state({ left: 0, top: 0, width: 240 });
 
   function refresh() {
@@ -59,11 +68,16 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (!result) return;
+    // A chord is never the list's: Ctrl+Enter submits the form, Shift+Enter is the owner's own.
+    const chord = (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) && e.key !== 'Tab';
+    if (!result || dismissed || chord) { onkey?.(e); return; }
     const n = result.items.length;
-    if (e.key === 'ArrowDown') { active = (active + 1) % n; e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { active = (active - 1 + n) % n; e.preventDefault(); }
-    else if (e.key === 'Enter' || e.key === 'Tab') { pick(result.items[active]); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { active = (active + 1) % n; engaged = true; e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { active = (active - 1 + n) % n; engaged = true; e.preventDefault(); }
+    // Tab completes only what the user is working on — something typed or an item reached with the
+    // arrows. Tabbing THROUGH a filled field must move on and leave its value alone, not swap it for the
+    // first suggestion the focus happened to open.
+    else if (e.key === 'Enter' || (e.key === 'Tab' && engaged)) { pick(result.items[active]); e.preventDefault(); }
     else if (e.key === 'Escape') { result = null; dismissed = true; e.preventDefault(); e.stopPropagation(); }
   }
 </script>
@@ -76,9 +90,11 @@
     {size}
     {quiet}
     {ariaLabel}
-    oninput={(v) => { dismissed = false; oninput(v); queueMicrotask(refresh); }}
+    {error}
+    {attrs}
+    oninput={(v) => { dismissed = false; engaged = true; oninput(v); queueMicrotask(refresh); }}
     onkeydown={onkeydown}
-    onfocus={() => { dismissed = false; refresh(); }}
+    onfocus={() => { dismissed = false; engaged = false; refresh(); }}
     onblur={() => { result = null; }}
   />
   {#if result && !dismissed}

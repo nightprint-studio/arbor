@@ -57,12 +57,15 @@ export function overridableMembers(
  * brace, and each type they mention that the file does not import gets an `import` line, without
  * which the generated code does not compile.
  *
- * Wire: `bennu_generate_overrides` — `{ source, offset, selected }`.
+ * `file` decides the code style the methods are written in (`final` parameters, member spacing).
+ *
+ * Wire: `bennu_generate_overrides` — `{ file, source, offset, selected }`.
  */
 export function generateOverrides(
+  file: string,
   source: string,
   offset: number,
   selected: OverridableMember[],
 ): Promise<GeneratedEdit[]> {
-  return bennu('bennu_generate_overrides', { args: { source, offset, selected } });
+  return bennu('bennu_generate_overrides', { args: { file, source, offset, selected } });
 }

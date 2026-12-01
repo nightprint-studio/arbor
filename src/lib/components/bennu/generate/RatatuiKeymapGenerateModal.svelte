@@ -11,6 +11,7 @@
   import IconButton from '$lib/components/shared/ui/IconButton.svelte';
   import Input from '$lib/components/shared/ui/Input.svelte';
   import Toggle from '$lib/components/shared/ui/Toggle.svelte';
+  import { focusRow } from '$lib/components/shared/ui/row-focus';
   import { createGeneratorSession, type GeneratorHost } from '$lib/stores/bennu/generator-session.svelte';
   import GeneratorShell from './GeneratorShell.svelte';
 
@@ -25,6 +26,17 @@
   const session = createGeneratorSession<Options>('ratatui-keymap', host);
   onMount(() => void session.open());
   const o = $derived(session.options);
+
+  // The focus follows the rows (see `row-focus`): into the one added, onto the one that replaced a removed one.
+  let rowsEl = $state<HTMLElement | null>(null);
+  function addAction() {
+    o.actions = [...o.actions, { name: '', keys: '', description: '' }];
+    void focusRow(rowsEl, '.km-row', o.actions.length - 1, '.km-add button');
+  }
+  function removeAction(i: number) {
+    o.actions = o.actions.filter((_, n) => n !== i);
+    void focusRow(rowsEl, '.km-row', i, '.km-add button');
+  }
 </script>
 
 <GeneratorShell {session} icon={Keyboard} title="ratatui key map" {onClose} height="620px">
@@ -35,19 +47,21 @@
     </FormSection>
 
     <FormSection label="Actions" hint="Keys: q, esc, enter, space, up, f5, ctrl+s, alt+x, shift+tab — separate alternatives with commas">
-      {#each o.actions as a, i (i)}
-        <div class="km-row">
-          <Input size="sm" block placeholder="Action" ariaLabel={`Action ${i + 1}`} bind:value={a.name} />
-          <Input size="sm" block placeholder="q, ctrl+c" ariaLabel={`Keys ${i + 1}`} bind:value={a.keys} />
-          <IconButton tooltip="Remove" size={12} onclick={() => (o.actions = o.actions.filter((_, n) => n !== i))}><X size={12} /></IconButton>
-          <div class="km-desc"><Input size="sm" block placeholder="Description" ariaLabel={`Description ${i + 1}`} bind:value={a.description} /></div>
+      <div class="km-rows" bind:this={rowsEl}>
+        {#each o.actions as a, i (i)}
+          <div class="km-row">
+            <Input size="sm" block placeholder="Action" ariaLabel={`Action ${i + 1}`} bind:value={a.name} />
+            <Input size="sm" block placeholder="q, ctrl+c" ariaLabel={`Keys ${i + 1}`} bind:value={a.keys} />
+            <IconButton tooltip="Remove" size={12} onclick={() => removeAction(i)}><X size={12} /></IconButton>
+            <div class="km-desc"><Input size="sm" block placeholder="Description" ariaLabel={`Description ${i + 1}`} bind:value={a.description} /></div>
+          </div>
+        {/each}
+        <div class="km-add">
+          <Button variant="ghost" size="sm" onclick={addAction}>
+            {#snippet iconStart()}<Plus size={12} />{/snippet}
+            Action
+          </Button>
         </div>
-      {/each}
-      <div>
-        <Button variant="ghost" size="sm" onclick={() => (o.actions = [...o.actions, { name: '', keys: '', description: '' }])}>
-          {#snippet iconStart()}<Plus size={12} />{/snippet}
-          Action
-        </Button>
       </div>
     </FormSection>
   {/snippet}

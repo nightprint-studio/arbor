@@ -180,6 +180,9 @@ fn run(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Shared trigger engine (`arbor-scheduler`) + PluginHost app-context wiring.
     scheduler::wire(app);
 
+    // Watches ("avvisami quando finisce la clean install"): hear the backends, keep the clock.
+    crate::watch::start(app.handle());
+
     // Marketplace auto-refresh — one entry in the shared engine.
     crate::marketplace::scheduler::install(app.handle().clone());
 

@@ -47,6 +47,8 @@ export interface AddParameterContext {
   offset: number;
   /** The method's name, for the header. */
   method: string;
+  /** What a short command already said (`aggiungi parametro String note con default null`): seeds the fields. */
+  prefill?: { type?: string; name?: string; value?: string };
 }
 
 /** The caret context *Extract interface* is requested against — the type is found from it. */

@@ -78,7 +78,7 @@ knows only records + keys; the analyzer above turns Java sources into them.
 declare would collapse to the first record. `persist()` therefore also files a type declared in
 **more than one module** under `module_alias_key(module, binary)` (`ALIAS_MARK` leads the key, so
 package prefix scans never see it); `module_of(file)` / `ModuleCache` name the module as the nearest
-ancestor directory with a `pom.xml`. The plain keys are unchanged and a project without duplicates
+ancestor directory with a build file — `pom.xml`, `build.gradle` or `build.gradle.kts` (`is_module_dir`; `module_id(dir)` keys a module's directory the same way). The plain keys are unchanged and a project without duplicates
 has no alias. `PersistedIndex::contains` / `has_module_aliases` are the read side.
 
 ## Usage

@@ -9,61 +9,141 @@
 //! A block grows lazily, as classes of the jar are asked for, and is written at the same checkpoints as the JDK memo. Only resolved
 //! classes reach disk. The jar's size is part of the file name, so a rebuilt `SNAPSHOT` starts a new block instead of serving the old
 //! decode; blocks are kept under a schema directory, to be bumped when the decoder changes what it produces.
+//!
+//! ## Shared in memory too, and seen per module
+//!
+//! An opened jar is also shared **in memory**: every project open at once, and every provider one project builds, that names the
+//! same jar holds the same decoded block ([`open_shared`]). A reactor is therefore one set of jars, however many modules it has —
+//! and which of them a lookup may answer from is decided per module, by a mask over that one set
+//! ([`JarBlocks::open_scoped`]). The module is the one being resolved in (`module_scope`): a library only `web` declares does not
+//! resolve, complete or import from a file of `core`.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use bennu_classpath::prelude::{ClassAnnotations, ClassMembers, ClassSource, JarSource, MemberIndex};
 
 use crate::jdk::JdkMemberIndex;
+use crate::module_scope;
 
 /// Bumped whenever the decoded form of a class changes, so a block written by an older decoder is never read.
 pub const BLOCK_SCHEMA: u32 = 1;
 
+/// One opened jar: its decoded block and the classes it holds.
+struct OpenJar {
+    index: JdkMemberIndex,
+    names: Vec<String>,
+}
+
 /// The dependency jars of one project, each with its shared on-disk block.
 pub struct JarBlocks {
     /// In classpath order: the first jar that holds a class answers for it.
-    jars: Vec<JdkMemberIndex>,
-    names: Vec<String>,
+    jars: Vec<Arc<OpenJar>>,
+    /// Module id → which of [`Self::jars`] its files see. Empty when the classpath does not say, and a module it does not
+    /// list (a file in no reactor module) sees every jar.
+    scopes: HashMap<String, Arc<[bool]>>,
 }
 
 impl JarBlocks {
     /// Opens every jar that can be opened, each with the block `dir` keeps for it. A jar that cannot be opened is left out, as
-    /// the combined source it replaces left it out.
+    /// the combined source it replaces left it out. Every module sees every jar.
     pub fn open(jars: &[PathBuf], dir: &Path) -> Self {
-        let dir = dir.join(format!("v{BLOCK_SCHEMA}"));
-        let sources = jars
-            .iter()
-            .filter_map(|jar| JarSource::open(jar).ok().map(|s| (block_path(&dir, jar), Box::new(s) as Box<dyn ClassSource>)))
-            .collect();
-        Self::from_sources(sources)
+        Self::open_scoped(jars, dir, &[])
     }
 
-    /// One block per `(path of its file, source of its classes)`.
+    /// [`open`](Self::open), with which jars each module sees: `(module id, indices into jars)`. A jar no module lists is seen
+    /// by all of them — it is one the per-module resolve did not find (Maven added it), and hiding it would turn a classpath
+    /// the resolve was unsure of into errors.
+    pub fn open_scoped(jars: &[PathBuf], dir: &Path, modules: &[(String, Vec<usize>)]) -> Self {
+        let dir = dir.join(format!("v{BLOCK_SCHEMA}"));
+        let mut kept = Vec::with_capacity(jars.len());
+        let mut opened = Vec::with_capacity(jars.len());
+        for (i, jar) in jars.iter().enumerate() {
+            if let Some(open) = open_shared(jar, &block_path(&dir, jar)) {
+                kept.push(i);
+                opened.push(open);
+            }
+        }
+        forget_closed();
+        Self { jars: opened, scopes: scope_masks(&kept, jars.len(), modules) }
+    }
+
+    /// One block per `(path of its file, source of its classes)`. Not shared — for tests and callers with a source of their own.
     pub fn from_sources(sources: Vec<(PathBuf, Box<dyn ClassSource>)>) -> Self {
-        let mut names = Vec::new();
         let jars = sources
             .into_iter()
             .map(|(block, source)| {
-                names.extend(source.class_names());
-                JdkMemberIndex::persistent(source, block)
+                let names = source.class_names();
+                Arc::new(OpenJar { index: JdkMemberIndex::persistent(source, block), names })
             })
             .collect();
-        Self { jars, names }
+        Self { jars, scopes: HashMap::new() }
     }
 
-    /// Every class name the jars hold, for the "Import class" list.
+    /// Every class name the jars hold, for the "Import class" list. All of them, whatever the module: the list is built once
+    /// per project, and what a module may not see is filtered where a name is offered ([`Self::hidden`]).
     pub fn class_names(&self) -> Vec<String> {
-        self.names.clone()
+        self.jars.iter().flat_map(|j| j.names.iter().cloned()).collect()
     }
 
-    /// The jar that holds `binary_name`.
+    /// The mask of the module being resolved in, when the classpath has one for it.
+    fn mask(&self) -> Option<Arc<[bool]>> {
+        if self.scopes.is_empty() {
+            return None;
+        }
+        module_scope::with_current(|module| module.and_then(|m| self.scopes.get(m).cloned()))
+    }
+
+    /// Whether lookups right now are narrowed to a module's jars — `false` outside a module, or when the classpath does not
+    /// say which jars it sees. The cheap test before asking [`Self::hidden`] of many names.
+    pub fn scoped(&self) -> bool {
+        self.mask().is_some()
+    }
+
+    /// The jars the module being resolved in sees, in classpath order.
+    fn visible(&self) -> impl Iterator<Item = &JdkMemberIndex> {
+        let mask = self.mask();
+        self.jars
+            .iter()
+            .enumerate()
+            .filter(move |(i, _)| mask.as_ref().map_or(true, |m| m[*i]))
+            .map(|(_, j)| &j.index)
+    }
+
+    /// The position of the first jar holding `binary_name`, whatever the module — `None` when the classpath does not scope
+    /// by module (nothing to gate) or no jar holds it.
+    pub fn first_holder(&self, binary_name: &str) -> Option<usize> {
+        if self.scopes.is_empty() {
+            return None;
+        }
+        self.jars.iter().position(|j| j.index.origin(binary_name).is_some())
+    }
+
+    /// Whether the module being resolved in sees jar `jar`. Every jar, outside a module.
+    pub fn sees(&self, jar: usize) -> bool {
+        self.mask().map_or(true, |m| m.get(jar).copied().unwrap_or(true))
+    }
+
+    /// The jar that holds `binary_name`, among those the module sees.
     fn holder(&self, binary_name: &str) -> Option<&JdkMemberIndex> {
-        self.jars.iter().find(|j| j.origin(binary_name).is_some())
+        self.visible().find(|j| j.origin(binary_name).is_some())
     }
 
-    /// The archive `binary_name` came out of.
+    /// The archive `binary_name` came out of, among the jars the module sees.
     pub fn origin(&self, binary_name: &str) -> Option<PathBuf> {
-        self.jars.iter().find_map(|j| j.origin(binary_name))
+        self.visible().find_map(|j| j.origin(binary_name))
+    }
+
+    /// Whether `binary_name` is a dependency class the module being resolved in may not see: some jar holds it, and none of
+    /// the module's does. `false` outside a module, and for a class no jar holds (the project's, the JDK's).
+    pub fn hidden(&self, binary_name: &str) -> bool {
+        let Some(mask) = self.mask() else { return false };
+        let held = |seen: bool| {
+            self.jars.iter().enumerate().any(|(i, jar)| mask[i] == seen && jar.index.origin(binary_name).is_some())
+        };
+        // The jars the module does not see first: usually the fewer, and for almost every name the answer is already no.
+        held(false) && !held(true)
     }
 
     /// [`JdkMemberIndex::members_unmemoized`], routed to the jar that holds the class.
@@ -73,12 +153,12 @@ impl JarBlocks {
 
     /// Writes every block that has learned something since it was read.
     pub fn flush(&self) {
-        self.jars.iter().for_each(JdkMemberIndex::flush);
+        self.jars.iter().for_each(|j| j.index.flush());
     }
 
-    /// `(classes decoded, estimated bytes)` over all blocks.
+    /// `(classes decoded, estimated bytes)` over all blocks. A jar another open project shares is counted by both.
     pub fn memory_estimate(&self) -> (usize, usize) {
-        self.jars.iter().map(JdkMemberIndex::memory_estimate).fold((0, 0), |(n, b), (cn, cb)| (n + cn, b + cb))
+        self.jars.iter().map(|j| j.index.memory_estimate()).fold((0, 0), |(n, b), (cn, cb)| (n + cn, b + cb))
     }
 }
 
@@ -95,10 +175,15 @@ impl MemberIndex for JarBlocks {
         self.holder(binary_name)?.constant_value(binary_name, field)
     }
 
-    /// Present in any jar is present; absent needs every jar to have said so, and one that cannot list its classes leaves it open.
+    fn enum_values(&self, binary_name: &str) -> Vec<(String, Vec<String>)> {
+        self.holder(binary_name).map(|h| h.enum_values(binary_name)).unwrap_or_default()
+    }
+
+    /// Present in any jar the module sees is present; absent needs every one of them to have said so, and one that cannot list
+    /// its classes leaves it open.
     fn package_exists(&self, package: &str) -> Option<bool> {
         let mut all_no = true;
-        for jar in &self.jars {
+        for jar in self.visible() {
             match jar.package_exists(package) {
                 Some(true) => return Some(true),
                 Some(false) => {}
@@ -107,6 +192,63 @@ impl MemberIndex for JarBlocks {
         }
         all_no.then_some(false)
     }
+}
+
+/// The jars open in this process, by block path (which carries the jar's place and size, so a rebuilt `SNAPSHOT` is another
+/// entry). Weak: a jar no project holds any more is closed, and its entry is pruned by [`forget_closed`].
+fn open_jars() -> &'static Mutex<HashMap<PathBuf, Weak<OpenJar>>> {
+    static OPEN: OnceLock<Mutex<HashMap<PathBuf, Weak<OpenJar>>>> = OnceLock::new();
+    OPEN.get_or_init(Mutex::default)
+}
+
+/// The open jar for `block`, opening `jar` when nobody has it open yet.
+///
+/// The open itself happens outside the lock — reading a central directory is I/O, and a second project opening its own jars
+/// must not wait behind it. Two that race for the same jar keep whichever got there first.
+fn open_shared(jar: &Path, block: &Path) -> Option<Arc<OpenJar>> {
+    let live = |map: &HashMap<PathBuf, Weak<OpenJar>>| map.get(block).and_then(Weak::upgrade);
+    if let Some(open) = live(&open_jars().lock().unwrap_or_else(|p| p.into_inner())) {
+        return Some(open);
+    }
+    let source = JarSource::open(jar).ok()?;
+    let names = source.class_names();
+    let fresh = Arc::new(OpenJar { index: JdkMemberIndex::persistent(Box::new(source), block.to_path_buf()), names });
+    let mut map = open_jars().lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(open) = live(&map) {
+        return Some(open);
+    }
+    map.insert(block.to_path_buf(), Arc::downgrade(&fresh));
+    Some(fresh)
+}
+
+/// Drop the entries of jars nobody holds any more.
+fn forget_closed() {
+    open_jars().lock().unwrap_or_else(|p| p.into_inner()).retain(|_, open| open.strong_count() > 0);
+}
+
+/// Per module, a mask over the jars that were opened (`kept` maps each to its index in the original list of `total`).
+fn scope_masks(kept: &[usize], total: usize, modules: &[(String, Vec<usize>)]) -> HashMap<String, Arc<[bool]>> {
+    let mut claimed = vec![false; total];
+    for (_, jars) in modules {
+        for &j in jars {
+            if let Some(c) = claimed.get_mut(j) {
+                *c = true;
+            }
+        }
+    }
+    modules
+        .iter()
+        .map(|(module, jars)| {
+            let mut sees = vec![false; total];
+            for &j in jars {
+                if let Some(s) = sees.get_mut(j) {
+                    *s = true;
+                }
+            }
+            let mask: Arc<[bool]> = kept.iter().map(|&j| sees[j] || !claimed[j]).collect();
+            (module.clone(), mask)
+        })
+        .collect()
 }
 
 /// Where the block of `jar` lives under `dir`: its place in a Maven repository when it has one, `_other` when it does not.
@@ -168,6 +310,46 @@ mod tests {
         assert_eq!(reads.load(Ordering::SeqCst), 1, "a class no jar holds reads nothing");
         assert_eq!(b.class_names(), vec!["a/A".to_string(), "b/B".to_string()]);
         assert_eq!(b.origin("a/A"), Some(PathBuf::from("/m2/a_A.jar")));
+    }
+
+    #[test]
+    fn a_module_sees_only_its_own_jars_and_the_unclaimed_ones() {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let mut b = blocks(&reads);
+        // `core` lists jar 0; jar 1 is `web`'s.
+        b.scopes = scope_masks(&[0, 1], 2, &[("core".into(), vec![0]), ("web".into(), vec![0, 1])]);
+        {
+            let _core = module_scope::enter(Some("core".into()));
+            assert!(b.origin("b/B").is_none(), "web's library is not core's");
+            assert!(b.hidden("b/B"));
+            assert!(!b.hidden("a/A"));
+            assert!(!b.hidden("z/Z"), "a class no jar holds is not a hidden one");
+            assert_eq!(b.package_exists("b"), Some(false));
+        }
+        {
+            let _web = module_scope::enter(Some("web".into()));
+            assert!(b.origin("b/B").is_some());
+            assert!(!b.hidden("b/B"));
+        }
+        // Outside any module — or in one the classpath does not know — everything is seen.
+        assert!(b.origin("b/B").is_some());
+        let _other = module_scope::enter(Some("tools".into()));
+        assert!(!b.hidden("b/B"));
+    }
+
+    #[test]
+    fn a_jar_no_module_claims_is_seen_by_every_module() {
+        let masks = scope_masks(&[0, 1, 2], 3, &[("core".into(), vec![0])]);
+        // Jar 0 is core's own; 1 and 2 nobody claims.
+        assert_eq!(&*masks["core"], &[true, true, true]);
+    }
+
+    #[test]
+    fn a_jar_that_failed_to_open_shifts_nothing() {
+        // jar 1 could not be opened: the mask covers jars 0 and 2, by their original indices.
+        let masks = scope_masks(&[0, 2], 3, &[("core".into(), vec![2]), ("web".into(), vec![0])]);
+        assert_eq!(&*masks["core"], &[false, true]);
+        assert_eq!(&*masks["web"], &[true, false]);
     }
 
     #[test]

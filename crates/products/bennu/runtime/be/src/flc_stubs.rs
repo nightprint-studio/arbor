@@ -49,11 +49,11 @@ pub(crate) fn after_override(file: &str, source: &str, offset: usize) -> Option<
     let tree = bennu_java::prelude::parse_java(&caret.clean)?;
     let class = caret.class(&tree)?;
     let options = crate::index_service::IndexService::global().overridable_at(file, &caret.clean, annotation_start);
-    unnamed(&caret, &class, &options)
+    unnamed(&caret, &class, &options, crate::templates_facts::java_style_of_file(file).final_params)
 }
 
 /// What is offered when no name was typed: an abstract method (the compiler demands them), else the first overridable one.
-fn unnamed(caret: &Caret<'_>, class: &Class<'_>, options: &[Overridable]) -> Option<Derived> {
+fn unnamed(caret: &Caret<'_>, class: &Class<'_>, options: &[Overridable], final_params: bool) -> Option<Derived> {
     let mut candidates: Vec<&Overridable> = options
         .iter()
         .filter(|o| !OBJECT_METHODS.contains(&o.name.as_str()))
@@ -63,7 +63,7 @@ fn unnamed(caret: &Caret<'_>, class: &Class<'_>, options: &[Overridable]) -> Opt
     // the order of the popup: what the compiler demands, then the project's and libraries' own methods before the JDK's
     candidates.sort_by_key(|o| o.preference());
     let pick = *candidates.first()?;
-    Some(Derived { text: declaration(caret, pick), confidence: if pick.is_abstract { 0.85 } else { 0.6 } })
+    Some(Derived { text: declaration(caret, pick, final_params), confidence: if pick.is_abstract { 0.85 } else { 0.6 } })
 }
 
 pub(crate) fn suggest(file: &str, source: &str, offset: usize) -> Option<Derived> {
@@ -74,7 +74,7 @@ pub(crate) fn suggest(file: &str, source: &str, offset: usize) -> Option<Derived
     let tree = bennu_java::prelude::parse_java(&caret.clean)?;
     let class = caret.class(&tree)?;
     let options = crate::index_service::IndexService::global().overridable_at(file, &caret.clean, caret.line_start);
-    render(&caret, &class, &options)
+    render(&caret, &class, &options, crate::templates_facts::java_style_of_file(file).final_params)
 }
 
 /// `(return type typed, name or start of it)` from what was written: `get`, `int comp`, `void run(`.
@@ -88,7 +88,7 @@ fn typed<'a>(caret: &Caret<'a>) -> Option<(Option<&'a str>, &'a str)> {
     }
 }
 
-fn render(caret: &Caret<'_>, class: &Class<'_>, options: &[Overridable]) -> Option<Derived> {
+fn render(caret: &Caret<'_>, class: &Class<'_>, options: &[Overridable], final_params: bool) -> Option<Derived> {
     let (ret, name) = typed(caret)?;
     let lower = name.to_lowercase();
     let mut matching: Vec<&Overridable> = options
@@ -105,13 +105,15 @@ fn render(caret: &Caret<'_>, class: &Class<'_>, options: &[Overridable]) -> Opti
     if !pick.is_abstract && pick.name != name {
         return None;
     }
-    Some(Derived { text: declaration(caret, pick), confidence: if pick.is_abstract { 0.9 } else { 0.8 } })
+    Some(Derived { text: declaration(caret, pick, final_params), confidence: if pick.is_abstract { 0.9 } else { 0.8 } })
 }
 
 /// The whole declaration of `pick` as it is written in the class: `@Override` (unless already above), signature, a body that compiles.
-fn declaration(caret: &Caret<'_>, pick: &Overridable) -> String {
+fn declaration(caret: &Caret<'_>, pick: &Overridable, final_params: bool) -> String {
+    // Settings › Java › Code Style: the parameters are `final` when generated ones are.
+    let fin = if final_params { "final " } else { "" };
     let unit = caret.unit();
-    let params = pick.params.iter().map(|(ty, n)| format!("{ty} {n}")).collect::<Vec<_>>().join(", ");
+    let params = pick.params.iter().map(|(ty, n)| format!("{fin}{ty} {n}")).collect::<Vec<_>>().join(", ");
     let throws = if pick.throws.is_empty() { String::new() } else { format!(" throws {}", pick.throws.join(", ")) };
     let visibility = match pick.visibility.as_str() {
         "public" => "public ",
@@ -185,7 +187,7 @@ mod tests {
         let caret = Caret::at(&source, offset)?;
         let tree = parse_java(&caret.clean)?;
         let class = caret.class(&tree)?;
-        render(&caret, &class, options)
+        render(&caret, &class, options, false)
     }
 
     #[test]
@@ -211,7 +213,7 @@ mod tests {
         let caret = Caret { clean, source: &source, line_start: annotation_start, indent, head: "", modifier: "", paren: false, annotated };
         let tree = parse_java(&caret.clean)?;
         let class = caret.class(&tree)?;
-        unnamed(&caret, &class, options)
+        unnamed(&caret, &class, options, false)
     }
 
     #[test]
@@ -243,7 +245,7 @@ mod tests {
         let caret = Caret::at(source, source.rfind("compa").unwrap() + 5).unwrap();
         let tree = parse_java(&caret.clean).unwrap();
         let class = caret.class(&tree).unwrap();
-        assert!(render(&caret, &class, &o).is_none(), "already declared with that many parameters");
+        assert!(render(&caret, &class, &o, false).is_none(), "already declared with that many parameters");
     }
 
     #[test]

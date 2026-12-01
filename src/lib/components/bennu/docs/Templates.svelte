@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Code templates, as a guide: what a template is, the seven kinds, a first one made step by step, where
+   * Code templates, as a guide: what a template is, the nine kinds, a first one made step by step, where
    * they live and how each is used. Read first; the language is `TemplateLanguage`, and every variable
    * and directive is in `TemplateReference`.
    */
@@ -47,7 +47,7 @@
   template can read.
 </p>
 
-<h2>Seven kinds of template</h2>
+<h2>Nine kinds of template</h2>
 <p>
   Every template has a <em>kind</em>. The kind decides where you use the template, what it can read, and
   where what it writes ends up.
@@ -62,7 +62,7 @@
   <div class="feature-card">
     <div class="fc-eyebrow">Right-click on a Java class</div>
     <div class="fc-title">From a class</div>
-    <div class="fc-desc">Code written from the class at the caret: members inserted into it — a builder — or a file beside it — a Spring Data repository for an entity.</div>
+    <div class="fc-desc">Code written from the class at the caret: members inserted into it — a builder — or a file beside it — a mapper.</div>
   </div>
   <div class="feature-card">
     <div class="fc-eyebrow">Right-click on a <code>@ConfigurationProperties</code> class</div>
@@ -73,6 +73,16 @@
     <div class="fc-eyebrow">The wand on <code>application.yml</code></div>
     <div class="fc-title">Configuration class</div>
     <div class="fc-desc">The other way round: a <code>@ConfigurationProperties</code> class written from the keys you select — a record, a Lombok class or a plain one.</div>
+  </div>
+  <div class="feature-card">
+    <div class="fc-eyebrow">Generate repository</div>
+    <div class="fc-title">Repository</div>
+    <div class="fc-desc">A Spring Data repository for an entity. Bennu decides its package, base, id type, methods and imports; the template only lays them out, so it cannot write one that fails at start-up.</div>
+  </div>
+  <div class="feature-card">
+    <div class="fc-eyebrow">Picus › Generate entity</div>
+    <div class="fc-title">Entity from a table</div>
+    <div class="fc-desc">A JPA entity for a database table. Column types, annotations, associations, the constructors JPA needs and the imports are decided by Bennu; the template lays out the fields, accessors, constructors and <code>equals</code>.</div>
   </div>
   <div class="feature-card">
     <div class="fc-eyebrow">DTO Lab › Tests</div>
@@ -99,7 +109,7 @@
 
 <ol class="step-list">
   <li>Open <strong>Settings › Code Templates</strong> — or run <em>Code templates…</em> from the command palette. The
-    seven kinds are listed, and each has a page of its own: the templates of that kind on the left, and the one you pick
+    nine kinds are listed, and each has a page of its own: the templates of that kind on the left, and the one you pick
     on the right — what it writes, what the project needs for it, and where its file is.</li>
   <li>Under <em>From a class</em>, press the copy button on <strong>builder</strong> and name the copy — <code>team-builder</code>. It opens in the editor.</li>
   <li>Open any Java class in another tab, go back to the template and press the <strong>eye button</strong> in its toolbar. The preview beside it renders the template against that class, and follows every key you type.</li>
@@ -183,6 +193,16 @@
       <td>Configuration class</td>
       <td>The wand in the toolbar of <code>application.yml</code> and its profiles; the right-click menu; the command palette</td>
       <td>The class is created in the chosen folder and opened.</td>
+    </tr>
+    <tr>
+      <td>Repository</td>
+      <td><em>Generate repository</em> on an entity's toolbar; the command palette</td>
+      <td>The interface is created in the chosen package and opened.</td>
+    </tr>
+    <tr>
+      <td>Entity from a table</td>
+      <td>Picus › <em>Generate entity</em></td>
+      <td>One class per ticked table is created in the chosen package; one that exists is skipped.</td>
     </tr>
     <tr>
       <td>Validation tests</td>

@@ -29,8 +29,8 @@ mod wrap;
 pub mod reindent;
 pub mod style;
 
-pub use engine::{format_edits, format_range, format_source};
+pub use engine::{format_edits, format_range, format_source, format_source_checked, Formatted};
 pub use style::{
-    AnnotationPlacement, BodyBraces, BodyPlacement, BraceStyle, FormatStyle, LineEnding, MethodBody, StaticImports,
-    WrapPolicy,
+    AnnotationPlacement, BodyBraces, BodyPlacement, BraceStyle, FormatStyle, LambdaBody, LineEnding, LoopBraces,
+    MethodBody, StaticImports, WrapPolicy,
 };

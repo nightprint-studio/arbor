@@ -22,6 +22,8 @@ pub fn builtins(kind: TemplateKind) -> &'static [Builtin] {
         TemplateKind::Class => CLASS,
         TemplateKind::ConfigProperties => CONFIG_PROPERTIES,
         TemplateKind::ConfigClass => CONFIG_CLASS,
+        TemplateKind::Repository => REPOSITORY,
+        TemplateKind::Entity => ENTITY,
         TemplateKind::Live => LIVE,
         TemplateKind::Postfix => POSTFIX,
         TemplateKind::ValidationTests => &[],
@@ -35,9 +37,18 @@ const NEW_FILE: &[Builtin] = &[
     Builtin { name: "entity", extension: "java", starter: true, text: include_str!("../builtin/new-file/entity.java.jinja") },
 ];
 
+// A repository for an entity is its own kind, `repository`: what it is made of is decided by Bennu, not
+// read off the class at the caret.
 const CLASS: &[Builtin] = &[
     Builtin { name: "builder", extension: "java", starter: false, text: include_str!("../builtin/class/builder.java.jinja") },
-    Builtin { name: "repository", extension: "java", starter: false, text: include_str!("../builtin/class/repository.java.jinja") },
+];
+
+const REPOSITORY: &[Builtin] = &[
+    Builtin { name: "repository", extension: "java", starter: false, text: include_str!("../builtin/repository/repository.java.jinja") },
+];
+
+const ENTITY: &[Builtin] = &[
+    Builtin { name: "entity", extension: "java", starter: false, text: include_str!("../builtin/entity/entity.java.jinja") },
 ];
 
 const CONFIG_PROPERTIES: &[Builtin] = &[

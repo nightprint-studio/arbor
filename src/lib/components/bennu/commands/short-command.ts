@@ -15,14 +15,20 @@ import { indentUnit } from '@codemirror/language';
 import { makeByteToU16, makeU16ToByte } from '$lib/components/shared/ui/code-editor/highlight';
 import { trackAccepted } from '$lib/components/shared/ui/code-editor/accepted-tracking';
 import { commandMeta, learnDismissed } from './command-learn';
-import { commandHints, commandLearnWord, commandRemember, commandRun, type CommandCode, type CommandHint, type CommandReply } from '$lib/ipc/bennu/commands';
+import { commandHints, commandLearnWord, commandLookup, commandRemember, commandRuleAdd, commandRun, type CommandCode, type CommandHint, type CommandOutcome, type CommandReply } from '$lib/ipc/bennu/commands';
 import { projectStore } from '$lib/stores/bennu/project.svelte';
 import { bennuSettingsStore } from '$lib/stores/bennu/settings.svelte';
 import { bennuUiStore } from '$lib/stores/bennu/ui.svelte';
 import { formatBuffer } from '$lib/ipc/bennu/format';
 import { bennuCommandsStore } from '$lib/stores/bennu/commands.svelte';
-import { applyChip, fillTemplate, percent, planInsert } from './command-text';
-import { badge, buildField, docsPanel, el, fitField, ghostLine, kbd, paintHints, paintMirror, questions, reasons, type Field } from './command-panel';
+import { bennuDataAskStore } from '$lib/stores/bennu/data-ask.svelte';
+import { watchesStore } from '$lib/stores/watches.svelte';
+import { toastStore } from '$lib/feedback/stores/toasts.svelte';
+import type { WatchPlan } from '$lib/ipc/watches';
+import { runSequence } from '$lib/utils/command-sequence';
+import { bennuSequenceHost } from './sequence-bennu';
+import { applyChip, correctionKey, fillTemplate, percent, planInsert } from './command-text';
+import { badge, buildField, docsPanel, el, fitField, foundPanel, ghostLine, kbd, paintHints, paintMirror, questions, reasons, type Field } from './command-panel';
 import { commandIconElement } from './command-icon';
 
 /** The pause before the field asks what to offer under it. */
@@ -42,7 +48,20 @@ const decoField = StateField.define<DecorationSet>({
 const written = Annotation.define<boolean>();
 
 /** `docs`: the sections of the manual answering a question, one to pick with the arrows. */
-type Phase = 'typing' | 'ghost' | 'ask' | 'silent' | 'actions' | 'docs';
+type Phase = 'typing' | 'ghost' | 'ask' | 'silent' | 'actions' | 'docs' | 'found';
+
+/** The commands sent in this session, newest first: the field's history, and what `ancora` runs again. */
+const commandHistory: string[] = [];
+const HISTORY_MAX = 50;
+
+function remember(text: string) {
+  const t = text.trim();
+  if (!t) return;
+  const at = commandHistory.indexOf(t);
+  if (at >= 0) commandHistory.splice(at, 1);
+  commandHistory.unshift(t);
+  commandHistory.length = Math.min(commandHistory.length, HISTORY_MAX);
+}
 
 /** A widget whose DOM is built by the plugin; `version` makes a changed one redraw. */
 class DomWidget extends WidgetType {
@@ -83,6 +102,8 @@ class ShortCommand {
   open = false;
   anchor = 0;
   phase: Phase = 'typing';
+  /** Where ↑ / ↓ are in the commands sent before; -1 when the field holds what was typed. */
+  historyAt = -1;
   text = '';
   /** The last reading of the command. */
   read: CommandReply | null = null;
@@ -138,6 +159,7 @@ class ShortCommand {
     if (this.open) this.close(false, false);
     const sel = this.view.state.selection.main;
     this.open = true;
+    this.misread = null;
     this.anchor = sel.head;
     this.phase = 'typing';
     this.text = '';
@@ -169,6 +191,7 @@ class ShortCommand {
   /** Ends the command. `later` from inside an editor update, where a dispatch is not allowed: the drawing goes next tick. */
   close(focusEditor: boolean, later = false) {
     clearTimeout(this.hintTimer);
+    clearTimeout(this.previewTimer);
     this.hints = [];
     // closed with an answer standing and nothing written: passed over
     const shown = this.live?.outcome;
@@ -247,7 +270,9 @@ class ShortCommand {
     const h = this.hints[i];
     const f = this.field;
     if (!h || !f) return;
-    this.text = h.kind === 'command' ? h.text.replace(/\s*…$/, ' ').replace(/…/, '').trimStart() : this.text.replace(/\S*$/, `${h.text} `);
+    // `@` opens an annotation's name: no space after it
+    const gap = h.text.endsWith('@') ? '' : ' ';
+    this.text = h.kind === 'command' ? h.text.replace(/\s*…$/, ' ').replace(/…/, '').trimStart() : this.text.replace(/\S*$/, `${h.text}${gap}`);
     f.input.value = this.text;
     f.input.setSelectionRange(this.text.length, this.text.length);
     f.input.dispatchEvent(new Event('input'));
@@ -255,8 +280,43 @@ class ShortCommand {
     this.paintHints();
   }
 
+  /** The commands sent before, newest first, walked like a terminal's: ↑ in an empty field, or Alt+↑ / Alt+↓. */
+  private historyKey(e: KeyboardEvent): boolean {
+    const up = e.key === 'ArrowUp';
+    if ((!up && e.key !== 'ArrowDown') || e.ctrlKey || e.metaKey || commandHistory.length === 0) return false;
+    const walking = this.historyAt >= 0;
+    if (!e.altKey && !(up && this.text.trim() === '' && this.hints.length === 0) && !(walking && this.hints.length === 0)) return false;
+    e.preventDefault(); e.stopPropagation();
+    this.historyAt = Math.max(-1, Math.min(commandHistory.length - 1, this.historyAt + (up ? 1 : -1)));
+    this.setText(this.historyAt >= 0 ? commandHistory[this.historyAt] : '');
+    return true;
+  }
+
+  /** Types `text` into the field just opened — once it is drawn — and reads it. */
+  prefill(text: string) {
+    setTimeout(() => this.setText(text), 0);
+  }
+
+  private setText(text: string) {
+    const f = this.field;
+    if (!f) return;
+    this.text = text;
+    f.input.value = text;
+    f.input.setSelectionRange(text.length, text.length);
+    f.input.dispatchEvent(new Event('input'));
+  }
+
   private fieldKey(e: KeyboardEvent) {
+    if (this.historyKey(e)) return;
+    if (e.key.length === 1 || e.key === 'Backspace') this.historyAt = -1;
     const mod = e.ctrlKey || e.metaKey;
+    // Ctrl+Space asks the field for its words now — the editor's own completion must not open behind it
+    if (mod && (e.code === 'Space' || e.key === ' ')) {
+      e.preventDefault(); e.stopPropagation();
+      clearTimeout(this.hintTimer);
+      void this.loadHints();
+      return;
+    }
     // editing the text is the input's own: word moves and selections (Ctrl/Option+arrows, Shift, Home/End), deleting, the
     // clipboard and undo go to it and no further — the editor and the window would take them for themselves
     // a wrapped command moves between its lines with the arrows, when no hint list takes them
@@ -277,8 +337,8 @@ class ShortCommand {
         this.paintHints();
         return;
       }
-      // Tab takes the highlighted word; Enter only one picked with the arrows — else it runs the command
-      if ((e.key === 'Tab' && !e.shiftKey) || (e.key === 'Enter' && this.hintChosen)) {
+      // Tab and Enter take the highlighted word, as in the editor's completion; Ctrl+Enter runs the command anyway
+      if ((e.key === 'Tab' && !e.shiftKey) || e.key === 'Enter') {
         e.preventDefault(); e.stopPropagation();
         this.takeHint(this.hintAt);
         return;
@@ -358,7 +418,41 @@ class ShortCommand {
     this.afterRead();
   }
 
+  /** How many things a question about the project finds, counted while it is typed (`⌕ 12`), and the answer's title
+   *  (`12 interfacce nel package service`): from the parsed code only, a moment after the typing stops. Keyed by the
+   *  question, so a stale count is never shown on another. */
+  private previewCount: { key: string; n: number; title: string } | null = null;
+  private previewTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private schedulePreview() {
+    clearTimeout(this.previewTimer);
+    const o = this.read?.outcome;
+    if (o?.kind !== 'lookup') return;
+    const key = JSON.stringify(o.lookup);
+    if (this.previewCount?.key === key) return;
+    this.previewTimer = setTimeout(async () => {
+      const got = await commandLookup(projectStore.project?.root ?? '', projectStore.activeFilePath ?? '', o.lookup, true).catch(() => null);
+      const now = this.read?.outcome;
+      if (now?.kind !== 'lookup' || JSON.stringify(now.lookup) !== key) return;
+      if (got?.kind === 'found') this.previewCount = { key, n: got.items.length, title: got.title };
+      else if (got?.kind === 'answer') this.previewCount = { key, n: 0, title: got.title };
+      else return;
+      this.refresh();
+    }, 450);
+  }
+
+  /** The count shown for the question being typed, when there is one for it. */
+  private previewFor(lookup: unknown): number | null {
+    return this.previewCount?.key === JSON.stringify(lookup) ? this.previewCount.n : null;
+  }
+
+  /** The answer's title for the question being typed (`12 interfacce nel package service`), when it is counted. */
+  private previewTitle(lookup: unknown): string | null {
+    return this.previewCount?.key === JSON.stringify(lookup) ? this.previewCount.title : null;
+  }
+
   private afterRead() {
+    this.schedulePreview();
     this.view.dom.classList.toggle('cm-sc-stale', this.stale);
     if (this.field) paintMirror(this.field.mirror, this.text, this.read?.words ?? null);
     this.refresh();
@@ -369,6 +463,63 @@ class ShortCommand {
     if (this.pending || this.stale || this.read === null) await this.run();
     const o = this.read?.outcome;
     if (!o) return;
+    // `ancora`: the last command, read again where the caret is now
+    if (o.kind === 'repeat') {
+      const last = commandHistory[0];
+      if (!last) {
+        toastStore.show('Nessun comando da ripetere in questa sessione', 'info');
+        return;
+      }
+      this.setText(last);
+      await this.run();
+      if (this.read?.outcome.kind !== 'repeat') await this.finish(force);
+      return;
+    }
+    remember(this.text);
+    this.historyAt = -1;
+    // a watch is started on ↵: the shell keeps it from there
+    if (o.kind === 'watch') {
+      this.startWatch(o.plan);
+      return;
+    }
+    if (o.kind === 'steps') {
+      this.runSteps();
+      return;
+    }
+    // a question for the index is asked now, not while it was typed: what it finds is read like any answer
+    if (o.kind === 'lookup') {
+      const root = projectStore.project?.root ?? '';
+      this.pending = true;
+      this.refresh();
+      const answer = await commandLookup(root, projectStore.activeFilePath ?? '', o.lookup)
+        .catch((e): CommandOutcome => ({ kind: 'silent', why: String(e), chips: [], replace: '', into: '{chip}' }));
+      this.pending = false;
+      if (this.read) this.read = { words: this.read.words, outcome: answer };
+      // a count of nothing, a grouping: the answer is read in the field — the next ↵ closes it
+      if (answer.kind === 'answer') {
+        this.live = this.read;
+        this.phase = 'typing';
+        this.refresh();
+        return;
+      }
+      await this.finish(force);
+      return;
+    }
+    // `? quanti ordini oggi`: the number answers in the field — no grid — and the next ↵ closes it
+    if (o.kind === 'actions' && o.hits.length === 1 && o.hits[0].id === 'picus-count') {
+      this.pending = true;
+      this.refresh();
+      const answer: CommandOutcome = await bennuDataAskStore
+        .count(o.hits[0].arg ?? '')
+        .then(({ count, sql }): CommandOutcome => ({ kind: 'answer', title: `${count.toLocaleString()} righe`, lines: [sql], learn: null, why: [] }))
+        .catch((e): CommandOutcome => ({ kind: 'silent', why: e instanceof Error ? e.message : String(e), chips: [], replace: '', into: '{chip}' }));
+      this.pending = false;
+      if (this.read) this.read = { words: this.read.words, outcome: answer };
+      this.live = this.read;
+      this.phase = answer.kind === 'silent' ? 'silent' : 'typing';
+      this.refresh();
+      return;
+    }
     // an answer is read where it stands; a word taught is kept on ↵
     if (o.kind === 'answer') {
       if (o.learn) {
@@ -379,6 +530,8 @@ class ShortCommand {
       return;
     }
     if (o.kind === 'silent') {
+      // not understood: if it is said again in other words and used, these words will mean those
+      this.misread = this.text;
       this.phase = 'silent';
       this.live = null;
       this.refresh();
@@ -389,6 +542,10 @@ class ShortCommand {
     if (o.kind === 'docs') {
       // the sections stay under the field: ↑↓ pick one, ↵ opens it
       this.phase = 'docs';
+      this.hit = 0;
+    } else if (o.kind === 'found') {
+      // what the question found stays under the field: ↑↓ pick one, ↵ opens it where it is declared
+      this.phase = 'found';
       this.hit = 0;
     } else if (o.kind === 'actions') {
       if (o.hits.length === 1) {
@@ -413,6 +570,7 @@ class ShortCommand {
     if (o?.kind === 'code' && o.asks.length === 0) this.accept(false);
     else if (o?.kind === 'actions' && o.hits.length === 1) this.runAction();
     else if (o?.kind === 'docs') this.openDoc();
+    else if (o?.kind === 'found') this.openFound();
     else await this.finish(false);
   }
 
@@ -421,6 +579,8 @@ class ShortCommand {
     if (!o) return false;
     if (o.kind === 'actions') return this.runAction();
     if (o.kind === 'docs') return this.openDoc();
+    if (o.kind === 'watch') return this.startWatch(o.plan);
+    if (o.kind === 'found') return this.openFound();
     if (o.kind !== 'code') return false;
     if (o.danger && !force) {
       const b = this.view.dom.querySelector('.cm-sc-badge');
@@ -433,7 +593,23 @@ class ShortCommand {
     return true;
   }
 
+  /** The wording not understood in this field, kept until another one is understood and used. */
+  private misread: string | null = null;
+
+  /** Remembers a correction for the project, when *Learn from corrections* is on. */
+  private learnCorrection(kind: 'action' | 'rephrase', label: string, words = this.text) {
+    if (!bennuSettingsStore.flc.learn) return;
+    void commandRemember(projectStore.project?.root ?? '', correctionKey(kind, words), label, false).catch(() => {});
+  }
+
+  /** A command understood and used: the wording not understood before it means this one from now on. */
+  private settled() {
+    if (this.misread && correctionKey('rephrase', this.misread) !== correctionKey('rephrase', this.text)) this.learnCorrection('rephrase', this.text, this.misread);
+    this.misread = null;
+  }
+
   private write(code: CommandCode) {
+    this.settled();
     const state = this.view.state;
     const src = state.doc.toString();
     const plan = planInsert(code, this.choices, src, this.anchor, state.facet(indentUnit));
@@ -493,10 +669,59 @@ class ShortCommand {
     view.dispatch({ changes: edits.map((e) => ({ from: toU16(e.start), to: toU16(e.end), insert: e.new_text })), annotations: written.of(true), userEvent: 'input.format' });
   }
 
+  /** Runs the actions one after the other — each where the palette would — and keeps the sequence as a macro when the
+   *  command named it. */
+  private runSteps(): boolean {
+    const o = this.read?.outcome;
+    if (o?.kind !== 'steps') return false;
+    this.settled();
+    this.close(true);
+    // in the background: a step may wait minutes for the tests it started
+    void runSequence(o.steps, bennuSequenceHost).then((r) => {
+      if (r.missing.length > 0) toastStore.show(`Non disponibili qui ora: ${r.missing.join(', ')}`, 'error');
+      if (r.stoppedAfter) toastStore.show(`Sequenza fermata: «${r.stoppedAfter}» non è andata a buon fine`, 'warning');
+    });
+    if (o.save_as) {
+      const name = o.save_as.split(' fa:')[0];
+      commandRuleAdd(projectStore.project?.root ?? '', !o.save_global, o.save_as)
+        .then(() => toastStore.show(`Salvato: «${name}» ora esegue la sequenza${o.save_global ? ' in ogni progetto' : ''}`, 'success'))
+        .catch((e) => toastStore.show(`Macro non salvata: ${e}`, 'error'));
+    }
+    return true;
+  }
+
+  /** Opens the thing picked among what the question found, where it is declared. */
+  openFound(): boolean {
+    const o = this.live?.outcome ?? this.read?.outcome;
+    if (o?.kind !== 'found') return false;
+    const item = o.items[this.hit] ?? o.items[0];
+    this.close(true);
+    if (item?.file) {
+      void projectStore.openFile(item.file).then(() => {
+        if (item.line) bennuUiStore.requestGoto(item.line, 1);
+      });
+    }
+    return true;
+  }
+
+  /** Hands the watch to the shell, which keeps it — and reports back to this window when it fires. */
+  private startWatch(plan: WatchPlan): boolean {
+    this.settled();
+    this.close(true);
+    watchesStore
+      .add(plan, 'bennu', projectStore.project?.root ?? '')
+      .then(() => toastStore.show(`In attesa: ${plan.summary}`, 'success'))
+      .catch((e) => toastStore.show(`Osservazione non avviata: ${e}`, 'error'));
+    return true;
+  }
+
   runAction(): boolean {
     const o = this.live?.outcome ?? this.read?.outcome;
     if (o?.kind !== 'actions') return false;
     const hit = o.hits[this.hit] ?? o.hits[0];
+    // of several rows, the one picked is offered first for these words next time
+    if (hit && o.hits.length > 1 && hit.id !== 'prefill-command') this.learnCorrection('action', hit.id);
+    this.settled();
     this.close(true);
     if (hit && !bennuCommandsStore.run(hit.id, hit.arg)) {
       // the window has no such action now (its condition is false): say so where the command was
@@ -527,13 +752,20 @@ class ShortCommand {
     }
     if (name === 'Tab' || name === 'Enter') return this.accept(false);
     if (name === 'Mod-Enter') return this.accept(true);
+    // what a question found, as text: one line each, `label — detail — file:line`
+    if (name === 'Mod-c') {
+      if (this.phase !== 'found' || o?.kind !== 'found') return false;
+      const text = o.items.map((i) => `${i.label} — ${i.detail} — ${i.file}${i.line ? `:${i.line}` : ''}`).join('\n');
+      void navigator.clipboard.writeText(`${o.title}\n${text}\n`).then(() => toastStore.show(`Copiati ${o.items.length} risultati`, 'success'));
+      return true;
+    }
     if (name === 'Alt-Shift-w') {
       this.whyOpen = !this.whyOpen;
       this.refresh();
       return true;
     }
-    if ((this.phase === 'actions' && o?.kind === 'actions') || (this.phase === 'docs' && o?.kind === 'docs')) {
-      const n = o.hits.length;
+    if ((this.phase === 'actions' && o?.kind === 'actions') || (this.phase === 'docs' && o?.kind === 'docs') || (this.phase === 'found' && o?.kind === 'found')) {
+      const n = o.kind === 'found' ? o.items.length : o.hits.length;
       if (name === 'ArrowDown') this.hit = (this.hit + 1) % n;
       else if (name === 'ArrowUp') this.hit = (this.hit + n - 1) % n;
       else return false;
@@ -572,6 +804,14 @@ class ShortCommand {
     else if (o.kind === 'silent') [cls, label, title] = midWord ? ['', '…', 'parola a metà'] : ['off', '⊘', 'non scrivo niente: ↵ per il motivo'];
     else if (o.kind === 'answer') [cls, label, title] = ['act', o.learn ? '✎' : 'ℹ', o.learn ? '↵ la impara' : 'una risposta: ↵ chiude'];
     else if (o.kind === 'docs') [cls, label, title] = ['act', `? ${o.hits.length}`, 'dalla documentazione: ↵ per scegliere la pagina'];
+    else if (o.kind === 'watch') [cls, label, title] = ['act', '◷', 'un’osservazione: ↵ la avvia'];
+    else if (o.kind === 'steps') [cls, label, title] = ['act', `▶ ×${o.steps.length}`, o.save_as ? '↵ le esegue e salva la macro' : '↵ le esegue in fila'];
+    else if (o.kind === 'lookup') {
+      const n = this.previewFor(o.lookup);
+      [cls, label, title] = ['act', n === null ? '⌕' : `⌕ ${n}`, n === null ? '↵ cerca nel progetto' : `${n} trovati finora: ↵ per l’elenco`];
+    }
+    else if (o.kind === 'repeat') [cls, label, title] = ['act', '↻', '↵ ripete l’ultimo comando'];
+    else if (o.kind === 'found') [cls, label, title] = ['act', `⌕ ${o.items.length}`, '↵ per scegliere'];
     else if (o.kind === 'actions') [cls, label, title] = ['act', o.hits.length > 1 ? `▶ ${o.hits.length}` : '▶', o.hits.length > 1 ? 'più azioni: ↵ per scegliere' : '↵ la esegue'];
     else if (o.asks.length > 0) [cls, label, title] = ['ask', `? ${o.asks.length}`, o.asks.length > 1 ? `${o.asks.length} domande: ↵` : 'una domanda: ↵'];
     else [cls, label, title] = [o.confidence >= 0.8 ? 'ok' : o.confidence >= 0.6 ? 'mid' : 'low', percent(o.confidence), 'Tab accetta'];
@@ -740,6 +980,40 @@ class ShortCommand {
       const picking = this.phase === 'docs';
       return () => docsPanel(d.hits, picking ? this.hit : -1, picking, (i) => { this.hit = i; this.openDoc(); });
     }
+    // what a question found, picked with ↑↓
+    if (this.phase === 'found' && o?.kind === 'found') {
+      return () => foundPanel(o.title, o.items, this.hit, true, (i) => { this.hit = i; this.openFound(); });
+    }
+    // a sequence, and a question for the index, show what was understood before ↵
+    if (r?.kind === 'steps' || r?.kind === 'lookup') {
+      return () => {
+        const p = el('div', 'cm-sc-panel cm-sc-answer');
+        const title = r.kind === 'steps' ? r.steps.map((s) => s.title).join('  →  ') : (r.why[0]?.text ?? '');
+        p.append(el('div', 'cm-sc-title', title));
+        if (r.kind === 'steps' && r.save_as) p.append(el('div', 'cm-sc-answer-line', `salvata come: ${r.save_as}`));
+        // a typo read as a word (`«interfacie» letto come «interfacce»`), and what the parsed code answers already
+        if (r.kind === 'lookup') {
+          for (const w of r.why.slice(1)) p.append(el('div', 'cm-sc-answer-line', w.text));
+          const counted = this.previewTitle(r.lookup);
+          if (counted) p.append(el('div', 'cm-sc-answer-line', counted));
+        }
+        const keys = el('div', 'cm-sc-keys-row');
+        keys.append(kbd('↵'), el('span', '', r.kind === 'steps' ? ' le esegue  ·  ' : ' cerca  ·  '), kbd('Esc'), el('span', '', ' torna al codice'));
+        p.append(keys);
+        return p;
+      };
+    }
+    // a watch shows what was understood as it is typed: what it waits for, what it will do
+    if (r?.kind === 'watch') {
+      return () => {
+        const p = el('div', 'cm-sc-panel cm-sc-answer');
+        p.append(el('div', 'cm-sc-title', r.plan.summary));
+        const keys = el('div', 'cm-sc-keys-row');
+        keys.append(kbd('↵'), el('span', '', ' la avvia  ·  '), kbd('Esc'), el('span', '', ' torna al codice'));
+        p.append(keys);
+        return p;
+      };
+    }
     // an answer shows as it is typed: it costs nothing to read
     if (r?.kind === 'answer') {
       return () => {
@@ -756,6 +1030,8 @@ class ShortCommand {
       return () => {
         const p = el('div', 'cm-sc-panel');
         p.append(el('div', 'cm-sc-title', 'Non scrivo niente.'), el('div', '', r.why));
+        // what the sentence looks like, when no reader understood it: said even with no words to offer
+        if (r.hint && r.chips.length === 0) p.append(el('div', 'cm-sc-hint', r.hint));
         if (r.chips.length > 0) {
           const chips = el('div', 'cm-sc-chips');
           if (r.hint) chips.append(el('span', 'cm-sc-hint', r.hint));
@@ -825,16 +1101,17 @@ function openWhyHere(view: EditorView): boolean {
   return true;
 }
 
-/** Opens the field at the caret of `view`. */
-export function openShortCommand(view: EditorView): boolean {
+/** Opens the field at the caret of `view`, with `text` already typed in it when given. */
+export function openShortCommand(view: EditorView, text?: string): boolean {
   if (!bennuSettingsStore.commands.enabled) return false;
   const p = view.plugin(shortCommandPlugin);
   if (!p) return false;
   p.start();
+  if (text) p.prefill(text);
   return true;
 }
 
-bennuCommandsStore.bindOpener(() => (lastFocused ? openShortCommand(lastFocused) : false));
+bennuCommandsStore.bindOpener((text) => (lastFocused ? openShortCommand(lastFocused, text) : false));
 
 const ghostKey = (name: string) => (view: EditorView) => view.plugin(shortCommandPlugin)?.key(name) ?? false;
 
@@ -984,6 +1261,7 @@ export function shortCommands(): Extension {
       { key: 'Tab', run: ghostKey('Tab') },
       { key: 'Enter', run: ghostKey('Enter') },
       { key: 'Mod-Enter', run: ghostKey('Mod-Enter') },
+      { key: 'Mod-c', run: ghostKey('Mod-c') },
       { key: 'Escape', run: ghostKey('Escape') },
       { key: 'ArrowUp', run: ghostKey('ArrowUp') },
       { key: 'ArrowDown', run: ghostKey('ArrowDown') },

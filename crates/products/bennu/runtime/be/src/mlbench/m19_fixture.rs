@@ -123,6 +123,15 @@ impl Got {
                 Some(h) => Got::Action(format!("docs:{}", h.page_id), None),
                 None => Got::Nothing,
             },
+            // the first step of a sequence, as the cases name an action
+            Some(Outcome::Steps { steps, .. }) => match steps.first().map(|s| &s.action) {
+                Some(bennu_commands::prelude::WatchAction::Ide { id, arg, .. }) => Got::Action(id.clone(), arg.clone()),
+                _ => Got::Nothing,
+            },
+            Some(Outcome::Repeat { .. }) => Got::Action("repeat".into(), None),
+            Some(Outcome::Found { title, .. }) => Got::Answer(title),
+            Some(Outcome::Lookup { .. }) => Got::Action("lookup".into(), None),
+            Some(Outcome::Watch { plan, .. }) => Got::Action("watch".into(), Some(plan.summary)),
         }
     }
 

@@ -315,8 +315,9 @@ mod tests {
 
 // ---- reasoning: the ranking's tuning, why a command came out as it did, corrections, measurement -------------------
 
-use bennu_commands::prelude::{correction_in, explain_in, measure, with_tuning, Explanation, Measure, Site, Tuning, BENNU_WEIGHTS, FEATURES};
-use bennu_commands::tuning::learn::{agreement, weights_for, Example};
+use bennu_commands::prelude::{correction_in, explain_in, learn_from_project, measure, with_tuning, Explanation, Measure, Site, Tuning, BENNU_WEIGHTS, FEATURES};
+use bennu_commands::tuning::learn::{agreement, weights_with_project, Example};
+use bennu_commands::tuning::Features;
 
 use crate::commands::{decls_for, decls_with_buffer, ensure_scanned, project_tag, templates_for, BeHabits};
 
@@ -329,7 +330,22 @@ fn tuning_file(root: &str, project: bool) -> Option<Tuning> {
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct LearnedWeights {
     pub enabled: bool,
+    /// The user's corrections.
     pub examples: Vec<Example>,
+    /// What the project's own calls taught (*Learn from the project*), kept only when it measured better.
+    #[serde(default)]
+    pub project_examples: Vec<Example>,
+}
+
+impl LearnedWeights {
+    /// The weights both kinds of example give.
+    fn weights(&self) -> Features {
+        weights_with_project(&self.examples, &self.project_examples)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.examples.is_empty() && self.project_examples.is_empty()
+    }
 }
 
 fn learned_weights_path(root: &str) -> std::path::PathBuf {
@@ -346,8 +362,8 @@ pub(crate) fn tuning_in_use(root: &str) -> Tuning {
     let mut t = (!root.is_empty()).then(|| tuning_file(root, true)).flatten().or_else(|| tuning_file(root, false)).unwrap_or_default();
     if t.weights.is_none() {
         let l = learned_weights(root);
-        if l.enabled && !l.examples.is_empty() {
-            t.weights = Some(weights_for(&l.examples).to_vec());
+        if l.enabled && !l.is_empty() {
+            t.weights = Some(l.weights().to_vec());
         }
     }
     t
@@ -363,6 +379,8 @@ pub struct TuningView {
     pub bennu_weights: Vec<f32>,
     pub learned_enabled: bool,
     pub learned_examples: usize,
+    /// How many examples the project's own calls taught.
+    pub project_examples: usize,
     pub learned_weights: Vec<f32>,
     /// How many corrections the learned weights rank right.
     pub learned_agreement: usize,
@@ -372,7 +390,7 @@ pub struct TuningView {
 #[arbor_rpc::handler]
 fn bennu_command_tuning(_ctx: &BennuState, args: RootArgs) -> Result<TuningView, String> {
     let l = learned_weights(&args.root);
-    let w = weights_for(&l.examples);
+    let w = l.weights();
     Ok(TuningView {
         project: if args.root.is_empty() { None } else { tuning_file(&args.root, true) },
         profile: tuning_file(&args.root, false),
@@ -381,6 +399,7 @@ fn bennu_command_tuning(_ctx: &BennuState, args: RootArgs) -> Result<TuningView,
         bennu_weights: BENNU_WEIGHTS.to_vec(),
         learned_enabled: l.enabled,
         learned_examples: l.examples.len(),
+        project_examples: l.project_examples.len(),
         learned_weights: w.to_vec(),
         learned_agreement: agreement(&w, &l.examples),
     })
@@ -427,6 +446,7 @@ fn bennu_command_learned_weights(_ctx: &BennuState, args: LearnedWeightsArgs) ->
     }
     if args.reset {
         l.examples.clear();
+        l.project_examples.clear();
     }
     write(&learned_weights_path(&args.root), &serde_json::to_string_pretty(&l).map_err(|e| e.to_string())?)
 }
@@ -490,7 +510,7 @@ fn bennu_command_prefer(_ctx: &BennuState, args: PreferArgs) -> Result<Preferred
     }
     let content: Vec<String> = bennu_commands::words::tokens(&args.text).into_iter().filter(|w| !bennu_commands::words::is_filler(w) && bennu_commands::words::verb(w).is_none()).take(3).collect();
     let target = args.label.split('.').next().unwrap_or(&args.label).to_string();
-    let w = weights_for(&l.examples);
+    let w = l.weights();
     Ok(Preferred { rule: format!("per {} usa {}", content.join(" "), if content.is_empty() { args.label.clone() } else { target }), examples: l.examples.len(), agreement: agreement(&w, &l.examples) })
 }
 
@@ -520,6 +540,53 @@ fn bennu_command_measure(_ctx: &BennuState, args: MeasureArgs) -> Result<Measure
     let current = with_tuning(tuning_in_use(&args.root), || measure(&decls, &templates, 300));
     let candidate = args.tuning.map(|t| with_tuning(t, || measure(&decls, &templates, 300)));
     Ok(Measured { current, candidate })
+}
+
+#[derive(Serialize)]
+pub struct LearnedFromProject {
+    /// Examples the project's calls taught.
+    pub examples: usize,
+    /// On the calls not learned from: the ranking in use, and with the learned weights.
+    pub before: Measure,
+    pub after: Measure,
+    /// Kept: it measured better, and the learned weights are switched on.
+    pub adopted: bool,
+    /// Why not, when it was not kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why_not: Option<String>,
+}
+
+/// *Learn from the project*: the ranking taught by the project's own calls (half of them; the other half judges), kept
+/// only when it measures better there. The user's corrections are learned with them and keep counting double.
+#[arbor_rpc::handler]
+fn bennu_command_learn_from_project(_ctx: &BennuState, args: RootArgs) -> Result<LearnedFromProject, String> {
+    if args.root.is_empty() {
+        return Err("apri un progetto".into());
+    }
+    ensure_scanned(&args.root);
+    let decls = decls_for(&args.root);
+    let templates = templates_for(&args.root, &decls);
+    let in_use = tuning_in_use(&args.root);
+    let mut l = learned_weights(&args.root);
+    // explicit weights (the project's or the profile's) are what the user set: learned ones are never used over them
+    let explicit = tuning_file(&args.root, true).or_else(|| tuning_file(&args.root, false)).is_some_and(|t| t.weights.is_some());
+    let learned = with_tuning(in_use, || learn_from_project(&decls, &templates, 300, &l.examples));
+    let why_not = if explicit {
+        Some("i pesi sono impostati a mano: quelli imparati non li sostituiscono".to_string())
+    } else if learned.examples.is_empty() {
+        Some("nessuna chiamata del progetto da cui imparare".to_string())
+    } else if !learned.improves() {
+        Some("non migliora sulle chiamate di prova: tengo l’ordine attuale".to_string())
+    } else {
+        None
+    };
+    let adopted = why_not.is_none();
+    if adopted {
+        l.project_examples = learned.examples.clone();
+        l.enabled = true;
+        write(&learned_weights_path(&args.root), &serde_json::to_string_pretty(&l).map_err(|e| e.to_string())?)?;
+    }
+    Ok(LearnedFromProject { examples: learned.examples.len(), before: learned.before, after: learned.after, adopted, why_not })
 }
 
 #[cfg(test)]

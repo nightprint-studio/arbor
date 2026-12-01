@@ -125,6 +125,57 @@
   <code>switch</code> — and tracks <strong>locals only</strong>, since another method could change a field between two lines. It misses more than it finds, and
   that is the trade: a wrong flow analysis accuses working code of throwing, with no way for the reader to see why.
 </Callout>
+<p>Three more follow the code across a branch or a loop, each only where the code in front of you proves it (warnings):</p>
+<ul>
+  <li><strong>A loop that never ends</strong> (<code>infinite-loop</code>) — its condition reads only locals the loop never assigns
+    (<code>while (i &lt; n) &#123; total += prices[i]; &#125;</code>), or a <code>while (true)</code> with no call in it and nothing that leaves.
+    A loop that can <code>break</code> out (to itself or further), <code>return</code>, <code>throw</code> or exit is never flagged; nor one
+    whose condition reads a field (a stop flag set by another thread) or calls something.</li>
+  <li><strong>A branch that never runs</strong> (<code>dead-branch</code>) — an <code>if</code> the condition around it contradicts
+    (<code>if (x &gt; 5) &#123; if (x &lt; 3) … &#125;</code>, on a local compared with numbers and not assigned in between; also an
+    <code>else</code> that the outer condition makes unreachable), a condition repeated in an <code>else if</code> chain, <code>a &amp;&amp; !a</code>.
+    Conditions with a call or a field are never judged.</li>
+  <li><strong>A local that may be <code>null</code></strong> (<code>possible-null-dereference</code>) — checked for <code>null</code> and then used
+    on the path where it was (<code>if (o == null) &#123; log… &#125; o.getId();</code>), taken from <code>orElse(null)</code> and used unchecked,
+    or a <code>@Nullable</code> parameter used without any check. A null case that returns, throws, continues or assigns it, or a check
+    again before the use (<code>!= null</code>, <code>requireNonNull</code>, <code>Optional.ofNullable</code>), silences it.</li>
+</ul>
+
+<h2>Code that compiles and is wrong anyway</h2>
+<p>
+  Warnings for the mistakes that compile, run, and often work in a test — each a check of its own, so each can be turned off or
+  raised to an error under <strong>Inspections</strong> (below). Each speaks only where the code proves it: a type that cannot be
+  inferred, a name whose declaration is not in the file, a value handed to a call that might take care of it — and it says nothing.
+</p>
+<ul>
+  <li><strong>Objects compared with <code>==</code></strong> (<code>object-reference-equality</code>) — two <code>String</code>s, boxed numbers,
+    <code>BigDecimal</code>s, dates, <code>UUID</code>s compared by reference: <code>Integer</code> <code>127 == 127</code> holds and
+    <code>128 == 128</code> does not. A primitive on one side (the other is unboxed), <code>null</code>, enums and the project's own classes
+    are fine. <code>BigDecimal.equals</code> (<code>bigdecimal-equals</code>) is said too: it compares the scale, <code>1.0</code> is not
+    <code>1.00</code> — <code>compareTo</code> compares the value.</li>
+  <li><strong>A result thrown away</strong> (<code>ignored-result</code>) — <code>name.trim();</code>, <code>total.add(tax);</code>,
+    <code>date.plusDays(1);</code> on an immutable value; <code>opt.map(…);</code> or a stream left without a terminal operation.</li>
+  <li><strong><code>equals</code> without <code>hashCode</code></strong> (<code>equals-without-hashcode</code>), or the other way round, in one
+    class: equal objects land in different buckets of a <code>HashMap</code>. Records, enums and Lombok's <code>@Data</code> /
+    <code>@Value</code> / <code>@EqualsAndHashCode</code> are left out.</li>
+  <li><strong>A resource never closed</strong> (<code>unclosed-resource</code>) — a file stream, a socket, a JDBC connection or statement,
+    <code>Files.lines</code> opened into a local outside a try-with-resources, with no <code>close()</code>, not returned, not stored in a
+    field and not handed to any call (a wrapper or a helper may close it).</li>
+  <li><strong>An exception swallowed</strong> (<code>swallowed-exception</code>) — an empty <code>catch</code>, or one that only calls
+    <code>printStackTrace()</code>. A comment inside it, or a variable named <code>ignored</code> / <code>expected</code>, says it is on
+    purpose.</li>
+  <li><strong>A collection changed while it is walked</strong> (<code>concurrent-modification</code>) — <code>list.remove(x)</code> inside
+    <code>for (… : list)</code>, or a map changed while its keys are walked. Not when the loop is left right after, nor for a
+    concurrent collection (<code>CopyOnWriteArrayList</code>, <code>ConcurrentHashMap</code>).</li>
+  <li><strong>A format and its arguments that disagree</strong> (<code>format-arguments</code>) — <code>String.format</code>,
+    <code>printf</code>, <code>formatted</code> (too few arguments throw); a logger's <code>&#123;&#125;</code> (one value more is the exception,
+    and is fine); <code>MessageFormat.format</code>'s <code>&#123;0&#125;</code>, including the apostrophe trap: in
+    <code>"l'ordine &#123;0&#125;"</code> the apostrophe opens a quoted part and <code>&#123;0&#125;</code> is printed as written — <code>l''ordine</code>
+    is right.</li>
+  <li><strong>A lock that is not one</strong> (<code>suspicious-lock</code>) — <code>synchronized</code> on a string literal, a
+    <code>String</code> or boxed field (shared, interned), a field that is not <code>final</code>, or a <code>new Object()</code> made in
+    place.</li>
+</ul>
 
 <h2>Broken characters</h2>
 <p>

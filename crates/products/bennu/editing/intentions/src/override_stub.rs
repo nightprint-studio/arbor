@@ -48,11 +48,14 @@ pub struct OverrideSpec {
 ///
 /// No trailing newline: the caller joins several and decides the separation, which is the only way
 /// generating one method and generating six can produce the same spacing.
-pub fn render_override(spec: &OverrideSpec, indent: &str) -> String {
+///
+/// `final_params` is the Code Style's: the parameters are written `final` when generated ones are.
+pub fn render_override(spec: &OverrideSpec, indent: &str, final_params: bool) -> String {
+    let fin = if final_params { "final " } else { "" };
     let params = spec
         .params
         .iter()
-        .map(|(ty, name)| format!("{ty} {name}"))
+        .map(|(ty, name)| format!("{fin}{ty} {name}"))
         .collect::<Vec<_>>()
         .join(", ");
     let modifier = if spec.visibility == "package" { String::new() } else { format!("{} ", spec.visibility) };
@@ -221,7 +224,7 @@ mod tests {
     /// Nothing to delegate to, so the body says so out loud rather than returning a plausible lie.
     #[test]
     fn an_abstract_method_throws_rather_than_returning_nothing() {
-        let s = render_override(&spec("run", "void", true), "    ");
+        let s = render_override(&spec("run", "void", true), "    ", false);
         assert_eq!(
             s,
             "    @Override\n    public void run() {\n        throw new UnsupportedOperationException(\"Not implemented\");\n    }"
@@ -234,14 +237,18 @@ mod tests {
     fn a_concrete_method_delegates_to_super() {
         let mut sp = spec("speak", "String", false);
         sp.params = vec![("int".into(), "volume".into())];
-        let s = render_override(&sp, "    ");
+        let s = render_override(&sp, "    ", false);
         assert!(s.contains("public String speak(int volume) {"), "{s}");
         assert!(s.contains("return super.speak(volume);"), "{s}");
+        // Code Style: `final` on the declaration, never on the arguments passed on.
+        let f = render_override(&sp, "    ", true);
+        assert!(f.contains("public String speak(final int volume) {"), "{f}");
+        assert!(f.contains("return super.speak(volume);"), "{f}");
     }
 
     #[test]
     fn a_void_override_does_not_return_super() {
-        let s = render_override(&spec("close", "void", false), "  ");
+        let s = render_override(&spec("close", "void", false), "  ", false);
         assert!(s.contains("  super.close();"), "{s}");
         assert!(!s.contains("return"), "{s}");
     }
@@ -252,7 +259,7 @@ mod tests {
     fn a_throws_clause_is_carried_over() {
         let mut sp = spec("read", "int", false);
         sp.throws = vec!["IOException".into()];
-        assert!(render_override(&sp, "").contains("int read() throws IOException {"));
+        assert!(render_override(&sp, "", false).contains("int read() throws IOException {"));
     }
 
     /// Package-private is written by writing nothing. `"package public"` would not compile.
@@ -260,7 +267,7 @@ mod tests {
     fn package_private_is_written_without_a_modifier() {
         let mut sp = spec("helper", "void", true);
         sp.visibility = "package".into();
-        assert!(render_override(&sp, "").starts_with("@Override\nvoid helper()"));
+        assert!(render_override(&sp, "", false).starts_with("@Override\nvoid helper()"));
     }
 
     #[test]

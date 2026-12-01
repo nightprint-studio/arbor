@@ -199,6 +199,7 @@
     type MoveTarget, type RefactorPlan,
   } from '$lib/ipc/bennu/refactor';
   import BennuMoveTargetPicker from './BennuMoveTargetPicker.svelte';
+  import { chooseOffer, lineSpan, noOfferReason, type RefactorWords } from './refactor-words';
   import { validationTarget as ipcValidationTarget } from '$lib/ipc/bennu/validation';
   import { bennuSpellStore } from '$lib/stores/bennu/spell.svelte';
   import type {
@@ -412,6 +413,18 @@
   // "Closed" means closed in the project that is showing. `openFilePaths` is that project's tabs, so a tab of
   // ANOTHER workspace project is not in it — and it is not closed, only out of sight. Pruning it too is what
   // made switching projects cost you every file's undo history and scroll in the one you left.
+  // A renamed or moved file keeps its cursor, scroll and undo history: re-filed under the new path
+  // before the tab is re-pointed — after it, the prune below sees the old path closed and drops them,
+  // which is how a rename-class refactor used to put you at line 1 with nothing to undo.
+  $effect(() => projectStore.onRelocated((from, to) => {
+    for (const map of [viewStates, diskHistories] as Map<string, unknown>[]) {
+      const held = map.get(from);
+      if (held === undefined) continue;
+      map.delete(from);
+      map.set(to, held);
+    }
+  }));
+
   $effect(() => {
     const open = new Set(projectStore.openFilePaths);
     const activeRoot = projectStore.project?.root ?? null;
@@ -2840,15 +2853,24 @@
     docTargetList.find((t) => t.kind === 'comment' && caretLine >= t.line && caretLine <= t.endLine) ?? null,
   );
   let chipTick = $state(0);
-  // `top` is the top of the caret's row: the chip sits on its own, above it, never on the text of the line.
+  // `top` is where the chip goes, in viewport pixels: on its own row above the caret's, never on the text
+  // of the line — or below it when the caret is on the editor's first rows, where above would be the tab
+  // strip and the breadcrumb (the chip is `position: fixed`, so nothing clips it to the editor).
   let askChip = $state<{ x: number; top: number } | null>(null);
+  let editorWrapEl = $state<HTMLElement | undefined>();
+  const ASK_CHIP_HEIGHT = 20;
+  const ASK_CHIP_GAP = 6;
   $effect(() => {
     const on = bennuSettingsStore.askChip && !!activePath && !isDecompiledView && !isMarkdownTab
       && (chipComment !== null || selectionStartLine !== null);
     void caretLine; void chipTick;
     if (!on) { askChip = null; return; }
     const at = editorComp?.coordsAtCaret();
-    askChip = at && at.y > 0 ? { x: at.x, top: at.top } : null;
+    const box = editorWrapEl?.getBoundingClientRect();
+    // A caret scrolled out of the editor has no chip: it would float over whatever is above or below.
+    if (!at || !box || at.y <= box.top || at.top >= box.bottom) { askChip = null; return; }
+    const above = at.top - ASK_CHIP_HEIGHT - ASK_CHIP_GAP;
+    askChip = { x: at.x, top: above >= box.top + 4 ? above : at.y + ASK_CHIP_GAP };
   });
   // Scrolling moves the caret on screen without moving it in the text: look again.
   $effect(() => {
@@ -3937,13 +3959,14 @@
   /** Open the *Add parameter* dialog for the method under the caret — on its declaration or on a
    *  call of it. The BE finds the method from the caret; a caret on anything else is answered in
    *  the dialog itself. */
-  export function openAddParameter() {
+  export function openAddParameter(prefill?: { type?: string; name?: string; value?: string }) {
     if (!activePath || !editorComp) return;
     bennuRefactorStore.openAddParameter({
       file: activePath,
       source: editorComp.getValue(),
       offset: editorComp.caretByteOffset(),
       method: editorComp.wordAtCaret() ?? '',
+      prefill,
     });
   }
 
@@ -4168,6 +4191,49 @@
       return;
     }
     await applyRefactorPlan(path, plan);
+  }
+
+  /**
+   * A refactoring the short command named in words (`estrai le righe 40-60 in un metodo calcolaSconto`, `sposta il
+   * metodo in PrezzoService`): the lines it said are selected, the row of the Alt+Enter list it names is planned and
+   * applied as if picked, and what it introduced is renamed to the name it said. A move to a class the list does not
+   * carry is asked of the index; a class the index does not know opens the picker.
+   */
+  export async function runRefactorWords(words: RefactorWords) {
+    const path = activePath;
+    if (!path || !editorComp) return;
+    if (words.lines) {
+      const span = lineSpan(editorComp.getValue(), words.lines[0], words.lines[1]);
+      if (!span) {
+        toastStore.show(`Bennu: il file non ha la riga ${words.lines[0]}`, 'info');
+        return;
+      }
+      editorComp.selectRange(span.from, span.to);
+    }
+    const src = editorComp.getValue();
+    const sel = editorComp.selectionByteRange();
+    const offers = await refactorings(path, src, sel.start, sel.end).catch(() => []);
+    if (activePath !== path) return;
+    const choice = chooseOffer(offers, words);
+    if (!choice) {
+      toastStore.show(noOfferReason(offers, words), 'info');
+      return;
+    }
+    if (choice.picks) {
+      const targets = await moveTargets(path, src, sel.start, sel.end, choice.offer.id).catch(() => []);
+      const target = targets.find((t) => t.name === words.target);
+      if (!target) {
+        void pickMoveTarget(path, choice.offer);
+        return;
+      }
+      await runRefactoring(path, choice.offer.id, target);
+    } else {
+      await runRefactoring(path, choice.offer.id);
+    }
+    // the plan leaves its introduced name selected: that is what the said name goes on
+    if (words.name && choice.offer.name && editorComp.getSelectionText() === choice.offer.name && words.name !== choice.offer.name) {
+      openRename(words.name);
+    }
   }
 
   /**
@@ -4510,9 +4576,15 @@
     !!renameCtx && JAVA_IDENT.test(renameName) && renameName !== renameCtx.initialName,
   );
 
+  /** The identifier under the caret, if any. */
+  export function wordAtCaret(): string | null {
+    return editorComp?.wordAtCaret() ?? null;
+  }
+
   /** Open the inline rename for the symbol under the caret. No-op (with a toast) when
-   *  the caret isn't on an identifier. */
-  /** `suggested`: the new name a short command already said (`rinomina in customerName`): the field opens on it. */
+   *  the caret isn't on an identifier. `suggested`: the new name a short command already said
+   *  (`rinomina in customerName`): the field opens on it. */
+
   export function openRename(suggested?: string) {
     if (!activePath || !editorComp) return;
     const initial = editorComp.wordAtCaret() ?? '';
@@ -5700,6 +5772,13 @@
   let editorMenuAt = { x: 0, y: 0 };
   /** Git history of the highlighted lines. The menu greys the entry out without a selection, but
    *  the palette entry can be run anywhere, so the empty case is answered here too. */
+  /** Git history of the caret's line — or of the selected lines, when there are some. */
+  export function showLineHistory() {
+    const lines = editorComp?.selectionLines();
+    if (!activePath || !lines) return;
+    bennuGitHistoryStore.showSelection(activePath, lines.start, lines.end);
+  }
+
   export function showSelectionHistory() {
     const lines = editorComp?.selectionLines();
     if (!activePath || !lines || lines.empty) {
@@ -6205,7 +6284,7 @@
     </div>
   {:else if activePath}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="ed-editor-wrap" oncontextmenu={onEditorContextMenu}>
+    <div class="ed-editor-wrap" bind:this={editorWrapEl} oncontextmenu={onEditorContextMenu}>
       {#key activePath}
         {#if !historyPending}
         <CodeEditor
@@ -6278,7 +6357,7 @@
       {#if askChip}
         <!-- Mouse-down is kept from the editor so pressing the chip does not move the caret or drop the selection. -->
         <button
-          type="button" class="ask-chip" style="left: {askChip.x + 12}px; top: {Math.max(4, askChip.top - 26)}px"
+          type="button" class="ask-chip" style="left: {askChip.x + 12}px; top: {askChip.top}px"
           title={chipComment ? 'Improve, check or translate this comment' : 'Ask Imber about this'}
           onmousedown={(e) => e.preventDefault()}
           onclick={onChipClick}

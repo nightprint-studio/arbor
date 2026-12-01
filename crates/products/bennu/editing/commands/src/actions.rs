@@ -68,6 +68,17 @@ fn word_matches(meaning: &str, item_word: &str) -> bool {
         || (meaning.len() >= 6 && item_word.len() >= 6 && distance(meaning, item_word) == 1)
 }
 
+/// The action a verb alone names (`formatta`, `compila`): the tightest title whose own verb it is (`Format file`, not
+/// `Format selection as SQL`). `None` when no title starts with it.
+pub fn by_verb(verb: &str, items: &[ActionItem]) -> Option<ActionHit> {
+    let meanings = ide_meanings(verb);
+    items
+        .iter()
+        .filter(|item| subwords(&item.title).first().is_some_and(|first| meanings.iter().any(|m| word_matches(m, first))))
+        .min_by_key(|item| subwords(&item.title).len())
+        .map(|item| ActionHit { id: item.id.clone(), title: item.title.clone(), score: 0.9, arg: None })
+}
+
 /// Whether the command starts like a request for an action.
 pub fn asks_for_action(tokens: &[String]) -> bool {
     // `lancia eccezione …`, `lancia una BusinessException`: a throw, not a run

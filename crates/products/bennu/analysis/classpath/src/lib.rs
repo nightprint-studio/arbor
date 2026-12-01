@@ -38,6 +38,7 @@
 
 pub mod annotations;
 pub mod constants;
+pub mod enum_values;
 pub mod jdk;
 pub mod maven;
 pub mod members;

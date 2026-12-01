@@ -35,6 +35,7 @@ export {
   acceptInlineCompletionLine,
   dismissInlineCompletion,
   inlineCompletionActive,
+  firstInlineSource,
   type InlineCompletionOutcomeKind,
 } from './inline-completion';
 export { trackAccepted, type SettledProposal, type SettledHandler } from './accepted-tracking';

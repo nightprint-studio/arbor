@@ -12,3 +12,5 @@ description  = "Message bundles for Bennu as a framework extension — the `.pro
 bennu-ext   = { path = "../ext" }
 # The wire types a contribution is made of (Diagnostic / CapabilitySet / CompletionItem).
 bennu-proto = { path = "../../runtime/proto" }
+# Which language a value is written in (the untranslated-value check).
+arbor-phrase = { path = "../../../../foundation/phrase" }

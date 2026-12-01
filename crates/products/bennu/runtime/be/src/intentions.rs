@@ -122,7 +122,13 @@ fn bennu_intentions_at(ctx: &BennuState, args: IntentionsArgs) -> Result<Vec<Ran
     if crate::intel::is_java_file(&args.file) {
         // The pure source transforms (caret-anchored).
         offers.extend(
-            bennu_intentions::prelude::intentions_at(&args.source, args.offset).into_iter().map(
+            bennu_intentions::prelude::intentions_at(
+                &args.source,
+                args.offset,
+                crate::templates_facts::java_style_of_file(&args.file).blank_line_between_members,
+            )
+            .into_iter()
+            .map(
                 |o| {
                     OfferWire {
                         id: o.id,
@@ -266,6 +272,8 @@ fn quick_fix_offers(args: &IntentionsArgs) -> Vec<OfferWire> {
         return Vec::new();
     }
     let mut out = Vec::new();
+    // Settings › Java › Code Style, for the members the fixes write (`final` parameters).
+    let style = crate::templates_facts::java_style_of_file(&args.file);
     for d in &under {
         out.extend(
             bennu_intentions::prelude::fixes_for(&d.code, &args.source, d.start, d.end)
@@ -283,7 +291,7 @@ fn quick_fix_offers(args: &IntentionsArgs) -> Vec<OfferWire> {
         );
         // Tree-only fixes for a diagnostic the resolver raised: offered whether or not an index is
         // built, because the question they would need it for has already been answered.
-        out.extend(crate::quick_fix::tree_fixes(&d.code, &args.source, d.start, d.end));
+        out.extend(crate::quick_fix::tree_fixes(&d.code, &args.source, d.start, d.end, &style));
     }
     if let Some(resolver) = IndexService::global().caret_resolver_for(&args.file) {
         for d in &under {
@@ -293,6 +301,7 @@ fn quick_fix_offers(args: &IntentionsArgs) -> Vec<OfferWire> {
                 d.start,
                 d.end,
                 &*resolver,
+                &style,
             ));
         }
         // A typed *Create method* supersedes the text-only one for the same place.

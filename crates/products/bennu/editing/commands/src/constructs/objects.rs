@@ -65,7 +65,7 @@ pub(super) fn create(here: &Here, words: &[String]) -> Option<Part> {
         Err(p) => return Some(p),
     };
     let var = name_of(&b.values);
-    let mut lines = vec![render("statement.declare", &[("type", &c.name), ("name", &var), ("expr", &render("object.new", &[("type", &c.name)]))])];
+    let mut lines = vec![render("statement.declare", &[("type", &here.ctx.local(&c.name)), ("name", &var), ("expr", &render("object.new", &[("type", &c.name)]))])];
     match setters(c, &var, &b.set) {
         Ok(more) => lines.extend(more),
         Err(p) => return Some(p),

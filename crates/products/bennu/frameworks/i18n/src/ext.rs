@@ -108,10 +108,15 @@ impl FrameworkExtension for MessagesExtension {
     /// written on it.
     ///
     /// Silent when the project has no bundles at all: that means we failed to find them, not that
-    /// every key on the page is wrong.
+    /// every key on the page is wrong. In a bundle itself, the values left in the other language
+    /// ([`crate::untranslated`]).
     fn diagnostics(&self, ctx: &FileCtx<'_>) -> Vec<Diagnostic> {
         let Some(cat) = self.resolved() else { return Vec::new() };
         let path = ctx.path_str();
+        // a bundle itself: the values it left in the other language
+        if path.ends_with(".properties") {
+            return crate::untranslated::check(&cat, &path, ctx.source);
+        }
         refs::keys_in(&path, ctx.source)
             .into_iter()
             .filter(|r| !cat.knows(&r.key))

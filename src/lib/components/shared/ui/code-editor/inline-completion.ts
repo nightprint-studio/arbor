@@ -117,6 +117,28 @@ export type InlineCompletionSource = (
 ) => string | InlineCompletion | null | Promise<string | InlineCompletion | null>;
 
 /**
+ * One source made of several, asked in order: the first answer wins and the rest are not asked.
+ *
+ * The editor takes a single source per language, and a language can have more than one kind of proposal — the
+ * ones that are certain (derived from the code) and a guess. Put the certain ones first: a guess must never hide
+ * what the code already says. A source that throws counts as no answer, so one broken layer silences only itself.
+ */
+export function firstInlineSource(...sources: InlineCompletionSource[]): InlineCompletionSource {
+  return async (view, pos) => {
+    for (const source of sources) {
+      let answer: string | InlineCompletion | null = null;
+      try {
+        answer = await source(view, pos);
+      } catch {
+        answer = null;
+      }
+      if (answer) return answer;
+    }
+    return null;
+  };
+}
+
+/**
  * What a completion OPTION may declare to be previewed inline while it is selected.
  *
  * A row whose label is `getCustomer` and whose insertion is a four-line method tells you almost

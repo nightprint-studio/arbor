@@ -102,8 +102,12 @@
 </table>
 <p>
   The name is spelled the project's way: with the convention its naming rules set for fields, local variables or parameters, and where they set none,
-  with the one the file's names already follow — among <code>identity_resolver</code> fields, <code>private final FilterConfigurator </code> suggests
-  <code>filter_configurator</code>.
+  with the one the file's names of the same kind already follow — a field like the other fields, a parameter like the other parameters, the
+  file as a whole when those say nothing. Among <code>identity_resolver</code> fields, <code>private final FilterConfigurator </code> suggests
+  <code>filter_configurator</code> even when the methods' parameters are camelCase. It comes before the line completion's guess, which is
+  drawn only where no name is certain. A constant — <code>static final</code>, or any field of an interface — follows the rule set for constants
+  instead, and without one is written in capitals: <code>private static final Logger </code> suggests <code>LOGGER</code>, and typing
+  <code>LO</code> keeps it.
 </p>
 <p>
   A name already declared where Java would refuse a second one gets a digit (<code>order1</code>). Once you start typing the name, the suggestion stays

@@ -3,8 +3,10 @@
  *
  * It moves DOM focus between the elements matching `selector` (default `[data-list-item]`) and nothing
  * else: no state, no selection model, no markup change. Items must already be focusable (a native
- * `<button>`, or `role` + `tabindex`); the action does not add tabindex, so the existing Tab order is
- * untouched. Enter/click/context-menu stay the item's own business.
+ * `<button>`, a checkbox, or `role` + `tabindex`). By default the Tab order is untouched; with `roving`
+ * the list is ONE Tab stop — the item last focused keeps `tabindex=0`, every other gets `-1` — which is
+ * what a checklist of thirty fields needs, so Tab leaves it in one step. Enter/click/context-menu (and
+ * Space on a checkbox) stay the item's own business; `toggleAll` adds Ctrl/Cmd+A over a checklist.
  *
  * It never fights a text field: keys typed in an input/textarea/select/contenteditable are ignored,
  * except the one explicit hand-off `fromInput` (ArrowDown in the search box -> first item). Modified
@@ -33,9 +35,15 @@ export interface ListNavOptions {
   onEscapeFromTop?: () => void;
   /** Selector of a text field inside the container from which ArrowDown jumps to the first item. */
   fromInput?: string;
+  /** Make the list a single Tab stop (roving tabindex). Kept in step as items come and go. Default false. */
+  roving?: boolean;
+  /** Ctrl/Cmd+A on an item ticks every checkbox item, or clears them all when every one is ticked —
+   *  by clicking them, so each box's own change handler runs. Default false. */
+  toggleAll?: boolean;
 }
 
-const TEXT_FIELD = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+/** A field that takes typed text. A checkbox or radio is a list item, not a place to type. */
+const TEXT_FIELD = 'input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=""], [contenteditable="true"]';
 
 function isUsable(el: HTMLElement, skipDisabled: boolean): boolean {
   if (!skipDisabled) return true;
@@ -52,18 +60,53 @@ function focusItem(el: HTMLElement): void {
 export function listNav(node: HTMLElement, initial: ListNavOptions = {}) {
   let opts = initial;
 
+  const selectorOf = () => opts.selector ?? '[data-list-item]';
+  const itemsOf = () => Array.from(node.querySelectorAll<HTMLElement>(selectorOf())).filter((el) => isUsable(el, opts.skipDisabled ?? true));
+
+  // ── Roving tabindex ──────────────────────────────────────────────────────────
+  let rovingAt: HTMLElement | null = null;
+  function syncRoving() {
+    if (!opts.roving) return;
+    const all = Array.from(node.querySelectorAll<HTMLElement>(selectorOf()));
+    const usable = itemsOf();
+    if (!rovingAt || !usable.includes(rovingAt)) rovingAt = usable[0] ?? null;
+    for (const el of all) {
+      const want = el === rovingAt ? '0' : '-1';
+      if (el.getAttribute('tabindex') !== want) el.setAttribute('tabindex', want);
+    }
+  }
+  function onFocusin(e: FocusEvent) {
+    if (!opts.roving) return;
+    const item = (e.target as HTMLElement | null)?.closest<HTMLElement>(selectorOf());
+    if (item && node.contains(item) && item !== rovingAt) { rovingAt = item; syncRoving(); }
+  }
+  const observer = new MutationObserver(() => syncRoving());
+
+  function toggleAll(e: KeyboardEvent): boolean {
+    if (!opts.toggleAll || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'a') return false;
+    const target = e.target as HTMLElement | null;
+    if (!target?.closest(selectorOf())) return false;
+    const boxes = itemsOf().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === 'checkbox');
+    if (boxes.length === 0) return false;
+    const on = !boxes.every((b) => b.checked);
+    for (const b of boxes) if (b.checked !== on) b.click();
+    e.preventDefault();
+    return true;
+  }
+
   function onKeydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return;
+    if (e.defaultPrevented || e.isComposing) return;
+    if (toggleAll(e)) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
 
-    const selector = opts.selector ?? '[data-list-item]';
-    const skip = opts.skipDisabled ?? true;
+    const selector = selectorOf();
     const vertical = (opts.orientation ?? 'vertical') === 'vertical';
     const prevKey = vertical ? 'ArrowUp' : 'ArrowLeft';
     const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
 
-    const items = () => Array.from(node.querySelectorAll<HTMLElement>(selector)).filter((el) => isUsable(el, skip));
+    const items = itemsOf;
 
     // Typing context: only the explicit search-field hand-off is allowed through.
     if (target.closest(TEXT_FIELD)) {
@@ -117,9 +160,16 @@ export function listNav(node: HTMLElement, initial: ListNavOptions = {}) {
   }
 
   node.addEventListener('keydown', onKeydown);
+  node.addEventListener('focusin', onFocusin);
+  observer.observe(node, { childList: true, subtree: true });
+  syncRoving();
   return {
-    update(o: ListNavOptions = {}) { opts = o; },
-    destroy() { node.removeEventListener('keydown', onKeydown); },
+    update(o: ListNavOptions = {}) { opts = o; syncRoving(); },
+    destroy() {
+      node.removeEventListener('keydown', onKeydown);
+      node.removeEventListener('focusin', onFocusin);
+      observer.disconnect();
+    },
   };
 }
 

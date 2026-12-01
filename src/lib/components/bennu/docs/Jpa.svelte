@@ -67,6 +67,29 @@
   <li><kbd>Ctrl</kbd> + <kbd>B</kbd> inside a query goes to what the word under the caret names: a <strong>field</strong> (<code>o.customer.name</code>, or a native <code>alias.COLUMN</code>) to its line in the class — or the mapped superclass — that declares it; an alias, an entity name or a native table to the entity; any other word to the entity the query selects from.</li>
 </ul>
 
+<h2>Query methods in words</h2>
+<p>
+  In a repository, the short command reads relations and states as well as fields:
+  <i>clienti che hanno ordini</i> → <code>findByOrdiniIsNotEmpty()</code>, <i>senza allegati</i> →
+  <code>IsEmpty</code>, <i>con più di 3 ordini</i> → a <code>@Query</code> with <code>size(c.ordini) &gt; :ordiniSize</code>
+  (no derived name says a count), <i>che hanno ordinato più di 5 volte</i> (the verb names the collection),
+  <i>attivi ma non archiviati</i> → <code>AttivoTrueAndArchiviatoFalse</code>, and a verb naming its date:
+  <i>inviati negli ultimi 30 giorni</i> → <code>findByDataInvioAfter</code>.
+</p>
+
+<h2>Query abbreviations</h2>
+<p>
+  Picus's SQL abbreviations work in Java too, read against the <strong>entities</strong> instead of a database, so no connection is needed. The preview appears as ghost text; <kbd>Tab</kbd> writes it.
+</p>
+<ul>
+  <li><strong>In a query string</strong> (<code>@Query</code>, <code>createQuery</code>, <code>createNativeQuery</code>, or a string marked as SQL): <code>s#Ordine&gt;cliente(numero)[stato]^-dataOrdine</code> becomes <code>SELECT o.numero FROM Ordine o JOIN o.cliente c WHERE o.stato = :stato ORDER BY o.dataOrdine DESC</code>. In JPQL a join follows the relation field (<code>&gt;cliente</code>, or the entity name); in a native query (<code>nativeQuery = true</code>) the names are the mapped tables and columns, and a join is on the foreign key the relation owns.</li>
+  <li><strong>On a line of its own in a repository</strong>: the whole method — the <code>@Query</code>, the name Spring Data would derive (<code>findByStatoAndClienteCittaOrderByDataOrdineDesc</code>, <code>countBy…</code> for a <code>count(*)</code>) and the <code>@Param</code>s typed from the fields. The root may be left out (<code>s#[stato]</code>): it is the repository's entity. A limit (<code>!20</code>) becomes a <code>Pageable</code> parameter; in a plain query string JPQL has no limit, and it is refused.</li>
+  <li><strong>In a <code>.sql</code> file</strong> with no connection open in the Database window, a line that is an abbreviation expands against the tables and columns the entities map. With a connection, the live schema answers instead (see <em>Checking against a database</em>).</li>
+  <li>A condition without a value is a parameter named after its field: <code>[stato]</code> → <code>stato = :stato</code>, <code>[totale&gt;]</code> → <code>totale &gt; :totale</code>.</li>
+  <li>Completion inside the abbreviation offers the entities (or tables), the relation fields to join along first, the fields (or columns) of what is named, and the operators — never a value.</li>
+  <li>An abbreviation that does not expand — an unknown field, a join with no relation — shows no preview; the rest of the syntax (aggregates, <code>^</code>, <code>!</code>, <code>&gt;?</code>, <code>@[…]</code>) is the one in Picus's Abbreviations page.</li>
+</ul>
+
 <h2>Mapping and repository errors</h2>
 <p>
   Hibernate and Spring Data report these when the application starts, or the first time the thing is used. Each is marked in the
@@ -150,6 +173,9 @@
   Built from the entity's own properties — the point: a name assembled from properties that exist cannot be misspelled, and the parameter list follows from the keywords.
   Leave <em>method name</em> empty and the derived name is used; write one and the method arrives with its <code>@Query</code> spelled out, since a name Spring Data
   cannot parse is no longer a derived query.
+  Every type the new method names and the repository does not reach yet is imported with it, in the same undo step:
+  <code>Optional</code>, <code>List</code>, <code>Page</code> and <code>Pageable</code>, <code>@Query</code> and <code>@Param</code>,
+  the entity, and the types of its fields — an enum or an embeddable is found through the entity's own imports.
 </p>
 <p>
   The operation — <strong>find</strong>, <strong>count</strong>, <strong>exists</strong> or a derived <strong>delete</strong> — is chosen where the dialog is opened
@@ -170,7 +196,7 @@
 <p>
   A finder can take a <code>Sort</code> so the caller decides the order — except a paged one, whose <code>Pageable</code> carries one already; taking both would not
   compile, and the dialog says so. The button you pressed decides where the form <em>opens</em>, not what it produces: the verb, the return shape, the ordering, a limit
-  and <code>distinct</code> are all editable. <strong>Add and continue</strong> writes one and clears the form for the next, keeping the repository.
+  and <code>distinct</code> are all editable. <strong>Add and continue</strong> (<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd>) writes one and clears the form for the next, keeping the repository, with the caret back in its first field.
 </p>
 
 <h3>Modify methods</h3>
@@ -184,7 +210,24 @@
 
 <h3>Repositories</h3>
 <p>
-  <strong>Repositories</strong> land in the package the project already keeps them in, read off the ones that exist.
+  <strong>Generate repository</strong> opens on the project's own answers. The <strong>package</strong> is where the project keeps
+  repositories, read off the ones that exist as a relation to their entity's package — beside it, in a sibling
+  (<code>imprese.entity</code> → <code>imprese.repository</code>) or in one central package — and the field says which; it can be
+  changed like every package field. <strong>Extends</strong> offers <code>JpaRepository</code>, <code>ListCrudRepository</code>,
+  <code>CrudRepository</code> and <code>PagingAndSortingRepository</code>, each with how many of the project's repositories extend it, the
+  commonest chosen. The <strong>id</strong> type is read off the entity's <code>@Id</code> (a nested key class keeps its outer class:
+  <code>WConfig.Key</code>). <code>JpaSpecificationExecutor</code> and <code>@Repository</code> can be added.
+</p>
+<p>
+  <strong>Methods</strong> lists the finders worth having — by each key-like property (<code>uuid</code>, <code>code</code>, an <code>@NaturalId</code>)
+  and by each owning relation — and takes any derived name typed in: the properties are completed after <code>By</code>,
+  <code>And</code> and <code>Or</code>, and the name is checked against the entity as you type, showing the signature it implies
+  (<code>Optional</code> for a single key-like property, a <code>List</code> otherwise) or why it is not one. Every type the file names
+  is imported.
+</p>
+<p>
+  The file is written through the project's <strong>Repository</strong> template (Settings › Templates): Bennu decides
+  what the repository is made of, the template only lays it out — so the look can be changed and the result still works.
 </p>
 
 <h3>Create projection</h3>
@@ -198,7 +241,7 @@
   <li><strong>Properties.</strong> One row per column or field: tick it, rename it, change its type. A column's type comes from the entity field it reads; a column nothing maps is an <code>Object</code> marked <em>no type</em> — a <code>NULL AS x</code> has no type, and takes the one the same column has in another arm of a <code>UNION</code> when there is one. Where the names differ from the query's aliases, <em>Rewrite the aliases in the query to match</em> re-spells them in the query — in the repository itself when the query is one of its own, in one undoable edit — or, left off, the getter reads the column through <code>@Value</code>, which makes the projection open (the whole row is fetched), and the window says so.</li>
   <li><strong>A DTO beside an interface.</strong> <em>Convert to a DTO</em> also writes a record <code>&lt;Name&gt;Dto</code> with <code>static from(&lt;Name&gt; p)</code>, so the query keeps its interface and the rest of the code holds a plain value. Over a <em>native</em> query a record or class cannot be built by Spring Data, so a small <code>&lt;Name&gt;Projection</code> interface is written as well, and <code>from(&lt;Name&gt;Projection)</code> builds the DTO from it.</li>
   <li><strong>A DTO you already have.</strong> Under <em>Convert to a DTO</em>, pick a class or record of the project and <code>static &lt;Dto&gt; from(&lt;Name&gt; row)</code> is added to <em>it</em> (and the row's import) instead of a new record being written. The DTO is built through its record constructor, its widest constructor made of its own fields, Lombok's <code>@Value</code> / <code>@AllArgsConstructor</code>, or its setters (written, or <code>@Setter</code> / <code>@Data</code>); a <code>@Builder</code>, several constructors that tie, or a type that does not fit the getter's are refused with the reason rather than guessed at.</li>
-  <li><strong>The package</strong> is a list of the ones the project suggests and a folder picker for any other — an existing package or a new folder, which becomes the package it names. New files are created with their folders; a file that already exists is refused, and a failure is reported with its reason.</li>
+  <li><strong>The package</strong> is the package field every generator shares: the ones the project suggests first, the rest completed as you type, and the whole tree a <kbd>Shift</kbd>+<kbd>Enter</kbd> away — a package that does not exist yet is fine. New files are created with their folders; a file that already exists is refused, and a failure is reported with its reason.</li>
   <li><strong>Checks</strong> say what is wrong before anything is written: a name already taken or not a Java name, two properties with one name, a type that cannot hold the column (text read as a number), no properties. An error turns the button off; a warning does not.</li>
 </ul>
 <p>
@@ -238,7 +281,17 @@
   <li>The window shows only what the project has: <strong>Entities</strong> and <strong>Queries</strong> need JPA or Hibernate, <strong>MyBatis</strong> needs mappers. Lists are filterable, every verdict can be checked again, and a field stored through an <code>AttributeConverter</code> (<code>@Convert</code>, or an auto-applied one) or an embedded object is not judged by its Java type. A column no field maps is listed as <em>unmapped</em>; it is left unsaid when an embedded object or a foreign key of an unknown name might own it. A statement that splices <code>$&#123;name&#125;</code> can be given a value in the MyBatis tab, per project, and is then checked too.</li>
   <li>The first connection is chosen by hand. The project is then paired with it: coming back to the project reconnects that database, and a project with no pairing is checked against nothing (the unlink button forgets it).</li>
   <li>A native query is also checked as you type: what the server rejects is a red squiggle at the place it names, in a repository's <code>@Query</code> and <code>countQuery</code>, <code>createNativeQuery</code>, <code>@NamedNativeQuery</code>, and any string under <code>// language=sql</code> (or <code>@Language("SQL")</code>), which is also coloured and completed as SQL. A query written as <code>"…" + "…"</code> is left unchecked. A MyBatis statement the database rejects is red on its opening tag in the mapper, and is checked again as you edit it (not when it uses a <code>$&#123;…&#125;</code> with no value, or a fragment from another mapper). A field that a JPQL / HQL query names and its entity does not have is an error where it is written, without a connection.</li>
-  <li><strong>Generate entity</strong> (the wand in the window's header, a dialog) writes an entity from a table: package and source root default to where the existing entities live, and the file is never overwritten if it exists. The preview is syntax-highlighted, and two switches choose <strong>Lombok accessors</strong> (<code>@Getter</code>/<code>@Setter</code>) and <strong>fluent accessors</strong> (<code>name()</code>/<code>name(v)</code> returning <code>this</code>); the last choice is kept and becomes the next default. A single-column foreign key becomes a <code>@ManyToOne(fetch = LAZY)</code> with its <code>@JoinColumn</code> (pointing at the project's entity for that table when there is one), a <code>serial</code> or sequence-default key gets <code>@GeneratedValue</code>, and a composite key gets an <code>@IdClass</code> with a nested key class — each with its own switch. A composite foreign key stays plain columns.</li>
+  <li><strong>Generate entity</strong> (the wand in the window's header, a dialog) writes entities from tables — tick one or several,
+    each becomes a file, listed across the top of the preview. The <strong>package</strong> (and, in a multi-module project, the
+    module) is chosen once for all of them, starting where most existing entities live; the <strong>class name</strong> and the
+    associations are each table's, set on the one shown. A file that exists is skipped, never overwritten. The entity's style comes from
+    <strong>Settings → Java → Code Style → Entities</strong>, summed up in the dialog with a link there: <strong>Lombok accessors</strong>
+    (<code>@Getter</code>/<code>@Setter</code>), <strong>fluent accessors</strong> (<code>name()</code>/<code>name(v)</code> returning <code>this</code>), <em>Constructors</em> (none, so JPA's implicit one is used, or one taking
+    every column — then the protected no-args one JPA needs is written too), <em>Lombok builder</em> (<code>@Builder</code> with the
+    constructors it needs, only with Lombok accessors) and <em>equals / hashCode</em> by id (equal only once persisted, hashed by
+    class, written out even with Lombok). A single-column foreign key becomes a <code>@ManyToOne(fetch = LAZY)</code> with its <code>@JoinColumn</code> (pointing at the project's entity for that table when there is one), a <code>serial</code> or sequence-default key gets <code>@GeneratedValue</code>, and a composite key gets an <code>@IdClass</code> with a nested key class — each with its own switch. A composite foreign key stays plain columns. The file is written through the project's
+    <strong>Entity from a table</strong> template (Settings › Templates): Bennu decides every column's type and annotations,
+    the associations, the constructors JPA needs and the imports, and the template lays them out.</li>
 </ul>
 <p>
   The same connection feeds <strong>completion</strong> in <code>.sql</code> files, inside native queries (<code>createNativeQuery("…")</code>, <code>@NamedNativeQuery</code>, <code>@Query(…, nativeQuery = true)</code>) and in the text of a MyBatis mapper's statements (<code>&lt;select&gt;</code>, <code>&lt;insert&gt;</code>, <code>&lt;update&gt;</code>, <code>&lt;delete&gt;</code>, <code>&lt;sql&gt;</code>; not inside a tag or a <code>#&#123;…&#125;</code>): tables after <code>FROM</code>/<code>JOIN</code>, the columns of a table or alias after <code>alias.</code>, and the columns of the tables the statement already names elsewhere. In a <code>.sql</code> file Picus's <strong>SQL abbreviations</strong> work too (<code>s#orders(id)[id=1]</code> expands to the full statement, with the column types deciding the quotes and the foreign keys the joins). It works once a connection is chosen and open in the Database window; without one, completion in those places is unchanged.

@@ -48,7 +48,7 @@ pub const METHOD_FILLERS: &[&str] = &[
 pub const THEN_WORDS: &[&str] = &["poi", "quindi", "then", "dopodiche"];
 pub const PAGED: &[&str] = &["paginati", "paginata", "paginato", "paginate", "pagina", "paged", "page", "pageable"];
 pub const FILLERS: &[&str] = &[
-    "il", "lo", "la", "i", "gli", "le", "di", "del", "della", "dei", "delle", "dello", "degli", "in", "con", "per", "a", "da", "un", "una", "uno",
+    "il", "lo", "la", "i", "gli", "le", "di", "del", "della", "dei", "delle", "dello", "degli", "in", "con", "per", "a", "ad", "ed", "da", "un", "una", "uno",
     "tutti", "tutte", "nell", "nella", "nello", "nei", "l", "su", "sui", "sul", "sulla", "li", "al", "alla", "ai", "agli", "che", "sono", "è", "e",
     "the", "all", "with", "of", "for", "and", "to", "them", "by", "in", "a", "an", "that", "are", "is", "on",
     // what only carries a request: «voglio», «per favore», articulated prepositions, pronouns
@@ -213,7 +213,7 @@ pub fn glossary_of(w: &str) -> Vec<String> {
 /// Bennu's own dictionary: every word it knows and what it means, for the page that shows it.
 pub fn meanings_table() -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = WORDS.iter().map(|(w, en)| (w.to_string(), en.iter().map(|s| s.to_string()).collect())).collect();
-    out.extend(ABBREVIATIONS.iter().map(|(a, full)| (a.to_string(), vec![full.to_string()])));
+    out.extend(crate::vocab::shorthands(crate::vocab::Scope::Code).map(|(a, full)| (a.to_string(), vec![full.to_string()])));
     out.extend(VERBS.iter().map(|(v, a)| (v.to_string(), vec![format!("{a:?}").to_lowercase()])));
     out
 }
@@ -275,18 +275,13 @@ pub fn meanings(w: &str) -> Vec<String> {
     out
 }
 
-/// English singular (`messages` → `message`, `statuses` → `status`, `companies` → `company`).
+/// The singular of a word, the word itself when it is none (`messages` → `message`, `messaggi` → `messaggio`) — `arbor-phrase`'s.
 pub(crate) fn singular(w: &str) -> String {
-    if let Some(s) = w.strip_suffix("ies").filter(|s| s.len() > 2) {
-        return format!("{s}y");
+    // short words keep their form: `ore` is the plural of `ora`, and either would meet everything
+    if w.chars().count() <= 3 {
+        return w.to_string();
     }
-    if let Some(s) = w.strip_suffix("ses").filter(|s| s.ends_with("tu") || s.ends_with("ss")) {
-        return format!("{s}s");
-    }
-    if w.len() > 3 && w.ends_with('s') && !w.ends_with("ss") && !w.ends_with("us") {
-        return w[..w.len() - 1].to_string();
-    }
-    w.to_string()
+    arbor_phrase::prelude::singular(w).unwrap_or_else(|| w.to_string())
 }
 
 /// The Italian stem: `comunicazioni`, `comunicazione` → `comunicazion`; `messaggi`, `messaggio` → `messagg`. Short words keep their
@@ -414,16 +409,10 @@ pub fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Shorthands written as one writes a quick note: `x` is `per`, `nn` is `non`, `msg` is `messaggio`.
-const ABBREVIATIONS: &[(&str, &str)] = &[
-    ("x", "per"), ("cn", "con"), ("nn", "non"), ("k", "che"), ("ke", "che"), ("ch", "che"), ("tt", "tutti"), ("qnd", "quando"),
-    ("cmq", "comunque"), ("sl", "solo"), ("qlc", "qualche"), ("dx", "destra"), ("sx", "sinistra"), ("msg", "messaggio"), ("msgs", "messaggi"),
-    ("mtd", "metodo"), ("fn", "funzione"), ("ord", "ordina"), ("decr", "decrescente"), ("cresc", "crescente"), ("w", "with"), ("wo", "without"),
-];
-
-/// A word as written, or what its shorthand stands for.
+/// A word as written, or what its shorthand stands for in code (`x` is `per`, `nn` is `non`, `msg` is `messaggio`) — the
+/// shorthands every reader shares, [`crate::vocab`]'s.
 pub fn expand(w: &str) -> &str {
-    ABBREVIATIONS.iter().find(|(a, _)| *a == w).map_or(w, |(_, full)| full)
+    crate::vocab::expand(w, crate::vocab::Scope::Code)
 }
 
 /// Words that open a command asking for everything of a kind: `tutte le comunicazioni`, `all orders`.
@@ -437,6 +426,27 @@ pub const LIST_VERBS: &[&str] = &["lista", "elenca", "elencami", "list", "lists"
 pub fn all_means_list(mut tokens: Vec<String>) -> Vec<String> {
     if tokens.first().is_some_and(|w| ALL_WORDS.contains(&w.as_str())) && !tokens.iter().any(|w| is_verb(w)) && tokens.len() > 1 {
         tokens[0] = "lista".to_string();
+    }
+    tokens
+}
+
+/// The words of a request, the ways of asking that are a verb in disguise made that verb: everything of a kind is a list
+/// ([`all_means_list`]); `il numero di messaggi falliti`, `number of failed messages` is a count. A `numero` that is not the
+/// request's opening (`ordini per numero`) is the field it names.
+pub fn request_words(tokens: Vec<String>) -> Vec<String> {
+    let mut tokens = all_means_list(tokens);
+    let start = usize::from(tokens.first().is_some_and(|w| matches!(w.as_str(), "il" | "the")));
+    let opens_count = tokens.get(start).is_some_and(|w| matches!(w.as_str(), "numero" | "number" | "conteggio" | "quantità" | "quantita"))
+        && tokens.get(start + 1).is_some_and(|w| matches!(w.as_str(), "di" | "dei" | "degli" | "delle" | "dello" | "della" | "del" | "of"));
+    if opens_count && !tokens.iter().any(|w| is_verb(w)) {
+        tokens.drain(..start + 2);
+        tokens.insert(0, "conta".to_string());
+    }
+    // `ci sono messaggi falliti?`, `c'è un ordine aperto`, `are there failed messages`: whether any exist
+    let there_are = matches!(tokens.as_slice(), [a, b, ..] if (a == "ci" && b == "sono") || (a == "c" && b == "è") || (a == "are" && b == "there") || (a == "is" && b == "there"));
+    if there_are && !tokens.iter().any(|w| is_verb(w)) {
+        tokens.drain(..2);
+        tokens.insert(0, "esistono".to_string());
     }
     tokens
 }
@@ -461,45 +471,13 @@ pub fn is_filler(w: &str) -> bool {
 /// A singular noun in the plural, Italian or English: `messaggio` → `messaggi`, `pratica` → `pratiche`, `comunicazione` →
 /// `comunicazioni`, `order` → `orders`, `company` → `companies`.
 pub fn plural_of(w: &str) -> String {
-    let italian = w.ends_with(['a', 'e', 'o']);
-    if !italian {
-        if let Some(s) = w.strip_suffix('y').filter(|s| !s.ends_with(['a', 'e', 'o', 'u'])) {
-            return format!("{s}ies");
-        }
-        return if w.ends_with('s') { w.to_string() } else { format!("{w}s") };
-    }
-    for (from, to) in [("io", "i"), ("ca", "che"), ("ga", "ghe"), ("co", "chi"), ("go", "ghi"), ("a", "e"), ("e", "i"), ("o", "i")] {
-        if let Some(s) = w.strip_suffix(from) {
-            return format!("{s}{to}");
-        }
-    }
-    w.to_string()
+    arbor_phrase::prelude::plural(w)
 }
 
-/// Whether a noun said in a command is plural (`Some(true)`), singular, or cannot tell — the user's rules first, then the
-/// endings: Italian `-i` plural, `-o`/`-a` singular, `-e` singular after `-ione`/`-ore`/`-ale`/`-ente`/`-ice`/`-ine`…, plural
-/// otherwise (`pratiche`, `richieste`); English `-s` plural.
+/// Whether a noun said in a command is plural (`Some(true)`), singular, or cannot tell — the user's rules first, then
+/// `arbor-phrase`'s one answer for everyone (the dictionaries, then the endings).
 pub fn number(w: &str) -> Option<bool> {
-    if let Some(p) = crate::rules::number_of(w) {
-        return Some(p);
-    }
-    if w.chars().count() < 3 || !w.chars().all(char::is_alphabetic) {
-        return None;
-    }
-    if w.ends_with('i') {
-        return Some(true);
-    }
-    if w.ends_with(['o', 'a']) {
-        return Some(false);
-    }
-    if w.ends_with('e') {
-        let singular = ["ione", "one", "ore", "ale", "ente", "ante", "ice", "ese", "ile", "ine", "ome", "ere"].iter().any(|e| w.ends_with(e));
-        return Some(!singular);
-    }
-    if w.ends_with('s') && !w.ends_with("ss") && !w.ends_with("us") && !w.ends_with("is") {
-        return Some(true);
-    }
-    Some(false)
+    crate::rules::number_of(w).or_else(|| arbor_phrase::prelude::is_plural(w))
 }
 
 /// Every word the dictionary knows as written.

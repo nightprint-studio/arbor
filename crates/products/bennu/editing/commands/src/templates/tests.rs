@@ -246,7 +246,7 @@ fn why_shows_every_candidate_with_its_score_and_the_ones_set_aside() {
     let (d, t) = rivals();
     let offset = AT_BOTH.find("CARET").unwrap();
     let scope = scope_at(&AT_BOTH.replace("CARET", ""), offset);
-    let ctx = crate::expr::Ctx { class: scope.class.clone(), fields: scope.fields.clone(), vars: scope.vars.clone(), var_words: scope.var_words.clone() };
+    let ctx = crate::expr::Ctx::of(&scope);
     let e = t.explain(&d, &ctx, &words::tokens("send notifier priority alta"), &NoHabits, crate::expr::Mode::Expr, crate::grammar::Action::Find, Site::default());
     let labels: Vec<&str> = e.candidates.iter().map(|c| c.label.as_str()).collect();
     assert!(labels.contains(&"MailNotifier.send") && labels.contains(&"SmsNotifier.send"), "{labels:?}");
@@ -611,4 +611,19 @@ fn of_a_factory_and_a_constructor_the_way_the_project_writes_wins() {
     let first = |h: &dyn Habits| crate::engine::explain_in(&d, &t, &src.replace("CARET", ""), offset, "cerca parcels in stato nuovo", h, Site::default()).candidates.first().map(|c| c.code.clone()).unwrap_or_default();
     assert!(first(&NoHabits).contains("ExactFilter.exact_value(ParcelState.NUOVO)"));
     assert!(first(&WritesNew).contains("new ExactFilter<>(ParcelState.NUOVO)"), "{}", first(&WritesNew));
+}
+
+#[test]
+fn the_dictionary_features_read_the_verb_and_the_number() {
+    let d = crate::decl::tests::sandbox();
+    let t = Templates::synthesized(&d);
+    let src = "package demo;\npublic class Screen {\n    private MessageService messageService;\n    void show() {\n        var x = CARET;\n    }\n}\n";
+    let offset = src.find("CARET").unwrap();
+    let feature = |c: &crate::templates::Candidate, name: &str| c.features.iter().find(|f| f.name == name).map(|f| f.value);
+    let e = crate::engine::explain_in(&d, &t, &src.replace("CARET", ""), offset, "lista messaggi in bozza", &NoHabits, Site::default());
+    let list = e.candidates.iter().find(|c| c.label == "MessageService.list").expect("list is a candidate");
+    // a plural asked of a method that gives a list, with the verb that says so
+    assert_eq!(feature(list, "number_fit"), Some(1.0), "{:?}", list.features);
+    assert_eq!(feature(list, "verb_fit"), Some(1.0), "{:?}", list.features);
+    assert_eq!(list.features.len(), crate::tuning::FEATURES.len());
 }

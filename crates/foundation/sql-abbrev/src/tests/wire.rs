@@ -19,7 +19,15 @@ fn a_select_is_tagged_by_its_verb() {
     let json = json_of("s#localstrings(keycode)[keycode='ita']");
     assert_eq!(json["verb"], "select");
     assert_eq!(json["tables"][0]["name"], "LOCALSTRINGS");
-    assert_eq!(json["columns"][0], json!({ "name": "KEYCODE", "table": "LOCALSTRINGS", "kind": "text" }));
+    // A select entry is what it computes plus its alias — a column, or an aggregate.
+    assert_eq!(
+        json["columns"][0],
+        json!({ "expr": { "kind": "column", "column": { "name": "KEYCODE", "table": "LOCALSTRINGS", "kind": "text" } } })
+    );
+    // A plain query carries none of the query-only parts.
+    for absent in ["groupBy", "group_by", "having", "orderBy", "order_by", "limit"] {
+        assert!(json.get(absent).is_none(), "{absent}");
+    }
     assert_eq!(
         json["predicates"][0],
         json!({

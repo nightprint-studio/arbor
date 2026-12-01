@@ -296,6 +296,10 @@ fn the_kind_of_declaration_is_told() {
     let kind = |marked: &str| context_at(marked).map(|(kind, _)| kind);
     assert_eq!(kind("class A { private final Order ‸ }"), Some(DeclarationKind::Field));
     assert_eq!(kind("enum E { RED; private Order ‸ }"), Some(DeclarationKind::Field));
+    assert_eq!(kind("class A { private static final Logger ‸ }"), Some(DeclarationKind::Constant));
+    assert_eq!(kind("class A { static Logger ‸ }"), Some(DeclarationKind::Field));
+    assert_eq!(kind("interface I { Logger ‸ }"), Some(DeclarationKind::Constant));
+    assert_eq!(kind("@interface Ann { Logger ‸ }"), Some(DeclarationKind::Constant));
     assert_eq!(kind(&in_method("Order ‸")), Some(DeclarationKind::Local));
     assert_eq!(kind(&in_method("for (Order ‸")), Some(DeclarationKind::Local));
     assert_eq!(kind(&in_method("try (Connection c = open(); Statement ‸")), Some(DeclarationKind::Local));

@@ -17,8 +17,10 @@
 //! because the memoizing path would flush an ever-growing file to disk and keep every decoded class
 //! in memory for the sake of a lookup table that needs only names.
 //!
-//! The index describes the **last built** project: a static member added in an unsaved buffer shows up
-//! after the next index build, which is also when the provider that owns this table is replaced.
+//! The project half follows edits: a patched file's types are read again
+//! ([`refresh_project_types`](StaticMemberIndex::refresh_project_types)) and a type that went away
+//! stops being an owner ([`forget_owners`](StaticMemberIndex::forget_owners)). The classpath half is
+//! the build's, and is replaced with the provider when the dependencies change.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,6 +58,9 @@ const INTERNAL_PREFIXES: &[&str] = &["sun.", "com.sun.", "jdk.", "apple.", "com.
 struct Tables {
     fields: HashMap<String, Vec<String>>,
     methods: HashMap<String, Vec<String>>,
+    /// What each **project** owner contributed, so an edit can take it back. Not kept for the
+    /// classpath, which never changes under this table and is most of it.
+    project: HashMap<String, Vec<(StaticKind, String)>>,
 }
 
 impl Tables {
@@ -72,6 +77,36 @@ impl Tables {
             StaticKind::Method => &mut self.methods,
         }
     }
+
+    /// Take back everything `owner` (a project type) contributed.
+    fn withdraw(&mut self, owner: &str) {
+        let Some(statics) = self.project.remove(owner) else { return };
+        for (kind, name) in statics {
+            let table = self.of_mut(kind);
+            if let Some(owners) = table.get_mut(&name) {
+                owners.retain(|o| o != owner);
+                if owners.is_empty() {
+                    table.remove(&name);
+                }
+            }
+        }
+    }
+
+    fn add(&mut self, owner: &str, statics: &[(StaticKind, String)]) {
+        for (kind, name) in statics {
+            let owners = self.of_mut(*kind).entry(name.clone()).or_default();
+            if !owners.iter().any(|o| o == owner) {
+                owners.push(owner.to_string());
+            }
+        }
+    }
+}
+
+/// Which half of the sweep a batch came from: only project owners are remembered for withdrawal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Project,
+    Classpath,
 }
 
 /// The public static members of one class, as `(kind, name)` — see [`surface`].
@@ -132,17 +167,68 @@ impl StaticMemberIndex {
         }
     }
 
-    fn merge(&self, found: Vec<(String, Surface)>) {
+    /// Read `binaries` (project types a patch touched) again and replace what they contribute. A
+    /// no-op before the sweep started: the sweep will read them as they are now.
+    pub fn refresh_project_types(&self, resolver: &IndexResolver<ClasspathIndex>, binaries: &[String]) {
+        if !self.is_started() || binaries.is_empty() {
+            return;
+        }
+        let found: Vec<(String, Option<Surface>)> = binaries
+            .iter()
+            .map(|binary| (binary.replace('/', "."), project_surface(resolver, binary)))
+            .collect();
         let mut tables = self.tables.write().unwrap_or_else(|p| p.into_inner());
         for (owner, surface) in found {
-            for (kind, name) in surface.statics {
-                let owners = tables.of_mut(kind).entry(name).or_default();
-                if !owners.contains(&owner) {
-                    owners.push(owner.clone());
-                }
+            tables.withdraw(&owner);
+            if let Some(surface) = surface.filter(|s| !s.statics.is_empty()) {
+                tables.add(&owner, &surface.statics);
+                tables.project.insert(owner, surface.statics);
             }
         }
     }
+
+    /// Project types that no longer exist (dotted FQNs) stop being offered.
+    pub fn forget_owners(&self, dotted: &[String]) {
+        if dotted.is_empty() {
+            return;
+        }
+        let mut tables = self.tables.write().unwrap_or_else(|p| p.into_inner());
+        for owner in dotted {
+            tables.withdraw(owner);
+        }
+    }
+
+    fn merge(&self, origin: Origin, found: Vec<(String, Surface)>) {
+        let mut tables = self.tables.write().unwrap_or_else(|p| p.into_inner());
+        for (owner, surface) in found {
+            if origin == Origin::Project {
+                // A refresh may have got here first; the sweep's read is no fresher, so it replaces.
+                tables.withdraw(&owner);
+                tables.add(&owner, &surface.statics);
+                tables.project.insert(owner, surface.statics);
+            } else {
+                tables.add(&owner, &surface.statics);
+            }
+        }
+    }
+}
+
+/// The public static members of a project type, read through the resolver (and so its overlay).
+fn project_surface(resolver: &IndexResolver<ClasspathIndex>, binary: &str) -> Option<Surface> {
+    let members = resolver.members_of(binary)?;
+    Some(surface(
+        members.flags.is_enum,
+        members
+            .fields
+            .iter()
+            .map(|m| (StaticKind::Field, m.name.as_str(), m.is_static && is_public(&m.visibility)))
+            .chain(
+                members
+                    .methods
+                    .iter()
+                    .map(|m| (StaticKind::Method, m.name.as_str(), m.is_static && is_public(&m.visibility))),
+            ),
+    ))
 }
 
 /// Read every class and merge what it exports. `false` when the index was dropped before the end.
@@ -163,23 +249,7 @@ fn sweep(
         .map(|s| s.fqn)
         .filter(|fqn| !fqn.is_empty())
         .collect();
-    let read_project = |binary: &str| {
-        let members = resolver.members_of(binary)?;
-        Some(surface(
-            members.flags.is_enum,
-            members
-                .fields
-                .iter()
-                .map(|m| (StaticKind::Field, m.name.as_str(), m.is_static && is_public(&m.visibility)))
-                .chain(
-                    members
-                        .methods
-                        .iter()
-                        .map(|m| (StaticKind::Method, m.name.as_str(), m.is_static && is_public(&m.visibility))),
-                ),
-        ))
-    };
-    if !merge_batches(weak, &project, read_project) {
+    if !merge_batches(weak, Origin::Project, &project, |binary| project_surface(resolver, binary)) {
         return false;
     }
 
@@ -189,7 +259,7 @@ fn sweep(
     classpath_classes.sort_by_key(|fqn| !(fqn.starts_with("java.") || fqn.starts_with("javax.")));
     let binaries: Vec<String> = classpath_classes.iter().map(|fqn| fqn.replace('.', "/")).collect();
     let classpath = resolver.jdk_index();
-    merge_batches(weak, &binaries, |binary| {
+    merge_batches(weak, Origin::Classpath, &binaries, |binary| {
         let members = classpath.members_unmemoized(binary)?;
         Some(surface(
             members.flags.is_enum,
@@ -211,6 +281,7 @@ fn sweep(
 /// `false` when the index went away mid-way.
 fn merge_batches(
     weak: &Weak<StaticMemberIndex>,
+    origin: Origin,
     classes: &[String],
     read: impl Fn(&str) -> Option<Surface>,
 ) -> bool {
@@ -223,7 +294,7 @@ fn merge_batches(
                 (!surface.statics.is_empty()).then(|| (binary.replace('/', "."), surface))
             })
             .collect();
-        index.merge(found);
+        index.merge(origin, found);
         drop(index);
         std::thread::sleep(PAUSE);
     }
@@ -318,7 +389,7 @@ mod tests {
     #[test]
     fn a_name_is_looked_up_as_a_field_or_as_a_method_never_as_both() {
         let index = StaticMemberIndex::default();
-        index.merge(vec![
+        index.merge(Origin::Classpath, vec![
             ("a.Limits".to_string(), Surface { statics: vec![(StaticKind::Field, "MAX".to_string())] }),
             ("a.Maths".to_string(), Surface { statics: vec![(StaticKind::Method, "MAX".to_string())] }),
         ]);
@@ -331,16 +402,39 @@ mod tests {
     fn a_class_found_twice_is_one_owner() {
         let index = StaticMemberIndex::default();
         for _ in 0..2 {
-            index.merge(vec![(
+            index.merge(Origin::Classpath, vec![(
                 "a.Limits".to_string(),
                 Surface { statics: vec![(StaticKind::Field, "MAX".to_string())] },
             )]);
         }
-        index.merge(vec![(
+        index.merge(Origin::Classpath, vec![(
             "b.Limits".to_string(),
             Surface { statics: vec![(StaticKind::Field, "MAX".to_string())] },
         )]);
         assert_eq!(index.owners(StaticKind::Field, "MAX"), ["a.Limits", "b.Limits"]);
+    }
+
+    fn limits(owner: &str, name: &str) -> Vec<(String, Surface)> {
+        vec![(owner.to_string(), Surface { statics: vec![(StaticKind::Field, name.to_string())] })]
+    }
+
+    #[test]
+    fn only_a_project_owner_is_withdrawn() {
+        let index = StaticMemberIndex::default();
+        index.merge(Origin::Project, limits("a.Limits", "MAX"));
+        index.merge(Origin::Classpath, limits("b.Limits", "MAX"));
+        index.forget_owners(&["a.Limits".to_string(), "b.Limits".to_string()]);
+        // The classpath owner is not the project's to take back.
+        assert_eq!(index.owners(StaticKind::Field, "MAX"), ["b.Limits"]);
+    }
+
+    #[test]
+    fn a_project_owner_merged_again_replaces_what_it_had() {
+        let index = StaticMemberIndex::default();
+        index.merge(Origin::Project, limits("a.Limits", "MAX"));
+        index.merge(Origin::Project, limits("a.Limits", "MIN"));
+        assert!(index.owners(StaticKind::Field, "MAX").is_empty());
+        assert_eq!(index.owners(StaticKind::Field, "MIN"), ["a.Limits"]);
     }
 
     #[test]

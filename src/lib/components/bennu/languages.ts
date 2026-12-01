@@ -45,7 +45,7 @@
  * which is what made adding Rust intelligence a new module rather than a rewrite of this one.
  */
 
-import type { LanguageDescriptor } from '$lib/components/shared/ui/code-editor';
+import { firstInlineSource, type LanguageDescriptor } from '$lib/components/shared/ui/code-editor';
 import {
   sqlHighlight, dtdLanguage, ronLanguageExtension, mermaidLanguageExtension, wgslLanguageExtension,
   type SqlDialect,
@@ -74,9 +74,10 @@ import { html } from '@codemirror/lang-html';
 import { javascript } from '@codemirror/lang-javascript';
 import { javaLanguage } from './java-lang';
 import { javaFlcOutcome, javaFlcSettled, javaFlcSource } from './java-flc';
+import { javaQueryAbbrevCompletion, javaQueryAbbrevPreview, sqlFileEntityAbbrev } from './jpa/query-abbrev';
 import { shortCommands } from './commands/short-command';
 import { SQL_FOLDING } from '$lib/components/picus/sql-folds';
-import { mapperCompletion, nativeQueryCompletion, sqlAbbreviationPreview, sqlFileCompletion } from './picus/sql-completion';
+import { hasLiveSchema, mapperCompletion, nativeQueryCompletion, sqlAbbreviationPreview, sqlFileCompletion } from './picus/sql-completion';
 import { angularTemplateHighlight } from './angular-template-highlight';
 import {
   lspLanguage, lspLanguageFrom, backendCompletionSource, backendHoverSource,
@@ -407,6 +408,9 @@ const plainLang = cmLang('text', []);
 /** A program's log, opened as text: levels, columns and stack traces drawn the way the console draws them. */
 const logFileLang = cmLang('log', logFileHighlight);
 
+/** `.sql` abbreviations against the entities, standing down while Picus has a connection open. */
+const entityAbbrev = sqlFileEntityAbbrev(hasLiveSchema);
+
 /**
  * SQL descriptors, one per dialect, built on first use and cached.
  *
@@ -426,11 +430,14 @@ const sqlDescriptors = new Map<SqlDialect, LanguageDescriptor>();
 function sqlLangFor(dialect: SqlDialect): LanguageDescriptor {
   const cached = sqlDescriptors.get(dialect);
   if (cached) return cached;
-  // Tables and columns from the connected Picus database. Answers nothing without one, and the
-  // other intel hooks stay idle until a host pushes to them (see the code editor).
+  // Tables and columns from the connected Picus database. Without one, abbreviations are read against the
+  // tables the project's entities map; the other intel hooks stay idle until a host pushes to them (see the code editor).
   const desc: LanguageDescriptor = {
     ...cmLang(`sql-${dialect}`, sqlHighlight(dialect)),
-    intel: { completion: sqlFileCompletion(), inlineCompletion: sqlAbbreviationPreview() },
+    intel: {
+      completion: entityAbbrev.completion(sqlFileCompletion()),
+      inlineCompletion: firstInlineSource(sqlAbbreviationPreview(), entityAbbrev.preview),
+    },
     // Folds come from `picus-parse`, pushed by the editor host (see `BennuEditor`).
     ...SQL_FOLDING,
   };
@@ -449,9 +456,13 @@ const javaWithSql: LanguageDescriptor = {
   editing: javaLanguage.editing ? [javaLanguage.editing, shortCommands()] : shortCommands(),
   intel: {
     ...javaLanguage.intel,
-    completion: nativeQueryCompletion(javaLanguage.intel!.completion!),
-    // The rest of the line, from the project's log profile or the local model; silent unless switched on.
-    inlineCompletion: javaFlcSource,
+    // Inside a query abbreviation (`s#Ordine(…)[…]`) the entities and fields come from the project's mapping.
+    completion: javaQueryAbbrevCompletion(nativeQueryCompletion(javaLanguage.intel!.completion!)),
+    // A query abbreviation's expansion first — it only answers on one. Then what the code makes certain — a
+    // declaration's name spelled the project's way, a missing accessor, the caught exception's name, the next
+    // `case` — then the rest of the line, from the project's log profile or the local model (silent unless
+    // switched on). Replacing the first with the second left those certain proposals unasked.
+    inlineCompletion: firstInlineSource(javaQueryAbbrevPreview, javaLanguage.intel!.inlineCompletion!, javaFlcSource),
     inlineCompletionOutcome: javaFlcOutcome,
     inlineCompletionSettled: javaFlcSettled,
   },

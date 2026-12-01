@@ -9,8 +9,9 @@
    * the backend plans the new file, the `implements` clause, the `@Override`s and the import, and
    * the plan goes to the editor (`onApply`), which owns the buffer and writes it as one undo.
    *
-   * Keyboard-first: the name field is focused on open, Tab walks name → package → methods,
-   * Space ticks a method, Ctrl/Cmd+Enter applies, Esc cancels.
+   * Keyboard-first: the name field is focused once the class is read, Tab walks name → package →
+   * "all" → the method list (one stop: ↑↓ walk it, Space ticks, Ctrl/Cmd+A all), Ctrl/Cmd+Enter
+   * applies, Esc cancels.
    */
   import { Layers } from 'lucide-svelte';
   import Modal from '$lib/components/shared/Modal.svelte';
@@ -22,7 +23,8 @@
   import Checkbox from '$lib/components/shared/ui/Checkbox.svelte';
   import Alert from '$lib/components/shared/ui/Alert.svelte';
   import EmptyState from '$lib/components/shared/ui/EmptyState.svelte';
-  import ProjectionPackagePicker from './projection/ProjectionPackagePicker.svelte';
+  import { listNav } from '$lib/components/shared/ui/list-nav';
+  import PackageField from './packages/PackageField.svelte';
   import { bennuRefactorStore } from '$lib/stores/bennu/refactor.svelte';
   import {
     extractInterfaceModel,
@@ -111,15 +113,11 @@
     }
   }
 
-  function onKeydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-      e.preventDefault();
-      void apply();
-    }
-  }
 </script>
 
-<Modal {onClose} width="680px" height="580px" padBody={false} ariaLabel="Extract interface">
+<!-- Ctrl+Enter through the Modal, which answers only while it is on top: the package chooser it opens
+     handles its own and never reaches this one. -->
+<Modal {onClose} width="680px" height="580px" padBody={false} ariaLabel="Extract interface" onSubmit={() => void apply()}>
   {#snippet header()}
     <ModalHeader {onClose}>
       <Layers size={14} />
@@ -128,8 +126,7 @@
     </ModalHeader>
   {/snippet}
 
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="body" onkeydown={onKeydown}>
+  <div class="body">
     {#if loadError}
       <EmptyState message={loadError} />
     {:else if loading || !model}
@@ -137,10 +134,10 @@
     {:else}
       <div class="fields">
         <FormField label="Interface name" error={nameError}>
-          <Input bind:value={name} placeholder={model.default_name} error={nameError} ariaLabel="Interface name" />
+          <Input bind:value={name} placeholder={model.default_name} error={nameError} ariaLabel="Interface name" autofocus />
         </FormField>
         <FormField label="Package" hint={model.source_root ? undefined : 'The source folder could not be worked out from this file’s package.'}>
-          <ProjectionPackagePicker pkg={pkg} packages={model.packages} sourceRoot={model.source_root} onchange={(p) => (pkg = p)} />
+          <PackageField value={pkg} sourceRoot={model.source_root || undefined} preferred={model.package ? [{ name: model.package, note: 'beside ' + model.type_name }] : []} onchange={(p) => (pkg = p)} />
         </FormField>
       </div>
 
@@ -158,7 +155,7 @@
       {#if model.methods.length === 0}
         <EmptyState message={`${model.type_name} has no public instance methods to extract.`} />
       {:else}
-        <ul class="methods" aria-label="Methods">
+        <ul class="methods" aria-label="Methods" use:listNav={{ selector: 'input[type=checkbox]', roving: true, toggleAll: true, pageKeys: true }}>
           {#each model.methods as m (m.id)}
             <li class="row" class:blocked={!!m.blocked} title={m.blocked || undefined}>
               <Checkbox

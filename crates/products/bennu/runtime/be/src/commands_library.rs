@@ -220,6 +220,17 @@ fn load(provider: &NativeJavaProvider, binary: &str, depth: u8, cache: &mut Hash
         }
     }
     let mut out: Vec<Class> = tables.iter().map(|(b, t)| class_of(b, t)).collect();
+    // an enum of a jar: the codes its constants carry (`AMMINISTRATIVA("FS11")`), read off its bytecode — `lista
+    // comunicazioni FS11` finds the constant by them, as it does a project enum's
+    for (c, (b, _)) in out.iter_mut().zip(&tables) {
+        if c.kind == Kind::Enum {
+            for (constant, strings) in provider.enum_values(b) {
+                if !strings.is_empty() {
+                    c.values.insert(constant, strings);
+                }
+            }
+        }
+    }
     if depth > 0 {
         let mut taken: Vec<String> = Vec::new();
         for (_, t) in &tables {

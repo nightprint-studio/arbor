@@ -1690,7 +1690,9 @@ fn singular_name(annotations: &[Annotation], name: &str, imports: &[Import]) -> 
     if explicit.is_some() {
         return explicit;
     }
-    // English plurals, in the order that matters: `entries` → `entry` before `entries` → `entrie`.
+    // Lombok's own rule, deliberately not `arbor-phrase`'s singular (the one every other crate shares): this predicts what
+    // Lombok generates, and a singular that knew better than Lombok (`children` → `child`) would name a method that does not
+    // exist. English plurals, in the order that matters: `entries` → `entry` before `entries` → `entrie`.
     for (suffix, replacement) in [("ies", "y"), ("sses", "ss"), ("shes", "sh"), ("ches", "ch"), ("xes", "x")] {
         if let Some(stem) = name.strip_suffix(suffix) {
             if !stem.is_empty() {

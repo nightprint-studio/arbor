@@ -42,6 +42,8 @@
 //! Workspace convention: call sites reach this crate's surface through
 //! `bennu_jpa::prelude::...`.
 
+// Emmet for queries in Java: `s#Ordine>cliente[stato]` in a `@Query`, or a whole repository method.
+pub mod abbrev;
 // Derived query method names — parsing them, and resolving them against the entity.
 pub mod derived;
 pub mod ext;
@@ -84,6 +86,8 @@ pub mod projection_plan;
 pub mod projection_query;
 // What the modal reads first: a query's columns, the queries near the repository, projections to extend.
 pub mod projection_sources;
+// A repository for an entity: where it goes, what it extends, its derived methods — the template lays it out.
+pub mod repository_gen;
 // What a buffer is (entity / repository / neither) and the toolbar that follows from it.
 // Go-to from a word inside a query: an alias or entity to its class, a field to its line.
 pub mod query_nav;

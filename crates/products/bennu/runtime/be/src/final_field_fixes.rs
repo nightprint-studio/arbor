@@ -43,7 +43,8 @@ pub(crate) fn final_field_offers(args: &IntentionsArgs) -> Vec<RankedOffer> {
     }
     let anchors = std::iter::once(args.offset)
         .chain(under_caret(args).filter(|d| d.code == DIAGNOSTIC_CODE).map(|d| d.start));
-    let Some(found) = anchors.into_iter().find_map(|at| final_field_fixes(root, source, at, &blanks))
+    let style = crate::templates_facts::java_style_of_file(&args.file);
+    let Some(found) = anchors.into_iter().find_map(|at| final_field_fixes(root, source, at, &blanks, &style))
     else {
         return Vec::new();
     };

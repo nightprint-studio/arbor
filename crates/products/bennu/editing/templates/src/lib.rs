@@ -9,6 +9,8 @@
 //! | `class` | the class at the caret | members inside it, a new file beside it, or text |
 //! | `config-properties` | the keys a `@ConfigurationProperties` class binds | text for a property file |
 //! | `config-class` | the keys under a prefix of a configuration file ([`config_tree`], [`config_class`]) | a class file |
+//! | `repository` | a repository Bennu worked out for an entity ([`jpa_contexts`]) | a class file |
+//! | `entity` | an entity Bennu worked out for a database table ([`jpa_contexts`]) | a class file |
 //! | `validation-tests` | the DTO Lab's cases (context in `bennu-dtolab`) | a test file |
 //! | `live` | the file an abbreviation is typed in | a snippet at the caret |
 //! | `postfix` | the value before the dot, typed ([`applies`] says which values) | a snippet over that value |
@@ -39,6 +41,7 @@ pub mod dates;
 pub mod engine;
 pub mod facts;
 pub mod imports;
+pub mod jpa_contexts;
 pub mod kind;
 pub mod line_map;
 pub mod model;

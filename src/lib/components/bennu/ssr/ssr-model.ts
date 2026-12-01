@@ -43,6 +43,15 @@ export function relativeTo(root: string, abs: string): string {
   return a.toLowerCase().startsWith(`${r.toLowerCase()}/`) ? a.slice(r.length + 1) : a;
 }
 
+/**
+ * A short command's query limited to "this file" or "this package" (`in @file` / `in @package`) with the open file's
+ * own project-relative path or folder put in. Without an open file the limit is dropped rather than left unreadable.
+ */
+export function withOpenFile(query: string, root: string, openFile: string | null): string {
+  const rel = openFile ? relativeTo(root, openFile) : '';
+  return query.replace(/@file\b/g, rel).replace(/@package\b/g, parentOf(rel)).replace(/\nin\s*$/, '');
+}
+
 /** The directory part of a project-relative path. */
 export function parentOf(rel: string): string {
   const i = rel.lastIndexOf('/');

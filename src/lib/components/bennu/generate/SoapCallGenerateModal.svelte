@@ -26,6 +26,7 @@
   import { createGeneratorSession, type GeneratorHost } from '$lib/stores/bennu/generator-session.svelte';
   import FieldRows from './FieldRows.svelte';
   import GeneratorShell from './GeneratorShell.svelte';
+  import PackageField from '../packages/PackageField.svelte';
   import SoapSource from './soap/SoapSource.svelte';
   import type { SourceTab } from './soap/operations';
   import { createSoapSource } from './soap/soap-source.svelte';
@@ -180,7 +181,7 @@
 
     <FormSection label="Classes">
       <FormField label="Name"><Input block size="sm" placeholder="derived from the operation" ariaLabel="Class name" bind:value={o.class_name} /></FormField>
-      <FormField label="Package"><Input block size="sm" ariaLabel="Package" bind:value={o.package} /></FormField>
+      <FormField label="Package"><PackageField value={o.package} onchange={(p) => (o.package = p)} /></FormField>
       {#if o.response === 'jaxb' && o.variant !== 'cxf-port' && info}
         <Toggle bind:checked={o.models} size="sm" label="Write the model classes" description="The WSDL's types as JAXB classes and enums, written the way this project writes them (Lombok if it has it)" />
         {#if o.models}

@@ -88,13 +88,13 @@ fn bennu_overridable_members(
         .collect())
 }
 
-/// Args for [`bennu_generate_overrides`] — the buffer, the caret, and what the user ticked.
-///
-/// No `file`, unlike its sibling: generating needs the text and the caret and nothing else. The
-/// project was already consulted when the list was produced, and asking for a path this handler
-/// cannot use would be a field the caller has to be right about for no reason.
+/// Args for [`bennu_generate_overrides`] — the file, the buffer, the caret, and what the user ticked.
 #[derive(Deserialize)]
 pub struct GenerateOverridesArgs {
+    /// Which project's code style the methods are written in (`final` parameters, member spacing).
+    /// Absent: Java written plainly.
+    #[serde(default)]
+    pub file: String,
     pub source: String,
     pub offset: usize,
     /// The chosen methods, sent back whole (see the module docs on why not indices).
@@ -127,6 +127,7 @@ fn bennu_generate_overrides(
     let Some((insert_at, indent)) = class_body_insertion(&args.source, args.offset) else {
         return Ok(Vec::new());
     };
+    let style = crate::templates_facts::java_style_of_file(&args.file);
 
     let bodies: Vec<String> = args
         .selected
@@ -142,14 +143,15 @@ fn bennu_generate_overrides(
                     throws: o.throws.clone(),
                 },
                 &indent,
+                style.final_params,
             )
         })
         .collect();
 
-    // A blank line between methods and one before the first, so the result reads like code
-    // somebody wrote rather than like output. Built with `\n` throughout and converted once at the
-    // end — the renderer knows nothing about the file's newline style and should not have to.
-    let block = format!("\n{}\n", bodies.join("\n\n"));
+    // A line before the first method and Code Style's separation between them, so the result reads
+    // like code somebody wrote rather than like output. Built with `\n` throughout and converted
+    // once at the end — the renderer knows nothing about the file's newline style.
+    let block = format!("\n{}\n", bodies.join(style.member_separator()));
     let replacement = if args.source.contains("\r\n") {
         block.replace('\n', "\r\n")
     } else {

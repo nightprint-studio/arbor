@@ -25,6 +25,10 @@ fn hint(text: impl Into<String>, kind: &str, detail: impl Into<String>) -> Hint 
 
 /// The words that finish the last one of `text` (at least two letters typed), best first.
 pub fn complete(decls: &Decls, scope: &Scope, text: &str) -> Vec<Hint> {
+    // a question about the project (`endpoint con @…`) is finished with the project's names, not with code
+    if let Some(hints) = crate::question_hints::complete(decls, text) {
+        return hints;
+    }
     let tokens = words::tokens(text);
     let ends_in_space = text.ends_with(char::is_whitespace);
     // the word as typed, not as the tokens expand it (`tt` is being typed, not `tutti`)

@@ -14,7 +14,7 @@ use crate::outcome::{confidence, reason, Code, Outcome, Placement, Reason, Silen
 use crate::scope::Scope;
 use crate::words::{self, capital, names, subwords};
 
-const SORT_WORDS: &[&str] = &["ordina", "ordinare", "ordinati", "ordinate", "ordinata", "ordinato", "ordinamento", "sort", "sorts", "sorted", "sorting", "riordina"];
+const SORT_WORDS: &[&str] = &["ordina", "ordinare", "ordinati", "ordinate", "ordinata", "ordinato", "ordinamento", "ordinali", "ordinale", "sort", "sorts", "sorted", "sorting", "riordina"];
 /// Words around an algorithm's name: never a key.
 const HOW_WORDS: &[&str] = &["sort", "usando", "using", "algoritmo", "algorithm", "tramite", "via"];
 const DESCENDING: &[&str] = &["decrescente", "discendente", "desc", "descending", "inverso", "contrario", "reversed", "reverse"];
@@ -31,6 +31,11 @@ fn names_how(t: &str) -> bool {
 
 pub fn asks_for_sorting(tokens: &[String]) -> bool {
     tokens.iter().any(|t| SORT_WORDS.contains(&t.as_str())) || algorithm(tokens).is_some()
+}
+
+/// Where the words that ask for an order start (`ordinati` in `lista messaggi bozza ordinati per data`).
+pub(crate) fn sorting_at(tokens: &[String]) -> Option<usize> {
+    tokens.iter().position(|t| SORT_WORDS.contains(&t.as_str()))
 }
 
 /// `Message::getCreatedAt` — the accessor of `field` on `entity`, and the comparator family its type needs.
@@ -113,7 +118,7 @@ pub(crate) fn entity_named<'a>(decls: &'a Decls, ctx: &Ctx, tokens: &[String]) -
 }
 
 pub fn sort(decls: &Decls, scope: &Scope, tokens: &[String], method: bool, habits: &dyn Habits, statement: bool) -> Outcome {
-    let ctx = Ctx { class: scope.class.clone(), fields: scope.fields.clone(), vars: scope.vars.clone(), var_words: scope.var_words.clone() };
+    let ctx = Ctx::of(&scope);
     let Some(entity) = entity_named(decls, &ctx, tokens) else {
         return Outcome::Silent(Silent::plain("ordinare cosa? Nessuna classe del progetto ha il nome che il comando dice"));
     };
@@ -177,7 +182,7 @@ pub fn sort(decls: &Decls, scope: &Scope, tokens: &[String], method: bool, habit
         let param = format!("{}s", words::lower_camel(&entity.name));
         let name = format!("sort{}sBy{by}{suffix}", entity.name);
         let body = format!("    {}", render("statement.return", &[("expr", &sorted_of(&param))]));
-        let params = render("member.param", &[("type", &list_type), ("name", &param)]);
+        let params = render("member.param", &[("type", &ctx.param_type(&list_type)), ("name", &param)]);
         // between members it goes where the caret is; inside a method, after it
         (render("member.method", &[("type", &list_type), ("name", &name), ("params", &params), ("body", &body)]), if scope.in_body { Placement::Member } else { Placement::Here })
     } else {
@@ -201,7 +206,7 @@ pub fn sort(decls: &Decls, scope: &Scope, tokens: &[String], method: bool, habit
         let code = match (algo, statement) {
             // in place, the plain way, when it is a statement of its own
             (None, true) => render("sort.in_place", &[("list", &list), ("comparator", &cmp)]),
-            (_, true) => render("statement.declare", &[("type", &list_type), ("name", &format!("sorted{}", capital(&list))), ("expr", &sorted_of(&list))]),
+            (_, true) => render("statement.declare", &[("type", &ctx.local(&list_type)), ("name", &format!("sorted{}", capital(&list))), ("expr", &sorted_of(&list))]),
             (_, false) => sorted_of(&list),
         };
         (code, Placement::Here)

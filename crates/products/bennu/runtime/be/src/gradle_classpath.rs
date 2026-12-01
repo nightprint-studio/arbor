@@ -22,7 +22,14 @@ use std::time::Duration;
 
 use arbor_process_ext::prelude::NoWindowExt;
 
-use crate::dep_classpath::ResolvedList;
+use crate::dep_classpath::{ModuleClasspath, ResolvedList};
+
+/// What Gradle said the build compiles against: every jar, and each project's share of them.
+pub(crate) struct GradleClasspath {
+    pub jars: Vec<String>,
+    /// Indices into [`Self::jars`] per project, with the sibling projects it compiles against.
+    pub modules: Vec<ModuleClasspath>,
+}
 
 /// A cold Gradle (distribution download, daemon start, dependency download) can take minutes; past
 /// this it is hung, not slow.
@@ -32,7 +39,7 @@ const TIMEOUT: Duration = Duration::from_secs(600);
 const MARK: &str = "BENNU-CP|";
 
 /// The init script. Registers `bennuPrintClasspath` in every project and prints one line per file:
-/// `BENNU-CP|<project path>|<source set>|<absolute path>`.
+/// `BENNU-CP|<project path>|<project dir>|<source set>|<absolute path>`.
 ///
 /// Registered in `afterEvaluate` because the `java` plugin may be applied by the project's own script
 /// after the init script ran; a project without source sets (a pure aggregator) prints nothing.
@@ -49,7 +56,7 @@ const INIT_SCRIPT: &str = r#"allprojects {
                     def files = [] as LinkedHashSet
                     try { files.addAll(ss.compileClasspath.files) } catch (Throwable t) { }
                     try { files.addAll(ss.runtimeClasspath.files) } catch (Throwable t) { }
-                    files.each { f -> println "BENNU-CP|" + p.path + "|" + ss.name + "|" + f.absolutePath }
+                    files.each { f -> println "BENNU-CP|" + p.path + "|" + p.projectDir.absolutePath + "|" + ss.name + "|" + f.absolutePath }
                 }
             }
         }
@@ -73,13 +80,13 @@ fn init_script_path() -> Result<PathBuf, String> {
 /// Resolve from scratch: Gradle first, the cache second. See the module doc.
 pub(crate) fn resolve_fresh(root: &Path) -> Result<ResolvedList, String> {
     match run_classpath(root, false) {
-        Ok(jars) if !jars.is_empty() => {
+        Ok(cp) if !cp.jars.is_empty() => {
             eprintln!(
                 "bennu-be: Gradle classpath resolved for {} ({} jars)",
                 root.display(),
-                jars.len()
+                cp.jars.len()
             );
-            Ok(ResolvedList { jars, source: "gradle", cacheable: true, ..ResolvedList::default() })
+            Ok(ResolvedList { jars: cp.jars, source: "gradle", cacheable: true, modules: cp.modules, ..ResolvedList::default() })
         }
         Ok(_) => declared_only(root, "Gradle resolved no dependency jars".to_string()),
         Err(reason) => declared_only(root, reason),
@@ -97,6 +104,11 @@ fn declared_only(root: &Path, reason: String) -> Result<ResolvedList, String> {
         return Err(format!("{reason}. No declared dependency was found in the Gradle cache either."));
     }
     let jars: Vec<String> = found.jars.iter().map(|p| p.display().to_string()).collect();
+    let modules = found
+        .module_jars
+        .iter()
+        .map(|m| ModuleClasspath::of(&m.dir, m.jars.clone(), &m.modules))
+        .collect();
     let missing = found.missing.len();
     let partial = Some(format!(
         "Gradle could not be run ({reason}), so the classpath is only the {} dependencies the build files declare, \
@@ -105,14 +117,14 @@ fn declared_only(root: &Path, reason: String) -> Result<ResolvedList, String> {
         jars.len(),
         if missing > 0 { format!(" ({missing} declared ones are not downloaded yet)") } else { String::new() }
     ));
-    Ok(ResolvedList { jars, partial, source: "gradle-cache", cacheable: false, ..ResolvedList::default() })
+    Ok(ResolvedList { jars, partial, source: "gradle-cache", cacheable: false, modules, ..ResolvedList::default() })
 }
 
 /// Ask Gradle for the classpaths of every project. `refresh`: `--refresh-dependencies`, the
 /// download button's flag.
 ///
 /// Err carries Gradle's own reason, because "0 jars" has to be diagnosable from the UI.
-pub(crate) fn run_classpath(root: &Path, refresh: bool) -> Result<Vec<String>, String> {
+pub(crate) fn run_classpath(root: &Path, refresh: bool) -> Result<GradleClasspath, String> {
     let init = init_script_path()?;
     let launcher = crate::gradle::find_gradle_launcher(root);
 
@@ -135,36 +147,80 @@ pub(crate) fn run_classpath(root: &Path, refresh: bool) -> Result<Vec<String>, S
     let output = bennu_classpath::prelude::run_bounded(cmd, TIMEOUT)
         .map_err(|e| format!("spawn gradle ({launcher}): {e}"))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let jars = parse_classpath_output(&stdout, root);
-    if jars.is_empty() && !output.status.success() {
+    let cp = parse_classpath_output(&stdout, root);
+    if cp.jars.is_empty() && !output.status.success() {
         return Err(failure_reason(&String::from_utf8_lossy(&output.stderr)));
     }
-    Ok(jars)
+    Ok(cp)
 }
 
-/// The jars out of the init script's output, in first-seen order and without duplicates.
+/// The jars out of the init script's output, in first-seen order and without duplicates, and each
+/// project's share of them.
 ///
 /// Only files that exist and end in `.jar`: class directories belong to projects whose sources the
 /// index reads anyway, and a sibling project's own `build/libs/*.jar` would present the same types
-/// twice.
-fn parse_classpath_output(stdout: &str, root: &Path) -> Vec<String> {
+/// twice. Both are how a sibling project shows up on a classpath, though, so they say which projects
+/// it compiles against.
+fn parse_classpath_output(stdout: &str, root: &Path) -> GradleClasspath {
     let root_prefix = root.to_string_lossy().replace('\\', "/");
-    let mut out: Vec<String> = Vec::new();
+    let mut jars: Vec<String> = Vec::new();
+    // Project dir → (its jar indices, the classpath entries under some project's `build/`).
+    let mut projects: Vec<(String, Vec<usize>, Vec<String>)> = Vec::new();
     for line in stdout.lines() {
         let Some(rest) = line.trim().strip_prefix(MARK) else { continue };
-        let Some(path) = rest.splitn(3, '|').nth(2) else { continue };
-        if !path.ends_with(".jar") {
+        let mut parts = rest.splitn(4, '|');
+        let (Some(_), Some(dir), Some(_), Some(path)) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
             continue;
-        }
+        };
+        let dir = dir.replace('\\', "/");
+        let at = match projects.iter().position(|(d, _, _)| *d == dir) {
+            Some(i) => i,
+            None => {
+                projects.push((dir, Vec::new(), Vec::new()));
+                projects.len() - 1
+            }
+        };
         let normal = path.replace('\\', "/");
         if normal.starts_with(&root_prefix) && normal.contains("/build/") {
+            projects[at].2.push(normal);
             continue;
         }
-        if Path::new(path).is_file() && !out.iter().any(|p| p == path) {
-            out.push(path.to_string());
+        if !path.ends_with(".jar") || !Path::new(path).is_file() {
+            continue;
+        }
+        let index = match jars.iter().position(|p| p == path) {
+            Some(i) => i,
+            None => {
+                jars.push(path.to_string());
+                jars.len() - 1
+            }
+        };
+        if !projects[at].1.contains(&index) {
+            projects[at].1.push(index);
         }
     }
-    out
+    let dirs: Vec<String> = projects.iter().map(|(d, _, _)| d.clone()).collect();
+    let modules = projects
+        .iter()
+        .map(|(dir, own, built)| {
+            // The project whose `build/` an entry is under — the longest directory that holds it.
+            let mut sees: Vec<PathBuf> = Vec::new();
+            for entry in built {
+                let owner = dirs
+                    .iter()
+                    .filter(|d| *d != dir && entry.starts_with(&format!("{d}/build/")))
+                    .max_by_key(|d| d.len());
+                if let Some(owner) = owner {
+                    let owner = PathBuf::from(owner);
+                    if !sees.contains(&owner) {
+                        sees.push(owner);
+                    }
+                }
+            }
+            ModuleClasspath::of(Path::new(dir), own.clone(), &sees)
+        })
+        .collect();
+    GradleClasspath { jars, modules }
 }
 
 /// Gradle's own words for what went wrong — the lines after `* What went wrong:` — else its tail.
@@ -198,14 +254,20 @@ mod tests {
         let own = dir.join("lib/build/libs/lib.jar");
         std::fs::write(&outside, "").unwrap();
         std::fs::write(&own, "").unwrap();
+        let a = dir.join("a");
         let out = format!(
-            "noise\nBENNU-CP|:a|main|{0}\nBENNU-CP|:a|test|{0}\nBENNU-CP|:a|main|{1}\nBENNU-CP|:a|main|{2}/classes\nBENNU-CP|:a|main|{2}/gone.jar\n",
+            "noise\nBENNU-CP|:a|{3}|main|{0}\nBENNU-CP|:a|{3}|test|{0}\nBENNU-CP|:a|{3}|main|{1}\nBENNU-CP|:a|{3}|main|{2}/classes\nBENNU-CP|:a|{3}|main|{2}/gone.jar\n\
+             BENNU-CP|:lib|{2}/lib|main|{2}/lib/x.txt\n",
             outside.display(),
             own.display(),
-            dir.display()
+            dir.display(),
+            a.display()
         );
-        let jars = parse_classpath_output(&out, &dir);
-        assert_eq!(jars, [outside.display().to_string()]);
+        let cp = parse_classpath_output(&out, &dir);
+        assert_eq!(cp.jars, [outside.display().to_string()]);
+        let first = &cp.modules[0];
+        assert_eq!(first.jars, [0]);
+        assert_eq!(first.sees.len(), 1, "a compiles against lib, through lib's build/libs jar: {:?}", first.sees);
     }
 
     #[test]

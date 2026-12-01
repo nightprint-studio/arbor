@@ -122,6 +122,11 @@
   from the last session), a bare call or field of the class you are reading, and a member the receiver inherits, which lands where it is declared
   (<code>list.stream()</code> opens <code>Collection.stream</code>).
 </p>
+<p>
+  A library view is coloured and hovered like project code, read through the frameworks of the project on screen: a dependency's
+  repository shows its <code>@Query</code> as JPQL or SQL, and a Spring annotation's values read the same as in your own classes.
+  It stays read-only and unchecked — no framework warnings, gutter marks or toolbar actions on a file you cannot change.
+</p>
 <Callout variant="info" title="A decompiled stub">
   Generated from the bytecode: the type declaration and every field and method signature, with a header saying it is decompiled —
   method bodies are not stored in a class file. It is cached, read-only, and not validated, since without bodies validation would

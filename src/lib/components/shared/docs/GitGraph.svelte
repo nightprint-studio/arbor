@@ -21,6 +21,19 @@
   </tbody>
 </table>
 
+<h2>Searching in words</h2>
+<p>
+  Start the search with <code>?</code> to say what you are looking for, in Italian or English:
+  <code>? commit di Mario della settimana scorsa che toccano pom.xml</code>,
+  <code>? gli ultimi 20 commit con messaggio &apos;fix&apos;</code>,
+  <code>? merges from Anna since 2025-01-01</code>. It understands an author (a capitalised name,
+  or one in quotes), a period (<i>oggi</i>, <i>la settimana scorsa</i>, <i>negli ultimi 30 giorni</i>,
+  <i>nel 2025</i>, <i>dal 01/02/2025</i>), files touched, words of the message in quotes, merges,
+  and how many. What it cannot turn into a filter is not guessed: the bar says
+  <b>Not understood</b>, with the reason on hover. A typing error is read as the word it was meant as, and the bar
+  shows it beside the matches (<i>setimana → settimana</i>).
+</p>
+
 <h2>Commit node indicators</h2>
 <ul class="indicator-list">
   <li><span class="ind ind-bright"></span><span><strong>Avatar circle</strong> — each regular commit shows the author's avatar (Gravatar or generated initials) clipped to a circle, with a colored lane border ring</span></li>

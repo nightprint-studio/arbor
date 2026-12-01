@@ -12,8 +12,15 @@
   import Badge from '$lib/components/shared/ui/Badge.svelte';
   import ProjectionProperties from './ProjectionProperties.svelte';
   import ProjectionChecks from './ProjectionChecks.svelte';
-  import ProjectionPackagePicker from './ProjectionPackagePicker.svelte';
+  import PackageField from '../packages/PackageField.svelte';
   import type { ProjectionDraft } from './projection-draft.svelte';
+  import type { PreferredPackage } from '../packages/package-picker';
+
+  /** The backend's suggestions, the entity's own package first, then its `dto` and `projection`
+   *  siblings and where the existing projections live. */
+  function packageNotes(packages: string[]): PreferredPackage[] {
+    return packages.map((name, i) => ({ name, note: i === 0 ? 'the entity’s' : 'for projections' }));
+  }
   import type { JpaLombok, JpaProjectionShape } from '$lib/ipc/bennu/jpa';
 
   let { draft }: { draft: ProjectionDraft } = $props();
@@ -60,7 +67,7 @@
 
     <div class="sh-grid">
       <label class="sh-field"><span>Name</span><Input value={draft.name} error={nameError} ariaLabel="Name" oninput={(v) => draft.setName(v)} /></label>
-      <div class="sh-field"><span>Package</span><ProjectionPackagePicker pkg={draft.pkg} packages={draft.sources?.packages ?? []} sourceRoot={draft.sourceRoot} onchange={(p) => draft.setPkg(p)} /></div>
+      <div class="sh-field"><span>Package</span><PackageField value={draft.pkg} sourceRoot={draft.sourceRoot || undefined} preferred={packageNotes(draft.sources?.packages ?? [])} onchange={(p) => draft.setPkg(p)} /></div>
       <div class="sh-field"><span>Written as</span><Select value={draft.nested ? 'nested' : 'file'} options={where} onchange={(v) => draft.setNested(v === 'nested')} /></div>
       {#if draft.shape === 'class'}
         <div class="sh-field"><span>Boilerplate</span><Select value={draft.lombok} options={lombokOptions} onchange={(v) => draft.setLombok(v as JpaLombok)} /></div>

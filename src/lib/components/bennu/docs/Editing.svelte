@@ -358,6 +358,27 @@
   written, and a file that does not parse still formats.
 </Callout>
 
+<h2>Code written for you</h2>
+<p>
+  Whatever Bennu writes into a Java file follows <strong>Settings → Java → Code Style</strong>: Generate, code templates,
+  quick fixes (<em>Create method</em>, <em>Add parameter</em>, a constructor for <code>final</code> fields), refactorings
+  (<em>Extract variable</em>, <em>Extract method</em>, <em>Replace if chain with switch</em>), <em>Implement / Override</em>, the
+  getters an interface's fields become, postfix templates, the members completion and ghost text offer (a constructor,
+  <code>equals</code> included), short commands, the generators and the entity made from a table.
+</p>
+<ul>
+  <li><strong>Final generated params and locals</strong> — parameters are <code>final</code> wherever a method has a body;
+    an abstract or interface method's are not, since the modifier means nothing there.</li>
+  <li><strong>Use Lombok val</strong> / <strong>Use var</strong> — a local that is introduced (<em>Extract variable</em>,
+    <code>.var</code>, <code>.for</code>) is declared with <code>val</code> where the project has Lombok, <code>var</code> from Java 10,
+    else its type. Where the type comes from what is expected of the value — <code>stream.collect(Collectors.toList())</code> —
+    the type is written, because <code>var</code> would infer a different one.</li>
+  <li><strong>Blank line between members</strong> — between the methods <em>Implement / Override</em> and the interface getters
+    write, and between an entity's accessors.</li>
+  <li><strong>Switch with return</strong> — in a project on Java 14 or later, <em>Replace if chain with switch</em> writes arrow arms,
+    <code>case 1 -&gt; &#123; … &#125;</code>, with no <code>break</code>; before Java 14 it writes the colon form, which is all that compiles there.</li>
+</ul>
+
 <h2>Optimize imports</h2>
 <p>
   <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> on a Java file drops the imports the file does not use and puts the rest in
@@ -510,11 +531,17 @@ import static org.junit.Assert.assertEquals;`, 'java')}</code></pre>
   The editor's right-click menu has a <strong>Git</strong> submenu — Corvus answers all three, by file path, so the repository does not have to
   be open there. They are also in the Command Palette.
 </p>
+
+<h2>Git history of a file or a selection</h2>
 <ul>
   <li><strong>Show History</strong> lists the commits that touched the file, newest first; the diff of the selected one is beside it. <kbd>↑</kbd> /
     <kbd>↓</kbd> walk the list.</li>
   <li><strong>Show History for Selection</strong> does the same for the lines you highlighted — git follows those lines through moves and
     renames, and each commit shows only what it did to them. It is greyed out until something is selected.</li>
+</ul>
+
+<h2>Git blame: who wrote each line</h2>
+<ul>
   <li><strong>Annotate with Git Blame</strong> draws a slim colour bar per commit in the left margin, so a run of lines reads as one change. At the start of each run, the author and the age follow the code — and on the line the caret is on, whatever run it belongs
     to. Hover the bar for the whole commit; <strong>Editor → Commit message in Git Blame</strong> in the settings adds the subject to the text. <strong>Close Annotations</strong>
     removes it.</li>

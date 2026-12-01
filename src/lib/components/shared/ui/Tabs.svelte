@@ -26,6 +26,9 @@
    *   - overflow     — measure-based overflow that hides tabs beyond the
    *                    container width and surfaces them in a "+N" dropdown.
    *                    Tuned for the 'panel' variant.
+   *   - scroll       — the strip scrolls sideways instead: every tab stays a tab,
+   *                    the wheel scrolls it, and the active one is kept in view.
+   *                    For a row of sections that should all read as peers.
    *   - closable     — show a close button on every tab. Per-item override
    *                    via TabItem.closable.
    *   - onAdd        — when defined, a "+" button appears at the trailing end
@@ -114,6 +117,8 @@
     // ── optional features ───────────────────────────────────────────────────
     draggable?:    boolean;
     overflow?:     boolean;
+    /** Scroll the strip sideways when the tabs do not fit, rather than folding them into a menu. */
+    scroll?:       boolean;
     closable?:     boolean;
 
     // ── events ──────────────────────────────────────────────────────────────
@@ -151,6 +156,7 @@
     fill            = false,
     draggable       = false,
     overflow        = false,
+    scroll          = false,
     closable        = false,
     onSelect,
     onClose,
@@ -547,11 +553,54 @@
   function isClosable(item: TabItem): boolean {
     return item.closable ?? closable;
   }
+  // ── Scrolling strip ─────────────────────────────────────────────────────
+  // A vertical wheel scrolls it sideways (nobody owns a horizontal wheel), and the active tab — picked
+  // with the arrows, or from outside — is brought into view. Non-passive, so the page does not scroll
+  // at the same time.
+  $effect(() => {
+    if (!scroll || !stripEl) return;
+    const strip = stripEl;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || strip.scrollWidth <= strip.clientWidth) return;
+      e.preventDefault();
+      strip.scrollLeft += e.deltaY;
+    };
+    strip.addEventListener('wheel', onWheel, { passive: false });
+    return () => strip.removeEventListener('wheel', onWheel);
+  });
+  $effect(() => {
+    if (!scroll || !stripEl || value == null) return;
+    const id = value;
+    queueMicrotask(() => {
+      stripEl?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  });
+
+  /** The tablist pattern: the strip is ONE Tab stop — the active tab, or the first usable one when none
+   *  is — and ←/→ (Home/End) move the focus along it; Enter or Space opens the focused tab. Manual
+   *  activation on purpose: a strip of editor tabs must not open every file the arrows pass over. */
+  const tabStopId = $derived(
+    items.some((t) => t.id === value && !t.disabled && !hiddenIds.has(t.id))
+      ? value
+      : items.find((t) => !t.disabled && !hiddenIds.has(t.id))?.id,
+  );
   function handleKeydown(e: KeyboardEvent, item: TabItem) {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       selectItem(item);
+      return;
     }
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+    const tabs = Array.from(stripEl?.querySelectorAll<HTMLElement>('[role=tab]:not([aria-disabled="true"])') ?? [])
+      .filter((el) => !el.classList.contains('tab-hidden'));
+    const n = tabs.length;
+    if (n === 0) return;
+    const at = tabs.indexOf(e.currentTarget as HTMLElement);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (Math.max(at, 0) + (e.key === 'ArrowRight' ? 1 : -1) + n) % n;
+    e.preventDefault();
+    tabs[next].focus();
+    tabs[next].scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   function handleCloseClick(e: MouseEvent, item: TabItem) {
     e.stopPropagation();
@@ -568,6 +617,7 @@
 <div
   class="tabs tabs-{variant} tabs-sz-{size} {rootClass}"
   class:tabs-fill={fill}
+  class:tabs-scroll={scroll}
   class:tabs-sorting={dragFromIndex !== null}
   role="tablist"
   aria-label={ariaLabel}
@@ -589,7 +639,7 @@
         data-tab-id={item.id}
         data-tab-idx={i}
         role="tab"
-        tabindex={item.disabled ? -1 : 0}
+        tabindex={item.id === tabStopId ? 0 : -1}
         aria-selected={active}
         aria-disabled={item.disabled || undefined}
         style:transform={dragTransform(i)}
@@ -695,6 +745,19 @@
   /* `fill` makes the strip + each tab stretch to fill the available width.
      The trailing .tabs-spacer would otherwise compete with the strip for
      extra space (both with flex-grow), so we collapse it in fill mode. */
+  /* Scrolling strip: tabs keep their width and the strip scrolls; a thin bar shows there is more. */
+  .tabs-scroll .tabs-strip {
+    flex: 1 1 auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    scroll-padding-inline: 8px;
+    padding-bottom: 2px;
+  }
+  .tabs-scroll .tabs-tab { flex-shrink: 0; }
+  .tabs-scroll .tabs-strip::-webkit-scrollbar { height: 4px; }
+  .tabs-scroll .tabs-strip::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
   .tabs-fill .tabs-strip  { flex: 1 1 auto; }
   .tabs-fill .tabs-tab    { flex: 1 1 0; justify-content: center; }
   .tabs-fill .tabs-spacer { display: none; }

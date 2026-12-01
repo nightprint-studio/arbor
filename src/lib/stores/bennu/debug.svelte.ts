@@ -506,6 +506,29 @@ function createBennuDebugStore() {
       persistSoon(root);
     },
 
+    /**
+     * A file was renamed or moved: its breakpoints go with it. They are remembered by path, so they
+     * used to vanish from the gutter, linger in the list as orphans and never hit again. A class
+     * renamed with its file keeps its breakpoints' class name in step (`…Foo` → `…Bar`).
+     */
+    renameFileBreakpoints(root: string, from: string, to: string): void {
+      const want = canonFile(from).toLowerCase();
+      const stem = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.[^.]*$/, '');
+      const [oldStem, newStem] = [stem(from), stem(to)];
+      let changed = false;
+      const next = configOf(root).breakpoints.map((b) => {
+        if (canonFile(b.file).toLowerCase() !== want) return b;
+        changed = true;
+        const cls = b.class && oldStem !== newStem && b.class.endsWith(`.${oldStem}`)
+          ? `${b.class.slice(0, -oldStem.length)}${newStem}`
+          : b.class;
+        return { ...b, file: to, class: cls };
+      });
+      if (!changed) return;
+      patch(root, { breakpoints: next });
+      persistSoon(root);
+    },
+
     /** Drop every breakpoint in the project. */
     clearBreakpoints(root: string): void {
       patch(root, { breakpoints: [] });

@@ -45,6 +45,9 @@ export const DEFAULT_KEYBINDINGS: Record<string, Keybinding> = {
   // Not Space: this listens in the capture phase, so Ctrl+Shift+Space (Cmd+Shift+Space on a Mac) is the editor's
   // "suggest completions" and the voice chord would swallow it. Not 3 / 4 / 5: macOS screenshots.
   voice_push_to_talk:     { key: '9',     ctrl: true, shift: true, description: 'Voice: hold to talk to Imber, or tap to start / stop (Bennu)', group: 'Navigation' },
+  // The short command outside an editor, in every window (watches, sequences, questions, git, the window's actions).
+  // A digit for the reason voice has one: every Ctrl+Shift+letter is taken somewhere. 8, next to voice's 9.
+  command_anywhere:       { key: '8',     ctrl: true, shift: true, description: 'Command field — watches, sequences, project questions, git (any window)', group: 'Navigation' },
   // The searchable counterpart of switch_project: every project of every workspace plus recents,
   // found by typing. Ctrl+Shift+D — free in Bennu and in the global map, and not a Chromium
   // DevTools chord (unlike Ctrl+Shift+J / C / I).

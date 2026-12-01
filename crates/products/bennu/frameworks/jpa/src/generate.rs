@@ -306,19 +306,7 @@ pub fn query_method(
         .or_else(|| Some(repo.entity.clone()).filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "Object".to_string());
     let row = if spec.projection.is_empty() { entity_simple.clone() } else { spec.projection.clone() };
-
-    let return_type = match spec.subject.as_str() {
-        "count" => "long".to_string(),
-        "exists" => "boolean".to_string(),
-        "delete" => {
-            if spec.returns.many() {
-                "long".to_string()
-            } else {
-                "void".to_string()
-            }
-        }
-        _ => spec.returns.type_text(&row),
-    };
+    let return_type = return_type_of(spec, &row);
 
     // Two reasons to write the query out. One is a choice (`with_query`); the other is not — a
     // renamed method is no longer derivable from its name, so without the annotation Spring Data
@@ -333,10 +321,46 @@ pub fn query_method(
     // `@Param` or the `-parameters` compiler flag — which a legacy build does not set, and whose absence
     // fails at the first call, not at start-up. So every parameter of a method that carries a query is
     // annotated; a method derived from its name binds by position and needs none.
-    let bound = |name: &str| if writes_query { format!("@Param(\"{name}\") ") } else { String::new() };
+    let params = parameters_of(model, entity, spec, writes_query);
 
-    // One parameter per bound argument, named after the property it compares. A second argument
-    // for the same property (a `Between`) gets a suffix rather than a clash.
+    let annotation = if writes_query {
+        format!("    @Query(\"{}\")\n", jpql_for(model, repo, spec))
+    } else {
+        String::new()
+    };
+    let text = format!(
+        "\n{annotation}    {return_type} {}({});\n",
+        effective_name(spec),
+        params.join(", "),
+    );
+    Generated {
+        insertion: Some(Insertion {
+            file: repo.file.clone(),
+            offset: body_end(source),
+            text: text.clone(),
+        }),
+        file: None,
+        preview: text.trim_start_matches('\n').trim_end().to_string(),
+    }
+}
+
+/// What a query method returns, given the type of a row.
+pub(crate) fn return_type_of(spec: &QuerySpec, row: &str) -> String {
+    match spec.subject.as_str() {
+        "count" => "long".to_string(),
+        "exists" => "boolean".to_string(),
+        "delete" if spec.returns.many() => "long".to_string(),
+        "delete" => "void".to_string(),
+        _ => spec.returns.type_text(row),
+    }
+}
+
+/// A query method's parameters: one per bound argument, named after the property it compares, then
+/// a finder's `Pageable` or `Sort`. `named` puts `@Param` on each — what a written query binds by.
+pub(crate) fn parameters_of(model: &JpaModel, entity: Option<&Entity>, spec: &QuerySpec, named: bool) -> Vec<String> {
+    let bound = |name: &str| if named { format!("@Param(\"{name}\") ") } else { String::new() };
+
+    // A second argument for the same property (a `Between`) gets a suffix rather than a clash.
     let mut params: Vec<String> = Vec::new();
     for c in &spec.conditions {
         let base = c.path.rsplit('.').next().unwrap_or(&c.path).to_string();
@@ -368,38 +392,125 @@ pub fn query_method(
         // both is a compile error rather than a preference.
         params.push("Sort sort".to_string());
     }
-
-    let annotation = if writes_query {
-        format!("    @Query(\"{}\")\n", jpql_for(model, repo, spec))
-    } else {
-        String::new()
-    };
-    let text = format!(
-        "\n{annotation}    {return_type} {}({});\n",
-        effective_name(spec),
-        params.join(", "),
-    );
-    Generated {
-        insertion: Some(Insertion {
-            file: repo.file.clone(),
-            offset: body_end(source),
-            text: text.clone(),
-        }),
-        file: None,
-        preview: text.trim_start_matches('\n').trim_end().to_string(),
-    }
+    params
 }
 
-/// The `import` a generated method needs when its text names `@Param`, as `(byte offset, text)` in
-/// `source` — the repository's text the insertion was computed against. `None` when the text uses no
-/// `@Param`, or the file already reaches it (imported by name or through its package's wildcard).
-pub fn param_import(source: &str, inserted_text: &str) -> Option<(usize, String)> {
-    if !inserted_text.contains("@Param(") {
-        return None;
+/// The types a generated repository method names that are known by where they live, whatever the
+/// project: the JDK's and Spring Data's.
+const KNOWN_TYPES: &[(&str, &str)] = &[
+    ("Optional", "java.util.Optional"), ("List", "java.util.List"), ("Set", "java.util.Set"),
+    ("Collection", "java.util.Collection"), ("UUID", "java.util.UUID"), ("Date", "java.util.Date"),
+    ("Stream", "java.util.stream.Stream"),
+    ("LocalDate", "java.time.LocalDate"), ("LocalDateTime", "java.time.LocalDateTime"), ("LocalTime", "java.time.LocalTime"),
+    ("Instant", "java.time.Instant"), ("OffsetDateTime", "java.time.OffsetDateTime"), ("ZonedDateTime", "java.time.ZonedDateTime"),
+    ("BigDecimal", "java.math.BigDecimal"), ("BigInteger", "java.math.BigInteger"),
+    ("Page", "org.springframework.data.domain.Page"), ("Pageable", "org.springframework.data.domain.Pageable"),
+    ("Slice", "org.springframework.data.domain.Slice"), ("Sort", "org.springframework.data.domain.Sort"),
+    ("Query", "org.springframework.data.jpa.repository.Query"), ("Modifying", "org.springframework.data.jpa.repository.Modifying"),
+    ("Param", "org.springframework.data.repository.query.Param"),
+    ("Transactional", "org.springframework.transaction.annotation.Transactional"),
+    // What a repository interface itself is written with.
+    ("JpaRepository", "org.springframework.data.jpa.repository.JpaRepository"),
+    ("JpaSpecificationExecutor", "org.springframework.data.jpa.repository.JpaSpecificationExecutor"),
+    ("CrudRepository", "org.springframework.data.repository.CrudRepository"),
+    ("ListCrudRepository", "org.springframework.data.repository.ListCrudRepository"),
+    ("PagingAndSortingRepository", "org.springframework.data.repository.PagingAndSortingRepository"),
+    ("Repository", "org.springframework.stereotype.Repository"),
+];
+
+/// `java.lang` and the primitives' boxes: never imported.
+const IMPLICIT_TYPES: &[&str] = &[
+    "String", "Object", "Long", "Integer", "Short", "Byte", "Double", "Float", "Boolean", "Character", "Number", "Void",
+];
+
+/// The capitalised names `text` writes as code — a string literal's content (a query's `from Order o`)
+/// is not code and names nothing to import.
+fn type_names_in(text: &str) -> Vec<String> {
+    let mut code = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for c in text.chars() {
+        match (in_string, c) {
+            (true, '\\') if !escaped => { escaped = true; continue; }
+            (true, '"') if !escaped => in_string = false,
+            (false, '"') => in_string = true,
+            (true, _) => {}
+            (false, c) => code.push(c),
+        }
+        escaped = false;
+        if in_string { code.push(' '); }
     }
-    let facts = crate::scan::scan_java("/repository.java", source)?;
+    let mut out: Vec<String> = Vec::new();
+    for word in code.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')) {
+        if word.starts_with(|c: char| c.is_ascii_uppercase()) && !out.iter().any(|w| w == word) {
+            out.push(word.to_string());
+        }
+    }
+    out
+}
+
+/// The `import` lines generated code inserted into a file needs, as ONE insertion `(byte offset,
+/// text)` in `source` — the file's text the insertion was computed against (a repository, or the
+/// entity itself). Every type the code names is resolved: the JDK's and Spring Data's by their known
+/// place, an entity of the model by its own name, and a type `entity`'s fields use (an enum, an
+/// embeddable) through that entity's imports or its package — read with `entity_source`. A type the
+/// file already reaches (imported, by wildcard, in its own package) adds nothing; one that cannot be
+/// resolved is left alone rather than guessed. `None` when nothing is missing.
+pub fn inserted_imports(
+    model: &JpaModel,
+    entity: Option<&Entity>,
+    source: &str,
+    inserted_text: &str,
+    entity_source: &dyn Fn(&str) -> Option<String>,
+) -> Option<(usize, String)> {
+    let facts = crate::scan::scan_java("/inserted.java", source)?;
+    let own_package = facts.package.clone();
     let unit = crate::index::JavaUnit { facts, text: source.to_string() };
-    crate::mapping_fix::import_edit(&unit, "org.springframework.data.repository.query.Param").map(|e| (e.start, e.text))
+    // The managing entity's imports, read once: they are where its fields' types come from.
+    let mut missing: Vec<String> = imports_for(model, entity, &own_package, inserted_text, entity_source);
+    missing.retain(|fqcn| crate::mapping_fix::import_edit(&unit, fqcn).is_some());
+    let first = missing.first()?;
+    let edit = crate::mapping_fix::import_edit(&unit, first)?;
+    let block: String = missing.iter().map(|f| format!("import {f};\n")).collect();
+    Some((edit.start, edit.text.replacen(&format!("import {first};\n"), &block, 1)))
+}
+
+/// The imports `code` needs in a file of `package`, sorted: every type it names resolved the way
+/// [`inserted_imports`] does, minus those of the package itself and of `java.lang`.
+pub fn imports_for(
+    model: &JpaModel,
+    entity: Option<&Entity>,
+    package: &str,
+    code: &str,
+    entity_source: &dyn Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    // The managing entity's imports, read once: they are where its fields' types come from.
+    let entity_facts = entity.and_then(|e| crate::scan::scan_java(&e.file, &entity_source(&e.file)?));
+    let mut out: Vec<String> = Vec::new();
+    for name in type_names_in(code) {
+        if IMPLICIT_TYPES.contains(&name.as_str()) {
+            continue;
+        }
+        let fqcn = KNOWN_TYPES
+            .iter()
+            .find(|(simple, _)| *simple == name)
+            .map(|(_, fqcn)| fqcn.to_string())
+            .or_else(|| model.entities.iter().find(|e| e.simple == name).map(|e| e.fqcn.clone()))
+            .or_else(|| {
+                let facts = entity_facts.as_ref()?;
+                facts.imports.iter().find(|i| i.rsplit('.').next() == Some(name.as_str())).cloned().or_else(|| {
+                    // Not imported by the entity, yet one of its fields' types: it lives beside it.
+                    let used = entity?.fields.iter().any(|f| simple_name(&f.type_text) == name || f.target == name);
+                    (used && !facts.package.is_empty()).then(|| format!("{}.{name}", facts.package))
+                })
+            });
+        let Some(fqcn) = fqcn else { continue };
+        if package_of(&fqcn) != package && !out.contains(&fqcn) {
+            out.push(fqcn);
+        }
+    }
+    out.sort();
+    out
 }
 
 /// The JPQL a renamed method needs, written from the same conditions the name was built from.
@@ -551,41 +662,6 @@ fn resolve_field_type<'a>(model: &'a JpaModel, entity: &'a Entity, path: &str) -
     None
 }
 
-/// Generate a repository interface for `entity`.
-///
-/// The package is the entity's own unless the project already keeps repositories somewhere else
-/// — which is read off the repositories that exist rather than assumed, because "where do
-/// repositories live" is a convention every codebase settles differently and guessing it wrong
-/// puts the file in the wrong place on every single use.
-pub fn repository(model: &JpaModel, entity: &Entity, base: &str, source_root: &str) -> Generated {
-    let package = repository_package(model, entity);
-    let name = format!("{}Repository", entity.simple);
-    let id = entity
-        .id_field()
-        .map(|f| simple_name(&f.type_text).to_string())
-        .unwrap_or_else(|| "Long".to_string());
-
-    let mut imports = vec![format!("org.springframework.data.jpa.repository.{base}")];
-    if package != package_of(&entity.fqcn) {
-        imports.push(entity.fqcn.clone());
-    }
-    imports.sort();
-
-    let content = format!(
-        "package {package};\n\n{}\n\npublic interface {name} extends {base}<{}, {id}> {{\n}}\n",
-        imports.iter().map(|i| format!("import {i};")).collect::<Vec<_>>().join("\n"),
-        entity.simple,
-    );
-    Generated {
-        file: Some(GeneratedFile {
-            path: format!("{}/{}/{name}.java", source_root.trim_end_matches('/'), package.replace('.', "/")),
-            content: content.clone(),
-        }),
-        insertion: None,
-        preview: content,
-    }
-}
-
 /// Generate a projection interface over `fields` of `entity`.
 ///
 /// Offered **both ways**, which is the whole reason this returns a `Generated` with two halves:
@@ -688,27 +764,6 @@ pub fn projection_from_query(
 
 pub(crate) fn package_of(fqcn: &str) -> String {
     fqcn.rsplit_once('.').map(|(p, _)| p.to_string()).unwrap_or_default()
-}
-
-/// Where this project keeps its repositories: the package the majority of the existing ones live
-/// in, or the entity's own when there are none to learn from.
-fn repository_package(model: &JpaModel, entity: &Entity) -> String {
-    let mut counts: Vec<(String, usize)> = Vec::new();
-    for r in &model.repositories {
-        let pkg = package_of(&r.fqcn);
-        if pkg.is_empty() {
-            continue;
-        }
-        match counts.iter_mut().find(|(p, _)| *p == pkg) {
-            Some((_, n)) => *n += 1,
-            None => counts.push((pkg, 1)),
-        }
-    }
-    counts
-        .into_iter()
-        .max_by_key(|(_, n)| *n)
-        .map(|(p, _)| p)
-        .unwrap_or_else(|| package_of(&entity.fqcn))
 }
 
 // ── Writing into an entity ───────────────────────────────────────────────────
@@ -1385,18 +1440,47 @@ mod tests {
         assert!(out.preview.contains("(@Param(\"name\") String name);"), "only the other condition is a parameter, and a written query binds it by name: {}", out.preview);
     }
 
+    fn imports_for(source: &str, inserted: &str) -> Option<(usize, String)> {
+        let m = model();
+        let entity_files = |file: &str| -> Option<String> {
+            (file == "/p/Order.java").then(|| "package com.acme.domain;\nimport com.acme.types.Status;\nclass Order {}\n".to_string())
+        };
+        let mut order = m.entity("Order").unwrap().clone();
+        order.file = "/p/Order.java".into();
+        order.fields.push(field("status", "Status", "", ""));
+        order.fields.push(field("kind", "OrderKind", "", ""));
+        inserted_imports(&m, Some(&order), source, inserted, &entity_files)
+    }
+
     #[test]
     fn the_param_import_is_added_once_and_only_when_it_is_needed() {
         let bare = "package p;\n\nimport java.util.List;\n\npublic interface R {\n}\n";
-        let (at, text) = param_import(bare, "@Query(\"x\") List<A> f(@Param(\"a\") int a);").expect("an import");
-        assert_eq!(text, "import org.springframework.data.repository.query.Param;\n");
+        let (at, text) = imports_for(bare, "@Query(\"select a from A a\") List<String> f(@Param(\"a\") int a);").expect("an import");
+        assert_eq!(text, "import org.springframework.data.jpa.repository.Query;\nimport org.springframework.data.repository.query.Param;\n");
         assert_eq!(&bare[..at], "package p;\n\nimport java.util.List;\n", "after the last import");
-        // Nothing to import for a method with no `@Param`, or a file that has it by name or wildcard.
-        assert!(param_import(bare, "List<A> f(int a);").is_none());
-        let named = "package p;\nimport org.springframework.data.repository.query.Param;\ninterface R {\n}\n";
-        assert!(param_import(named, "f(@Param(\"a\") int a);").is_none());
-        let wild = "package p;\nimport org.springframework.data.repository.query.*;\ninterface R {\n}\n";
-        assert!(param_import(wild, "f(@Param(\"a\") int a);").is_none());
+        // Nothing to import for a method naming only what the file reaches, or by wildcard.
+        assert!(imports_for(bare, "List<String> f(int a);").is_none());
+        let wild = "package p;\nimport org.springframework.data.repository.query.*;\nimport org.springframework.data.jpa.repository.*;\ninterface R {\n}\n";
+        assert!(imports_for(wild, "@Query(\"x\") void f(@Param(\"a\") int a);").is_none());
+    }
+
+    /// Every type the method writes: the JDK's, Spring Data's, the entity, and the types of its
+    /// fields — through the entity's own imports, or beside it in its package.
+    #[test]
+    fn a_generated_query_method_brings_every_import_it_needs() {
+        let repo = "package com.acme.repo;\n\npublic interface OrderRepository {\n}\n";
+        let method = "Optional<Order> findByStatusAndKind(Status status, OrderKind kind);\n\nPage<Order> findAllByTotal(BigDecimal total, Pageable pageable);";
+        let (_, text) = imports_for(repo, method).expect("imports");
+        for fqcn in [
+            "com.acme.domain.Order", "com.acme.domain.OrderKind", "com.acme.types.Status", "java.math.BigDecimal",
+            "java.util.Optional", "org.springframework.data.domain.Page", "org.springframework.data.domain.Pageable",
+        ] {
+            assert!(text.contains(&format!("import {fqcn};\n")), "{fqcn} missing from:\n{text}");
+        }
+        // A query's string names its entity in JPQL: that is not code, and imports nothing twice.
+        assert_eq!(text.matches("com.acme.domain.Order;").count(), 1);
+        // String, Long: java.lang.
+        assert!(!text.contains("java.lang"), "{text}");
     }
 
     #[test]
@@ -1616,28 +1700,6 @@ mod tests {
         let mut applied = source.to_string();
         applied.insert_str(ins.offset, &ins.text);
         assert!(applied.contains("    Optional<Order> findByTotal(BigDecimal total);\n}"), "{applied}");
-    }
-
-    /// Where repositories live is a convention, and the existing ones are the only honest source
-    /// for it. Guessing puts every generated file in the wrong package.
-    #[test]
-    fn a_repository_is_generated_into_the_package_the_others_live_in() {
-        let m = model();
-        let g = repository(&m, m.entity("Order").unwrap(), "JpaRepository", "/p/src/main/java");
-        let f = g.file.unwrap();
-        assert_eq!(f.path, "/p/src/main/java/com/acme/repo/OrderRepository.java");
-        assert!(f.content.contains("package com.acme.repo;"));
-        assert!(f.content.contains("import com.acme.domain.Order;"), "a cross-package entity is imported");
-        assert!(f.content.contains("public interface OrderRepository extends JpaRepository<Order, Long> {"));
-    }
-
-    #[test]
-    fn with_no_repositories_to_learn_from_the_entitys_own_package_is_used() {
-        let m = JpaModel { repositories: vec![], ..model() };
-        let g = repository(&m, m.entity("Order").unwrap(), "CrudRepository", "/p/src/main/java");
-        let f = g.file.unwrap();
-        assert!(f.content.contains("package com.acme.domain;"));
-        assert!(!f.content.contains("import com.acme.domain.Order;"), "same package needs no import");
     }
 
     /// The "both ways" the form offers, in one call.

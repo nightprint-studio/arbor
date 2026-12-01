@@ -76,6 +76,34 @@ pub enum CheckId {
     ConstantCondition,
     /// A value assigned to a local and overwritten before anything reads it.
     DeadStore,
+    /// A loop nothing in it can end: its condition reads locals it never changes, or a `while (true)` that only spins.
+    InfiniteLoop,
+    /// A branch that never runs: a condition the one around it contradicts, one repeated in an `else if` chain, `a && !a`.
+    DeadBranch,
+    /// A member reached on a local the code itself says may be `null` (a check whose null case falls through,
+    /// `orElse(null)`, a `@Nullable` parameter).
+    PossibleNullDereference,
+
+    // ── hygiene ────────────────────────────────────────────────────────────────
+    // Code that compiles and runs, and is wrong anyway. See `crate::hygiene`.
+    /// `==` / `!=` between two objects of a type compared by value (`String`, boxed numbers, `BigDecimal`, `java.time`).
+    ObjectReferenceEquality,
+    /// `BigDecimal.equals`, which compares the scale too.
+    BigDecimalEquals,
+    /// The result of a call that only returns something, thrown away (`s.trim();`, `total.add(x);`, `opt.map(…);`).
+    IgnoredResult,
+    /// `equals(Object)` without `hashCode()` in a class, or the other way round.
+    EqualsWithoutHashCode,
+    /// A stream, reader or connection opened into a local and never closed.
+    UnclosedResource,
+    /// An exception caught and dropped: an empty `catch`, or only `printStackTrace()`.
+    SwallowedException,
+    /// A collection changed while a for-each walks it.
+    ConcurrentModification,
+    /// A format string (`String.format`, a logger's `{}`) and its arguments that disagree.
+    FormatArguments,
+    /// `synchronized` on something that is not a lock: a literal, a boxed value, a non-`final` field, a new object.
+    SuspiciousLock,
     /// A private member or a local that nothing reads.
     UnusedMember,
 
@@ -300,6 +328,18 @@ impl CheckId {
             NullDereference => "null-dereference",
             ConstantCondition => "constant-condition",
             DeadStore => "dead-store",
+            InfiniteLoop => "infinite-loop",
+            DeadBranch => "dead-branch",
+            PossibleNullDereference => "possible-null-dereference",
+            ObjectReferenceEquality => "object-reference-equality",
+            BigDecimalEquals => "bigdecimal-equals",
+            IgnoredResult => "ignored-result",
+            EqualsWithoutHashCode => "equals-without-hashcode",
+            UnclosedResource => "unclosed-resource",
+            SwallowedException => "swallowed-exception",
+            ConcurrentModification => "concurrent-modification",
+            FormatArguments => "format-arguments",
+            SuspiciousLock => "suspicious-lock",
             UnusedMember => "unused-member",
             IllegalInheritance => "illegal-inheritance",
             MissingAbstractMethod => "missing-abstract-method",
@@ -387,6 +427,9 @@ impl CheckId {
             RedundantImport | DuplicateImport | UnusedImport | MethodNamedLikeConstructor
             | SwitchFallthrough | FinallyAbrupt | SelfAssignment | DivisionByZero | EmptyStatement
             | StringReferenceEquality | ImpossibleEquals | ConstantCondition | DeadStore
+            | InfiniteLoop | DeadBranch | PossibleNullDereference
+            | ObjectReferenceEquality | BigDecimalEquals | IgnoredResult | EqualsWithoutHashCode | UnclosedResource
+            | SwallowedException | ConcurrentModification | FormatArguments | SuspiciousLock
             | UnusedMember | EmptyIfBody | StaticViaInstance | RawOptional => "warning",
             // Everything else is a compile-level error.
             _ => "error",
@@ -446,6 +489,18 @@ impl CheckId {
             NullDereference,
             ConstantCondition,
             DeadStore,
+            InfiniteLoop,
+            DeadBranch,
+            PossibleNullDereference,
+            ObjectReferenceEquality,
+            BigDecimalEquals,
+            IgnoredResult,
+            EqualsWithoutHashCode,
+            UnclosedResource,
+            SwallowedException,
+            ConcurrentModification,
+            FormatArguments,
+            SuspiciousLock,
             UnusedMember,
             IllegalInheritance,
             MissingAbstractMethod,

@@ -24,7 +24,7 @@
     GitPullRequest, Search, FolderPlus, Download, Settings, TicketCheck,
     StickyNote, FolderTree, FolderOpen, History, Bug, BarChart2,
     Monitor, Database, Shield, ShieldCheck, Cloud, Tag, Share2, FolderX, Bot,
-    Palette, Link2, Store, Music4, ListChecks, Sparkles,
+    Palette, Link2, Store, Music4, ListChecks, Sparkles, Scale,
   } from 'lucide-svelte';
 
   // ── Section components ───────────────────────────────────────────────────────
@@ -80,6 +80,7 @@
   import Security       from './docs/Security.svelte';
   import DeepLinks      from './docs/DeepLinks.svelte';
   import Marketplace    from './docs/Marketplace.svelte';
+  import Credits        from './docs/Credits.svelte';
   import Merula          from './docs/Merula.svelte';
 
   let { onClose, initialSection = 'getting-started' }: {
@@ -130,6 +131,7 @@
         { id: 'shortcuts',       label: 'Keyboard Shortcuts', icon: Keyboard       },
         { id: 'merula',           label: 'merula (Music)',      icon: Music4         },
         { id: 'statistics',      label: 'Statistics',         icon: BarChart2      },
+        { id: 'credits',         label: 'Credits',            icon: Scale          },
       ],
     },
     {
@@ -227,6 +229,7 @@
     'plugin-dev-api-groups': PluginDevApiGroups,
     'themes':                Themes,
     'marketplace':           Marketplace,
+    'credits':               Credits,
   };
 
   // ── Plugin docs (runtime) ────────────────────────────────────────────────────

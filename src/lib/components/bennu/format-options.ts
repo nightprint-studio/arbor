@@ -105,6 +105,7 @@ export const FORMAT_OPTIONS: FormatOption[] = [
 
   int('blank_lines', ['blank_lines_after_class_header', 'After the class header', 'Blank lines forced between a type’s opening brace and its first member. 0 leaves them as written.'], 0, 5),
   int('blank_lines', ['blank_lines_after_static_fields', 'After static fields', 'Blank lines forced between the last static field and the instance field after it. 0 leaves them as written.'], 0, 5),
+  int('blank_lines', ['blank_lines_around_injected_fields', 'Around injected fields', 'Blank lines forced where instance fields change between plain ones and injected ones (@Autowired, @Inject, @Resource, @Value, @PersistenceContext…), either way round. 0 leaves them as written.'], 0, 5),
 
   // ── Braces
   choice('braces', ['brace_type', 'Type declarations', 'class, interface, enum and record bodies.'], BRACE_CHOICES),
@@ -112,10 +113,20 @@ export const FORMAT_OPTIONS: FormatOption[] = [
   choice('braces', ['brace_block', 'Blocks', 'if, for, while, do, try, switch and synchronized blocks.'], BRACE_CHOICES),
   choice('braces', ['brace_continuation', 'else, catch, finally', 'Where else, catch, finally and the while of a do go relative to the closing brace.'], BRACE_CHOICES),
   bool('braces', ['force_braces', 'Always use braces', 'Add braces around the single-statement body of an if, else, for or while. The setting below does the same and can also remove them.']),
-  choice('braces', ['braces_single_statement', 'One-statement bodies', 'Braces around the body of an if, else, for or while that is a single statement. Removing them touches only a plain statement — never one with a comment, a declaration, or an if inside.'], [
+  choice('braces', ['braces_single_statement', 'One-statement if / else', 'Braces around the body of an if or else that is a single statement — and of a loop, unless loops have their own rule below. Removing them touches only a plain statement — never one with a comment, a declaration, or an if inside.'], [
     { value: 'preserve', label: 'Keep' },
     { value: 'add', label: 'Always braces' },
     { value: 'remove', label: 'No braces' },
+  ]),
+  choice('braces', ['braces_single_statement_loops', 'One-statement loops', 'Braces around the single-statement body of a for or while. Like if follows the setting above.'], [
+    { value: 'as_if', label: 'Like if' },
+    { value: 'preserve', label: 'Keep' },
+    { value: 'add', label: 'Always braces' },
+    { value: 'remove', label: 'No braces' },
+  ]),
+  choice('braces', ['lambda_single_statement', 'One-statement lambdas', 'A lambda whose block is one statement: x -> { return f(x); } becomes x -> f(x). Never an arrow case, a throw, or a block with a comment.'], [
+    { value: 'preserve', label: 'Keep' },
+    { value: 'expression', label: 'Expression' },
   ]),
   choice('braces', ['placement_single_statement', 'Body without braces', 'Where the statement of an if or loop without braces goes: beside its condition when it fits, or on the line below.'], [
     { value: 'preserve', label: 'Keep' },
@@ -147,7 +158,7 @@ export const FORMAT_OPTIONS: FormatOption[] = [
   bool('spacing', ['space_around_foreach_colon', 'Around for-each colon', 'for (a : b) rather than for (a: b).'], SPACING),
 
   // ── Wrapping
-  int('wrapping', ['line_width', 'Right margin', 'The width lines are wrapped to. 0 never wraps for width.'], 0, 400, { suffix: 'col' }),
+  int('wrapping', ['line_width', 'Right margin', 'The width lines are wrapped to — for the constructs below that are not set to Keep as written. 0 never wraps for width.'], 0, 400, { suffix: 'col' }),
   choice('wrapping', ['wrap_parameters', 'Parameters', 'The parameters of a method or constructor declaration.'], WRAP_CHOICES),
   choice('wrapping', ['wrap_arguments', 'Arguments', 'The arguments of a call or new.'], WRAP_CHOICES),
   choice('wrapping', ['wrap_chain', 'Call chains', 'A chain of .call()s, such as a stream pipeline.'], WRAP_CHOICES),

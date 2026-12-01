@@ -6,6 +6,7 @@
    * being typed is not yet wrong.
    */
   import Badge from '$lib/components/shared/ui/Badge.svelte';
+  import { listNav } from '$lib/components/shared/ui/list-nav';
   import Textarea from '$lib/components/shared/ui/Textarea.svelte';
   import EmptyState from '$lib/components/shared/ui/EmptyState.svelte';
   import Spinner from '$lib/components/shared/ui/Spinner.svelte';
@@ -37,7 +38,8 @@
 </script>
 
 <div class="qp-label">Queries in the project</div>
-<div class="qp-list" role="listbox" aria-label="Queries in the project">
+<!-- One Tab stop: ↑↓ walk the queries, Enter or Space picks the one focused. -->
+<div class="qp-list" role="listbox" aria-label="Queries in the project" use:listNav={{ selector: '[role=option]', roving: true, pageKeys: true }}>
   {#each groups as g (g.scope)}
     <div class="qp-group">{headings[g.scope]}</div>
     {#each g.items as q (q.index)}

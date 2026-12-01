@@ -44,7 +44,12 @@ Two impl slots:
   (`StaticKind::{Field, Method}`), behind the "Import static" intention. Filled by a **background sweep**
   started on the first question (project types, then the JDK, then libraries, read through
   `ClasspathIndex::members_unmemoized`), visible as it grows; the provider exposes it as
-  `static_import_choices`, ranked like `import_choices`. Replaced with the provider on every index build.
+  `static_import_choices`, ranked like `import_choices`. The project half follows edits
+  (`refresh_project_types` on a file patch, `forget_owners` for a type that went away); the classpath
+  half is replaced with the provider. Class-name candidates and static owners are filtered per reactor
+  module (`ClasspathIndex::is_hidden_fqn`, `IndexResolver::hides_project_type`) — and so are the
+  packages and classes `import a.b.|` offers (`ClassNameIndex::segments_under_where`) — so a library
+  or a class of a module the asking one does not depend on is not offered.
 - **`postfix`** — postfix templates beside the members after a dot: the receiver typed with the same
   inference, `bennu-java`'s catalogue asked at the module's language level (`CompletionOptions::level`),
   and each expansion made an item that replaces the whole expression and carries its import edits.

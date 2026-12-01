@@ -34,4 +34,5 @@ pub mod support;
 pub mod switching;
 pub mod throwing;
 pub mod typing;
+pub mod hygiene;
 pub mod prelude;

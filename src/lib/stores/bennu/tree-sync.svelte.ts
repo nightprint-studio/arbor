@@ -13,6 +13,7 @@
 import { listen } from '@tauri-apps/api/event';
 import { projectStore } from './project.svelte';
 import { treeExpansionStore } from './tree-expansion.svelte';
+import { bennuIndexStore } from './index.svelte';
 import { toastStore } from '$lib/feedback/stores/toasts.svelte';
 import { TREE_CHANGED, type TreeChanged } from '$lib/ipc/bennu/tree-watch';
 import { projectTree } from '$lib/ipc/bennu';
@@ -40,6 +41,9 @@ const NOTICE_MS = 8000;
 const RECONCILE_GAP_MS = 5000;
 /** Directories one reconciliation re-lists at most. */
 const RECONCILE_MAX_DIRS = 32;
+/** How long after a tree change the open files re-validate: past the backend watcher's longest wait
+ *  (`MAX_WAIT`, 4 s), so the index they re-read already has the change. */
+const INDEX_SETTLE_MS = 5000;
 
 interface ShownNotice { id: string; notice: StructureNotice; at: number }
 
@@ -48,6 +52,7 @@ function createBennuTreeSyncStore() {
   const shown = new Map<string, ShownNotice>();
   let reconcileAt = 0;
   let reconciling = false;
+  let indexSettleTimer: ReturnType<typeof setTimeout> | undefined;
 
   function onTreeChanged(payload: TreeChanged | undefined) {
     const root = payload?.root;
@@ -65,6 +70,15 @@ function createBennuTreeSyncStore() {
     // and the project is called something else, but nothing on screen was told. Re-read only the
     // model, never re-open.
     if (manifestChanged(payload)) void projectStore.refreshProjectInfo(root);
+    // Java files that came, went or moved behind the editor (a checkout, Imber, another tool) are
+    // re-indexed by the backend's own watcher, which tells nobody: the open files would keep their
+    // squiggles and usage counts, and the class list its old entries, until something else bumped
+    // them. Once that watcher has had its turn (it waits up to 4 s for a burst to settle), the open
+    // files re-validate and the class list is read again.
+    if (payload.rescan || (payload.structural && payload.paths.some((p) => /\.java$/i.test(p) || !p.includes('.')))) {
+      clearTimeout(indexSettleTimer);
+      indexSettleTimer = setTimeout(() => bennuIndexStore.noteIndexPatched(), INDEX_SETTLE_MS);
+    }
     const notice = structureNotice(payload);
     if (notice) queueNotice(root, notice);
   }

@@ -138,6 +138,7 @@ pub fn extract_variable(root: Node<'_>, source: &str, start: usize, end: usize) 
             placeholder: TYPE_PLACEHOLDER.to_string(),
             // `obj.setName(x);` may be `void`, and `var` cannot stand in for that.
             need: TypeNeed::Required,
+            local: true,
         })));
     }
 
@@ -171,6 +172,8 @@ pub fn extract_variable(root: Node<'_>, source: &str, start: usize, end: usize) 
             true => TypeNeed::RequiredOnceInferred,
             false => TypeNeed::Optional,
         },
+        // An extracted local: written as Code Style says once the type is known.
+        local: true,
     })))
 }
 
@@ -300,6 +303,7 @@ pub fn extract_constant(root: Node<'_>, source: &str, start: usize, end: usize) 
         // A FIELD is never `var`: the placeholder does not compile here in any Java
         // version, so a caller that cannot name the type must not apply this plan at all.
         need: TypeNeed::Required,
+        local: false,
     })))
 }
 

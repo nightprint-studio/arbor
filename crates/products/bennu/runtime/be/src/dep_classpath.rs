@@ -72,6 +72,8 @@ pub struct DepClasspath {
     /// cached in that state (see [`resolve_dep_classpath`]), so a later `mvn install` is picked up
     /// on the next open instead of being shadowed until a pom changes.
     pub partial: Option<String>,
+    /// Which of [`Self::jars`] each reactor module sees — see [`ResolvedList::modules`].
+    pub modules: ModuleJars,
 }
 
 /// What resolving the dependency tier produced. The three cases are genuinely different to the user,
@@ -125,14 +127,14 @@ pub fn resolve_dep_classpath(root: &Path, jdk_version: &str) -> DepOutcome {
             resolve_fresh(root, jdk_version)
         }
     };
-    let (jars, partial) = match load_entry(root, pom_mtime) {
-        Some(entry) => (entry.jars, entry.partial),
+    let (jars, partial, modules) = match load_entry(root, pom_mtime) {
+        Some(entry) => (entry.jars, entry.partial, entry.modules),
         None => match resolve() {
             Ok(fresh) => {
                 if fresh.cacheable {
                     save_entry(root, pom_mtime, &fresh);
                 }
-                (fresh.jars, fresh.partial)
+                (fresh.jars, fresh.partial, fresh.modules)
             }
             Err(reason) => return DepOutcome::Failed(reason),
         },
@@ -144,7 +146,7 @@ pub fn resolve_dep_classpath(root: &Path, jdk_version: &str) -> DepOutcome {
     let paths: Vec<PathBuf> = jars.iter().map(PathBuf::from).collect();
     let source: Box<dyn ClassSource> = Box::new(source_from_jars(&paths));
     let memo_path = memo_path_for(root, &jars);
-    DepOutcome::Resolved(DepClasspath { source, memo_path, jars, partial })
+    DepOutcome::Resolved(DepClasspath { source, memo_path, jars, partial, modules })
 }
 
 /// One resolve's result, as it is cached and as it is handed back.
@@ -170,6 +172,72 @@ pub(crate) struct ResolvedList {
     /// re-tried next time, which costs one spawn on a machine with no Maven and heals a transient
     /// one for free.
     pub cacheable: bool,
+    /// What each module of the build compiles against — see [`ModuleClasspath`]. Empty when the
+    /// resolver cannot tell: every module then sees every jar and every other module. A jar no module
+    /// claims is seen by all of them too.
+    pub modules: ModuleJars,
+}
+
+/// One module of a Maven reactor or Gradle build: which jars and which sibling modules its sources
+/// compile against.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ModuleClasspath {
+    /// The module, as `bennu_index::module_of` names the module of a file in it.
+    pub id: String,
+    /// Indices into the resolved jar list.
+    pub jars: Vec<usize>,
+    /// The ids of the modules whose classes it compiles against, itself not included.
+    pub sees: Vec<String>,
+}
+
+impl ModuleClasspath {
+    /// The module at `dir`, with `jars` (indices) and the sibling modules at `sees`.
+    pub(crate) fn of(dir: &Path, jars: Vec<usize>, sees: &[PathBuf]) -> Self {
+        Self {
+            id: bennu_index::prelude::module_id(dir),
+            jars,
+            sees: sees.iter().map(|d| bennu_index::prelude::module_id(d)).collect(),
+        }
+    }
+}
+
+/// Every module of the build.
+pub(crate) type ModuleJars = Vec<ModuleClasspath>;
+
+/// The direct read's per-module classpaths, keyed the way a source file's module is.
+fn module_jars_of(offline: &bennu_maven::prelude::Resolution) -> ModuleJars {
+    offline.module_jars.iter().map(|m| ModuleClasspath::of(&m.dir, m.jars.clone(), &m.modules)).collect()
+}
+
+/// Fold what Maven itself said each module compiles against into `modules`: a jar only Maven found
+/// then belongs to the modules that use it, instead of to every module. `jars` is the combined list
+/// the indices point into.
+fn merge_maven_modules(modules: &mut ModuleJars, jars: &[String], maven: &[bennu_classpath::prelude::MavenModuleClasspath]) {
+    for m in maven {
+        let id = bennu_index::prelude::module_id(&m.dir);
+        let at = match modules.iter().position(|x| x.id == id) {
+            Some(i) => i,
+            None => {
+                modules.push(ModuleClasspath { id, ..ModuleClasspath::default() });
+                modules.len() - 1
+            }
+        };
+        let entry = &mut modules[at];
+        for jar in &m.jars {
+            let jar = jar.display().to_string();
+            if let Some(i) = jars.iter().position(|j| *j == jar) {
+                if !entry.jars.contains(&i) {
+                    entry.jars.push(i);
+                }
+            }
+        }
+        for dir in &m.modules {
+            let sibling = bennu_index::prelude::module_id(dir);
+            if sibling != entry.id && !entry.sees.contains(&sibling) {
+                entry.sees.push(sibling);
+            }
+        }
+    }
 }
 
 /// Resolve from scratch: the direct read first, Maven only if it is not enough.
@@ -189,6 +257,7 @@ fn resolve_fresh(root: &Path, jdk_version: &str) -> Result<ResolvedList, String>
             jars: offline_jars,
             source: "offline",
             cacheable: true,
+            modules: module_jars_of(&offline),
             ..ResolvedList::default()
         });
     }
@@ -198,7 +267,7 @@ fn resolve_fresh(root: &Path, jdk_version: &str) -> Result<ResolvedList, String>
     let maven = resolve_via_maven(root, jdk_version);
     let mut jars = offline_jars;
     let mut source = "offline";
-    if let Ok((maven_jars, _)) = &maven {
+    if let Ok((maven_jars, _, _)) = &maven {
         source = if jars.is_empty() { "maven" } else { "union" };
         for jar in maven_jars {
             if !jars.contains(jar) {
@@ -246,7 +315,13 @@ fn resolve_fresh(root: &Path, jdk_version: &str) -> Result<ResolvedList, String>
     }
     // A resolve whose Maven leg failed is not a result, it is an interruption — see `cacheable`.
     let cacheable = maven.is_ok() || partial.is_none();
-    Ok(ResolvedList { jars, partial, missing_paths, source, cacheable })
+    // The direct read's jars lead the list, so its indices still hold; Maven's own per-module files
+    // then place what it added after them.
+    let mut modules = module_jars_of(&offline);
+    if let Ok((_, _, maven_modules)) = &maven {
+        merge_maven_modules(&mut modules, &jars, maven_modules);
+    }
+    Ok(ResolvedList { jars, partial, missing_paths, source, cacheable, modules })
 }
 
 /// Whether the dependency resolve may reach the network — `BennuConfig::maven_auto_download`.
@@ -400,7 +475,12 @@ pub(crate) fn is_stale(root: &Path) -> bool {
 /// Run Maven's `dependency:build-classpath` (offline, pointed at the project's JDK) and return the
 /// resolved jar paths as strings. `Err` carries a short user-facing reason — a "0 jars" state has to be
 /// diagnosable from the UI, not only from the process's stderr.
-fn resolve_via_maven(root: &Path, jdk_version: &str) -> Result<(Vec<String>, Option<String>), String> {
+/// The third part is Maven's per-module answer, empty for a single-module project.
+#[allow(clippy::type_complexity)]
+fn resolve_via_maven(
+    root: &Path,
+    jdk_version: &str,
+) -> Result<(Vec<String>, Option<String>, Vec<bennu_classpath::prelude::MavenModuleClasspath>), String> {
     let mut opts = MavenResolveOpts::default();
     // The one line that decides whether a missing jar is a warning or a download. The goal is the
     // same either way — only `-o` changes — so turning this off costs nothing but the network.
@@ -432,7 +512,7 @@ fn resolve_via_maven(root: &Path, jdk_version: &str) -> Result<(Vec<String>, Opt
             if let Some(reason) = &partial {
                 eprintln!("bennu-be: partial dependency classpath for {}: {reason}", root.display());
             }
-            Ok((cp.jars.iter().map(|p| p.display().to_string()).collect(), partial))
+            Ok((cp.jars.iter().map(|p| p.display().to_string()).collect(), partial, cp.modules))
         }
         Ok(cp) => {
             eprintln!(
@@ -561,7 +641,10 @@ pub(crate) fn clear_list_cache(root: &Path) {
 ///
 /// 3: an entry also records a stamp of the local-repository files it was resolved from
 /// ([`repo_stamp`]); one without it cannot say whether the repository moved under it.
-const RESOLVER_EPOCH: u64 = 3;
+///
+/// 4: an entry also records which jars each reactor module sees (`modules`); one without it would
+/// leave every module seeing every other module's libraries.
+const RESOLVER_EPOCH: u64 = 4;
 
 /// The freshness stamp for the whole project's poms: the **newest** `pom.xml` mtime under `root`.
 ///
@@ -643,6 +726,8 @@ pub(crate) struct CachedList {
     /// The sentence the resolve produced, when it was a partial one — kept so a cached open says
     /// the same thing the resolve did instead of going quiet about a half classpath.
     pub partial: Option<String>,
+    /// Which jars each reactor module sees — see [`ResolvedList::modules`].
+    pub modules: ModuleJars,
 }
 
 /// The files whose change makes a recorded jar list wrong without touching any pom of the project: each
@@ -757,7 +842,14 @@ fn load_entry_from(path: &Path, pom_mtime: u64) -> Option<CachedList> {
     Some(CachedList {
         jars: jars_of(&v),
         partial: v.get("partial").and_then(|p| p.as_str()).map(str::to_string),
+        modules: modules_of(&v),
     })
+}
+
+/// The `modules` of an entry. Empty when absent or malformed, which reads as "every module sees
+/// every jar and every other module".
+fn modules_of(entry: &serde_json::Value) -> ModuleJars {
+    entry.get("modules").and_then(|m| serde_json::from_value(m.clone()).ok()).unwrap_or_default()
 }
 
 /// The pure write of a cache FILE (path-injectable, best-effort).
@@ -773,6 +865,7 @@ fn save_entry_to(path: &Path, pom_mtime: u64, list: &ResolvedList) {
         "missing_paths": list.missing_paths,
         "partial": list.partial,
         "source": list.source,
+        "modules": list.modules,
     });
     if let Ok(bytes) = serde_json::to_vec(&value) {
         let _ = std::fs::write(path, bytes);
@@ -1008,6 +1101,7 @@ mod tests {
             missing_paths: vec![absent.display().to_string()],
             source: "offline",
             cacheable: true,
+            modules: Vec::new(),
         };
         save_entry_to(&path, 7, &list);
         // Still missing → the cache is still true, and the sentence survives with it.

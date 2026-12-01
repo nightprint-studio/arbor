@@ -60,7 +60,7 @@ fn no_caret_position_of_any_source_panics_a_block_layer() {
     for src in SOURCES {
         for (source, _) in variants(src) {
             for offset in (0..=source.len()).filter(|o| source.is_char_boundary(*o)) {
-                let _ = flc_derived::suggest(&source, offset);
+                let _ = flc_derived::suggest(&source, offset, &Default::default());
                 asked += 1;
             }
         }
@@ -72,7 +72,7 @@ fn no_caret_position_of_any_source_panics_a_block_layer() {
 fn an_offset_inside_a_character_is_turned_away_not_cut() {
     for src in SOURCES.iter().filter(|s| !s.is_ascii()) {
         for offset in (0..=src.len()).filter(|o| !src.is_char_boundary(*o)) {
-            assert!(flc_derived::suggest(src, offset).is_none());
+            assert!(flc_derived::suggest(src, offset, &Default::default()).is_none());
         }
     }
 }
@@ -90,7 +90,7 @@ fn every_prefix_of_every_object_method_name_leaves_a_file_that_parses() {
                             for indent in ["    ", "\t", ""] {
                                 let (text, offset) = typing(&source, &typed, indent);
                                 asked += 1;
-                                let Some(d) = flc_derived::suggest(&text, offset) else { continue };
+                                let Some(d) = flc_derived::suggest(&text, offset, &Default::default()) else { continue };
                                 offered += 1;
                                 assert!(!d.text.is_empty() && d.confidence > 0.0 && d.confidence <= 1.0);
                                 assert!(!d.text.ends_with(char::is_whitespace), "no trailing space in {:?}", d.text);
@@ -119,7 +119,7 @@ fn every_class_name_and_prefix_with_a_paren_offers_a_constructor_that_parses() {
                     let typed = format!("{modifier}{class}{paren}");
                     let (text, offset) = typing(&source, &typed, "    ");
                     asked += 1;
-                    if let Some(d) = flc_derived::suggest(&text, offset) {
+                    if let Some(d) = flc_derived::suggest(&text, offset, &Default::default()) {
                         offered += 1;
                         assert!(d.text.contains(&format!("{class}(")), "{:?}", d.text);
                         assert!(parses_clean(&applied(&text, offset, &d.text)), "constructor breaks:\n{}", d.text);
@@ -137,9 +137,9 @@ fn text_after_the_caret_or_a_wrong_name_gets_nothing() {
         for typed in ["toString() { return \"\"; }", "foo", "String toStringify", "int x = toString", "/* hashCode", "// equals"] {
             let (text, offset) = typing(src, typed, "    ");
             let cut = offset - 3.min(typed.len());
-            let _ = flc_derived::suggest(&text, cut);
+            let _ = flc_derived::suggest(&text, cut, &Default::default());
             if typed == "foo" || typed.starts_with("//") || typed.starts_with("/*") {
-                assert!(flc_derived::suggest(&text, offset).is_none(), "{typed:?} offered something");
+                assert!(flc_derived::suggest(&text, offset, &Default::default()).is_none(), "{typed:?} offered something");
             }
         }
     }
@@ -149,8 +149,8 @@ fn text_after_the_caret_or_a_wrong_name_gets_nothing() {
 fn the_same_input_gives_the_same_answer() {
     for src in SOURCES {
         let (text, offset) = typing(src, "public String toString(", "    ");
-        let a = flc_derived::suggest(&text, offset).map(|d| d.text);
-        let b = flc_derived::suggest(&text, offset).map(|d| d.text);
+        let a = flc_derived::suggest(&text, offset, &Default::default()).map(|d| d.text);
+        let b = flc_derived::suggest(&text, offset, &Default::default()).map(|d| d.text);
         assert_eq!(a, b);
     }
 }

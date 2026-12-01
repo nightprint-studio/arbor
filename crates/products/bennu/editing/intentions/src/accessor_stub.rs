@@ -81,11 +81,13 @@ pub fn accessor_name(field: &FieldSpec, which: Accessor) -> String {
 ///
 /// The first line is NOT indented: it lands where the caret already is, and whatever whitespace
 /// put the caret there is the indentation the reader chose.
-pub fn render_accessor(field: &FieldSpec, which: Accessor, indent: &str) -> String {
+pub fn render_accessor(field: &FieldSpec, which: Accessor, indent: &str, final_params: bool) -> String {
     let name = accessor_name(field, which);
     let statik = if field.is_static { "static " } else { "" };
     let ty = field.type_text.trim();
     let f = &field.name;
+    // Settings › Java › Code Style: a generated parameter is `final` when they are.
+    let fin = if final_params { "final " } else { "" };
     match which {
         Accessor::Get => format!(
             "public {statik}{ty} {name}() {{\n{indent}    return {f};\n{indent}}}"
@@ -93,14 +95,14 @@ pub fn render_accessor(field: &FieldSpec, which: Accessor, indent: &str) -> Stri
         // `this.` on the assignment, because the parameter shadows the field and the assignment
         // would otherwise be the parameter to itself — legal, silent, and wrong.
         Accessor::Set => format!(
-            "public {statik}void {name}({ty} {f}) {{\n{indent}    this.{f} = {f};\n{indent}}}"
+            "public {statik}void {name}({fin}{ty} {f}) {{\n{indent}    this.{f} = {f};\n{indent}}}"
         ),
         // Returns the object so calls chain — which is the whole of what makes it a wither rather
         // than a setter with a longer name. `static` never applies: there is no `this` to return.
         Accessor::With => {
             let owner = &field.owner;
             format!(
-                "public {owner} {name}({ty} {f}) {{\n{indent}    this.{f} = {f};\n{indent}    return this;\n{indent}}}"
+                "public {owner} {name}({fin}{ty} {f}) {{\n{indent}    this.{f} = {f};\n{indent}    return this;\n{indent}}}"
             )
         }
     }
@@ -191,7 +193,7 @@ mod tests {
     #[test]
     fn a_getter_returns_the_field() {
         assert_eq!(
-            render_accessor(&f("name", "String"), Accessor::Get, "    "),
+            render_accessor(&f("name", "String"), Accessor::Get, "    ", false),
             "public String getName() {\n        return name;\n    }"
         );
     }
@@ -201,7 +203,7 @@ mod tests {
     #[test]
     fn a_setter_qualifies_the_assignment() {
         assert_eq!(
-            render_accessor(&f("name", "String"), Accessor::Set, "    "),
+            render_accessor(&f("name", "String"), Accessor::Set, "    ", false),
             "public void setName(String name) {\n        this.name = name;\n    }"
         );
     }
@@ -210,7 +212,7 @@ mod tests {
     fn a_static_field_gets_a_static_accessor() {
         let mut field = f("count", "int");
         field.is_static = true;
-        assert!(render_accessor(&field, Accessor::Get, "").starts_with("public static int getCount()"));
+        assert!(render_accessor(&field, Accessor::Get, "", false).starts_with("public static int getCount()"));
     }
 
     /// A `final` field is assigned once, at construction — nothing to set and nothing to chain.
@@ -229,7 +231,7 @@ mod tests {
     fn a_wither_assigns_and_returns_the_object() {
         assert_eq!(accessor_name(&f("customer", "String"), Accessor::With), "withCustomer");
         assert_eq!(
-            render_accessor(&f("customer", "String"), Accessor::With, "    "),
+            render_accessor(&f("customer", "String"), Accessor::With, "    ", false),
             "public Order withCustomer(String customer) {\n        this.customer = customer;\n        return this;\n    }"
         );
     }
@@ -251,7 +253,17 @@ mod tests {
     /// A generic type is copied verbatim: the accessor should read like the declaration it is for.
     #[test]
     fn a_generic_type_is_written_as_declared() {
-        let g = render_accessor(&f("orders", "List<Order>"), Accessor::Get, "    ");
+        let g = render_accessor(&f("orders", "List<Order>"), Accessor::Get, "    ", false);
         assert!(g.starts_with("public List<Order> getOrders()"), "{g}");
+    }
+
+    /// The Code Style's `final` parameters reach the setter and the wither; a getter has none.
+    #[test]
+    fn final_parameters_follow_the_code_style() {
+        let set = render_accessor(&f("name", "String"), Accessor::Set, "    ", true);
+        assert!(set.starts_with("public void setName(final String name) {"), "{set}");
+        let with = render_accessor(&f("name", "String"), Accessor::With, "    ", true);
+        assert!(with.contains("withName(final String name)"), "{with}");
+        assert!(render_accessor(&f("name", "String"), Accessor::Get, "    ", true).starts_with("public String getName()"));
     }
 }

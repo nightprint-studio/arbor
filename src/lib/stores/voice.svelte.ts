@@ -24,7 +24,8 @@ import { createDownloadMeter, type DownloadStats } from '$lib/utils/download-pro
 import { transcribeDeadlineMs } from '$lib/utils/voice-format';
 
 /** Where a finished transcript goes: the composer's caret, or the voice overlay's request. */
-export type VoiceTarget = 'composer' | 'overlay';
+/** Where a transcript goes: the assistant's composer, the voice overlay, or Bennu's short command field. */
+export type VoiceTarget = 'composer' | 'overlay' | 'command';
 
 type TranscriptListener = (t: VoiceTranscript, target: VoiceTarget) => void;
 /** A piece of live text: `text` is everything heard so far in this dictation. */

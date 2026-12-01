@@ -635,6 +635,29 @@ pub(crate) fn use_user_layers(root: &str) {
     bennu_commands::words::use_glossary(&glossary);
 }
 
+/// What a window outside the editor sends: its project (or repository), the command, the window's own actions.
+#[derive(serde::Deserialize)]
+pub struct AnywhereArgs {
+    #[serde(default)]
+    pub root: String,
+    pub text: String,
+    #[serde(default)]
+    pub actions: Vec<bennu_commands::prelude::ActionItem>,
+}
+
+/// A command typed in the field any window opens (Corvus, Picus, …): everything but code — watches, sequences, questions
+/// about the project and its history, git in words, the manual, that window's actions.
+#[arbor_rpc::handler]
+fn bennu_command_anywhere(_ctx: &BennuState, args: AnywhereArgs) -> Result<Option<Reply>, String> {
+    if !args.root.is_empty() {
+        ensure_scanned(&args.root);
+    }
+    use_user_layers(&args.root);
+    let decls = decls_for(&args.root);
+    let habits = BeHabits::new(&args.root, "", "", 0);
+    Ok(bennu_commands::prelude::answer_outside(&decls, &args.text, &args.actions, &habits))
+}
+
 /// A command, read where it is typed.
 #[arbor_rpc::handler]
 fn bennu_command_run(_ctx: &BennuState, args: RunArgs) -> Result<Option<Reply>, String> {
@@ -652,7 +675,8 @@ fn bennu_command_run(_ctx: &BennuState, args: RunArgs) -> Result<Option<Reply>, 
     if !Arc::ptr_eq(&decls, &base) {
         Arc::make_mut(&mut templates).synthesize(&decls);
     }
-    let Some(mut reply) = answer_in(&decls, &templates, &args.source, offset, &args.text, &actions, &habits, Site::at(&args.file)) else { return Ok(None) };
+    let site = Site::at(&args.file).styled(crate::templates_facts::java_style_of_file(&args.file));
+    let Some(mut reply) = answer_in(&decls, &templates, &args.source, offset, &args.text, &actions, &habits, site) else { return Ok(None) };
     if let Outcome::Actions { hits, .. } = &reply.outcome {
         if hits.len() == 1 && hits[0].id.starts_with("generate-") && args.file.ends_with(".java") {
             if let Some(code) = generator_ghost(&args, &hits[0].id) {

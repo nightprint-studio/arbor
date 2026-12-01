@@ -355,7 +355,7 @@ fn sweep_file(
     let sites = sites(&tree, &source, stride);
 
     for (start, end) in sites {
-        for outcome in refactorings_at(&source, start, end) {
+        for outcome in refactorings_at(&source, start, end, &Default::default()) {
             let mut plan = match outcome {
                 Ok(plan) => plan,
                 Err(refusal) => {

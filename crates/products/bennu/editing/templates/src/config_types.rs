@@ -316,15 +316,10 @@ fn names_fields(entries: &Grouped<'_>) -> bool {
         })
 }
 
-/// `servers` → `server`, `entries` → `entry` — the element type of a list is named for one of them.
+/// `servers` → `server`, `entries` → `entry` — the element type of a list is named for one of them (`arbor-phrase`'s
+/// singular, on the key's last word).
 fn singular(key: &str) -> String {
-    if let Some(stem) = key.strip_suffix("ies").filter(|s| s.len() > 1) {
-        return format!("{stem}y");
-    }
-    match key.len() > 3 && key.ends_with('s') && !key.ends_with("ss") {
-        true => key[..key.len() - 1].to_string(),
-        false => key.to_string(),
-    }
+    arbor_phrase::prelude::singular_name(key).unwrap_or_else(|| key.to_string())
 }
 
 fn unique(name: String, around: &[String], siblings: &[ConfigType]) -> String {
@@ -363,6 +358,7 @@ mod tests {
         assert_eq!(singular("servers"), "server");
         assert_eq!(singular("entries"), "entry");
         assert_eq!(singular("address"), "address");
-        assert_eq!(singular("ids"), "ids");
+        // one rule for every crate: the element of a list `ids` is an `Id`
+        assert_eq!(singular("ids"), "id");
     }
 }

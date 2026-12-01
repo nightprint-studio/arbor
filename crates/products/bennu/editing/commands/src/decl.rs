@@ -84,7 +84,9 @@ pub fn subject_of(class: &str) -> Vec<String> {
 #[derive(Debug, Default, Clone)]
 pub struct Decls {
     /// By simple name; a nested type is also reachable as `Outer.Inner`.
-    pub classes: HashMap<String, Vec<Class>>,
+    /// Ordered by name, so whatever walks them ([`Decls::all`]) meets them in the same order every run: a command must not
+    /// answer one way today and another tomorrow because a hash map was seeded differently.
+    pub classes: std::collections::BTreeMap<String, Vec<Class>>,
     /// Lookups built once from the classes (every change resets them): a command reads every word against them.
     pub(crate) caches: Caches,
 }
@@ -93,6 +95,8 @@ pub struct Decls {
 pub(crate) struct Caches {
     pub(crate) constants: std::sync::OnceLock<ConstIndex>,
     pub(crate) vocabulary: std::sync::OnceLock<std::collections::HashSet<String>>,
+    /// The vocabulary by lemma: `uomo` → the project's words that are a form of it (see `fuzzy::by_lemma`).
+    pub(crate) lemmas: std::sync::OnceLock<HashMap<String, Vec<String>>>,
 }
 
 /// Every constant a value can be (enum constants, `static final` of a value type), found by the forms a word may take.

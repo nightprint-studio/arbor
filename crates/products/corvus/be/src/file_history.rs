@@ -103,6 +103,72 @@ fn file_commit_patch_by_path(state: &CorvusState, file: String, commit: String) 
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// The commits that added or removed `text` in `file` — `git log -S`, the "when did this appear" of a name:
+/// `quando è stato aggiunto il campo codiceFiscale`. Newest first; the oldest is where it came in.
+#[arbor_rpc::handler]
+fn pickaxe_by_path(state: &CorvusState, file: String, text: String, limit: Option<usize>) -> Result<Vec<LogEntry>, String> {
+    // what is searched is one argument glued to `-S`, so it can never be read as an option of its own; a newline
+    // would end it, and git searches one line's worth anyway
+    let text = text.trim();
+    if text.is_empty() || text.contains(['\n', '\r', '\0']) {
+        return Err("say what to look for".into());
+    }
+    let tab = tab_for(state, &file)?;
+    let workdir = repo_path(state, &tab)?;
+    let rel = relative_to(&workdir, &file);
+    let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let output = git(state)
+        .command()
+        .current_dir(&workdir)
+        .args(["log", "--no-color", &format!("-n{limit}"), &format!("--format={HEADER_FORMAT}"), &format!("-S{text}"), "--"])
+        .arg(&rel)
+        .output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    Ok(parse_line_log(&String::from_utf8_lossy(&output.stdout))
+        .into_iter()
+        .map(|e| LogEntry { commit: e.commit, short: e.short, author: e.author, date: e.date, summary: e.summary })
+        .collect())
+}
+
+/// How `file` differs from its version on `rev` (a branch, a tag, a commit) — `git diff <rev> -- file`, the saved file
+/// against the other one: `confronta questo file con develop`. Empty when they are the same.
+#[arbor_rpc::handler]
+fn file_diff_with_ref_by_path(state: &CorvusState, file: String, rev: String) -> Result<String, String> {
+    let rev = valid_rev(&rev)?;
+    let tab = tab_for(state, &file)?;
+    let workdir = repo_path(state, &tab)?;
+    let rel = relative_to(&workdir, &file);
+    let output = git(state)
+        .command()
+        .current_dir(&workdir)
+        .args(["diff", "--no-color", rev, "--"])
+        .arg(&rel)
+        .output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// A revision as a branch, tag or commit names it — never something git would read as an option (`-…`) or as two
+/// arguments.
+fn valid_rev(rev: &str) -> Result<&str, String> {
+    let rev = rev.trim();
+    let fine = !rev.is_empty()
+        && !rev.starts_with('-')
+        && !rev.contains("..")
+        && rev.chars().all(|c| c.is_alphanumeric() || matches!(c, '/' | '_' | '-' | '.' | '~' | '^' | '@'));
+    if fine {
+        Ok(rev)
+    } else {
+        Err(format!("'{rev}' is not a branch, tag or commit"))
+    }
+}
+
 /// Record separator (U+0001) opens each commit; unit separator (U+001F) splits its fields.
 /// Control characters, because a subject line can contain anything printable.
 const HEADER_FORMAT: &str = "%x01%H%x1f%an%x1f%at%x1f%s";
@@ -156,6 +222,17 @@ mod tests {
         let entries = parse_line_log(out);
         assert_eq!(entries[0].summary, "fix: handle \"quotes\" & ünïcode");
         assert_eq!(entries[0].patch, "");
+    }
+
+    #[test]
+    fn a_revision_never_reads_as_an_option() {
+        assert_eq!(valid_rev(" develop "), Ok("develop"));
+        assert_eq!(valid_rev("origin/feature/ordini"), Ok("origin/feature/ordini"));
+        assert_eq!(valid_rev("HEAD~2"), Ok("HEAD~2"));
+        assert!(valid_rev("--output=x").is_err());
+        assert!(valid_rev("main other").is_err());
+        assert!(valid_rev("a..b").is_err());
+        assert!(valid_rev("").is_err());
     }
 
     #[test]

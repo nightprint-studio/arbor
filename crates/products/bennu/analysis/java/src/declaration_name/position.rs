@@ -63,13 +63,20 @@ pub(super) fn declared_type(tokens: &[Token], source: &str) -> Option<(usize, De
     if !names_a_type {
         return None;
     }
-    let prev = skip_modifiers(tokens, source, first).checked_sub(1)?;
+    let modifiers_start = skip_modifiers(tokens, source, first);
+    let prev = modifiers_start.checked_sub(1)?;
     let declares = match tokens[prev].kind {
         Kind::Punct(b'{' | b'}' | b';' | b':') => starts_statement_or_member(tokens, source, prev),
         Kind::Punct(b'(' | b',') => starts_parameter(tokens, source, prev),
         _ => None,
     };
-    declares.map(|kind| (tokens[first].start, kind))
+    // `static final` makes a field a constant, named by the constants' rule (`LOGGER`, not `logger`).
+    let has = |word: &str| tokens[modifiers_start..first].iter().any(|t| t.kind == Kind::Word && text(source, t) == word);
+    let constant = has("static") && has("final");
+    declares.map(|kind| {
+        let kind = if kind == DeclarationKind::Field && constant { DeclarationKind::Constant } else { kind };
+        (tokens[first].start, kind)
+    })
 }
 
 /// `index`, moved back over the modifiers and annotations that end there.
@@ -122,6 +129,8 @@ fn starts_statement_or_member(tokens: &[Token], source: &str, prev: usize) -> Op
             }
             let header = header_of(tokens, open);
             let in_switch = has_top_level_word(tokens, source, header.clone(), "switch");
+            // An interface's fields are `static final` whether written or not.
+            let in_interface = has_top_level_word(tokens, source, header.clone(), "interface");
             // `case 1: Order |` declares; after any other `:` (a ternary, a label) nothing does.
             if is(tokens, prev, b':') {
                 return in_switch.then_some(DeclarationKind::Local);
@@ -134,7 +143,11 @@ fn starts_statement_or_member(tokens: &[Token], source: &str, prev: usize) -> Op
             if has_top_level_word(tokens, source, header, "enum") && !after_semicolon {
                 return None;
             }
-            Some(if opens_type_body(tokens, source, open) { DeclarationKind::Field } else { DeclarationKind::Local })
+            Some(match (opens_type_body(tokens, source, open), in_interface) {
+                (true, true) => DeclarationKind::Constant,
+                (true, false) => DeclarationKind::Field,
+                (false, _) => DeclarationKind::Local,
+            })
         }
         _ => None,
     }

@@ -596,10 +596,12 @@ fn bennu_write_file(_ctx: &BennuState, args: WriteFileArgs) -> Result<WriteResul
     // presses Ctrl+S would otherwise only ever see parse errors.
     crate::lsp_route::did_save(&args.file, &args.text);
 
-    // And tell the framework model the tree moved. It is built from a walk of the project, so it
-    // cannot see an unsaved buffer — a write is the only moment its answers can go stale. Coalesced
-    // onto a background worker; a rename touching four hundred files rebuilds it once.
-    crate::frameworks::FrameworkService::global().schedule_refresh(&args.file);
+    // And tell the index and the framework model the file changed (`patch_files` does both). The
+    // editor also sends its buffer for a save it makes, but a write from anywhere else — Imber's
+    // edits, a tool — has no buffer behind it, and its class stayed unknown to completion, imports
+    // and usages until the file watcher caught up (or never, with it off). Coalesced where it costs:
+    // a rename touching four hundred files rebuilds the framework model once.
+    crate::index_service::IndexService::global().patch_files(&[(args.file.clone(), Some(args.text.clone()))]);
 
     Ok(result)
 }
@@ -648,6 +650,11 @@ fn bennu_rename_path(_ctx: &BennuState, args: RenamePathArgs) -> Result<RenamePa
     rename_path(Path::new(&args.file), Path::new(&args.new_path))
         .map_err(|e| -> String { e.into() })?;
     crate::history::on_rename(&args.root, &args.file, &args.new_path);
+    // The index follows the file whoever moved it — the editor also says so, Imber and other callers
+    // do not: the old path is gone, the new one holds what the old one did.
+    // Lossy: `None` would tell the index the file is gone, and a Cp1252 source is not valid UTF-8.
+    let moved_text = std::fs::read(&args.new_path).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+    crate::index_service::IndexService::global().patch_files(&[(args.file.clone(), None), (args.new_path.clone(), moved_text)]);
     Ok(RenamePathResult { new_path: args.new_path, edits })
 }
 
@@ -692,8 +699,18 @@ fn bennu_move_to_package(_ctx: &BennuState, args: MoveToPackageArgs) -> Result<M
     }
     std::fs::create_dir_all(&target_dir).map_err(|e| format!("create target dir: {e}"))?;
     std::fs::rename(src_path, &target).map_err(|e| format!("move file: {e}"))?;
+    let new_path = target.to_string_lossy().replace('\\', "/");
+    let old_path = args.file.replace('\\', "/");
+    let index = crate::index_service::IndexService::global();
+    // Local History follows it like any rename: without it the file's revisions stayed behind at a
+    // path that no longer exists, and the move itself was nowhere.
+    if let Some(root) = index.root_for_file(&old_path) {
+        crate::history::on_rename(&root, &old_path, &new_path);
+    }
+    // The index follows the move (the old path is gone, the new one holds `source`) — see `bennu_rename_path`.
+    index.patch_files(&[(old_path, None), (new_path.clone(), Some(args.source.clone()))]);
 
-    Ok(MoveResult { new_path: target.to_string_lossy().replace('\\', "/") })
+    Ok(MoveResult { new_path })
 }
 
 /// The project's classpath type names, as the Spring extension's [`ClassNameSource`].

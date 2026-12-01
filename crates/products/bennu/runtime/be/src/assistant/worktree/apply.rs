@@ -215,5 +215,21 @@ pub(super) fn execute(meta: &Meta, gathered: &Gathered) -> Result<usize, String>
             crate::history::on_write(&meta.real_root, &target.to_string_lossy(), before, &Default::default());
         }
     }
+    // And the index (with the framework model) learns of every file the apply touched, as one batch:
+    // what was written, what was added, what was deleted.
+    let touched: Vec<(String, Option<String>)> = plan
+        .changes
+        .iter()
+        .map(|c| {
+            let target = real_path(meta, &c.rel);
+            // Lossy, never `None` for a file that is there: `None` tells the index the file is GONE,
+            // and a legacy Cp1252 source is not valid UTF-8.
+            let text = (c.kind != ChangeKind::Deleted)
+                .then(|| fs::read(&target).ok().map(|b| String::from_utf8_lossy(&b).into_owned()))
+                .flatten();
+            (target.to_string_lossy().replace('\\', "/"), text)
+        })
+        .collect();
+    crate::index_service::IndexService::global().patch_files(&touched);
     Ok(plan.changes.len())
 }

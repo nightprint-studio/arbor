@@ -244,7 +244,7 @@ mod tests {
 
     #[test]
     fn every_entry_the_code_asks_for_is_in_the_catalog() {
-        let sources: [&str; 7] = [include_str!("compose.rs"), include_str!("expr.rs"), include_str!("sort.rs"), include_str!("jpa.rs"), include_str!("templates/read.rs"), include_str!("templates/mod.rs"), include_str!("habits.rs")];
+        let sources: [&str; 10] = [include_str!("compose.rs"), include_str!("expr/mod.rs"), include_str!("expr/binder/fill.rs"), include_str!("expr/builder.rs"), include_str!("expr/values.rs"), include_str!("sort.rs"), include_str!("jpa/method.rs"), include_str!("templates/read/answer.rs"), include_str!("templates/mod.rs"), include_str!("habits.rs")];
         let mut asked = 0;
         for src in sources {
             for (i, _) in src.match_indices("render(\"").chain(src.match_indices(".get(\"")) {

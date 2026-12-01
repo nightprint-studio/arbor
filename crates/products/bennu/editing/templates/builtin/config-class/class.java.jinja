@@ -35,7 +35,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 {{ type.indent }}        return {{ field.name }};
 {{ type.indent }}    }
 
-{{ type.indent }}    public void set{{ field.pascal }}({{ field.type_name }} {{ field.name }}) {
+{{ type.indent }}    public void set{{ field.pascal }}({{ style.param(field.type_name) }} {{ field.name }}) {
 {{ type.indent }}        this.{{ field.name }} = {{ field.name }};
 {{ type.indent }}    }
 {% endfor %}

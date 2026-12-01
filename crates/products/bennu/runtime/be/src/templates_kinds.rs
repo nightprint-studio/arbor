@@ -11,7 +11,7 @@ use bennu_lsp::prelude::parse_snippet;
 use bennu_proto::prelude::SnippetStop;
 use bennu_templates::prelude::{
     insert_members, render_code, render_with, ClassTemplateContext, ConfigPropertiesContext, ConfigProperty,
-    Directives, LiveContext, NewFileContext, PostfixApplicability, PostfixTemplateContext, Template,
+    Directives, EntityContext, EntityFieldContext, LiveContext, NewFileContext, PostfixApplicability, PostfixTemplateContext, Template,
 };
 
 use crate::frameworks::FrameworkService;
@@ -135,6 +135,56 @@ pub(crate) fn config_properties(args: &RenderArgs, template: &Template) -> Resul
     let context = ConfigPropertiesContext::new(&prefix, &class.name, &class.fqn, properties);
     let text = render_with(&template.text, &context, &facts, args.parameters.as_ref())?;
     Ok(Rendered::text(&template.name, text, notes))
+}
+
+/// An entity for a database table, written into `directory`.
+///
+/// Its whole context comes as `parameters`, laid over a sample: Generate entity in Picus decides every
+/// column's type, annotation and association, the constructors JPA needs and the imports, and sends them —
+/// the template only lays them out. Without parameters the sample itself is rendered, so Settings ›
+/// Templates has an entity to preview.
+pub(crate) fn entity(args: &RenderArgs, template: &Template) -> Result<Rendered, String> {
+    let directory = args.directory.as_deref().unwrap_or(&args.root).trim_end_matches(['/', '\\']);
+    let context = sample_entity(args.name.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Customer"));
+    let parameters = args.parameters.as_ref();
+    let facts = facts_at(&args.root, &joined(directory, &format!("{}.java", context.name)));
+    let output = render_code(&template.text, &context, &facts, parameters)?;
+    let file_name = match Directives::read(&template.text).get("file") {
+        Some(pattern) => render_with(pattern, &context, &facts, parameters)?.trim().to_string(),
+        None => format!("{}.java", context.name),
+    };
+    ensure_relative_name(&file_name)?;
+    let path = joined(directory, &file_name);
+    let text = with_imports(&path, output.text, &output.imports);
+    Ok(Rendered::file(&template.name, text, path, Vec::new()))
+}
+
+/// A small entity with an id, two columns and its accessors written — what an entity template previews on.
+fn sample_entity(name: &str) -> EntityContext {
+    let field = |field: &str, pascal: &str, type_name: &str, column: &str, annotations: &[&str], id: bool| EntityFieldContext {
+        name: field.to_string(),
+        pascal: pascal.to_string(),
+        type_name: type_name.to_string(),
+        annotations: annotations.iter().map(|a| a.to_string()).collect(),
+        column: column.to_string(),
+        id,
+        ..EntityFieldContext::default()
+    };
+    let table = bennu_templates::prelude::snake(name);
+    EntityContext {
+        name: name.to_string(),
+        package: "com.example.model".to_string(),
+        imports: ["Column", "Entity", "Id", "Table"].iter().map(|n| format!("jakarta.persistence.{n}")).collect(),
+        annotations: vec!["@Entity".to_string(), format!("@Table(name = \"{table}\")")],
+        fields: vec![
+            field("id", "Id", "Long", "id", &["@Id", "@Column(name = \"id\")"], true),
+            field("fullName", "FullName", "String", "full_name", &["@Column(name = \"full_name\", nullable = false, length = 120)"], false),
+            field("email", "Email", "String", "email", &["@Column(name = \"email\")"], false),
+        ],
+        table,
+        ..EntityContext::default()
+    }
+    .dated()
 }
 
 /// An abbreviation, as it would expand in the file it is typed in.

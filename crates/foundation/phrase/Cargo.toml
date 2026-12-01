@@ -1,0 +1,17 @@
+[package]
+name         = "arbor-phrase"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+description  = "Deterministic reading of Italian and English requests: tokens with their lemmas, numbers and dates in words, comparisons, and a query frame (what to find, filtered how, grouped, ordered, cut) that a host binds to its own model — a schema, a codebase, a repository. No model, no network: rules, a lexicon, and refusal over guesswork."
+
+[dependencies]
+# The query frame crosses an IPC seam to frontends that show what was understood.
+serde = { workspace = true }
+# The embedded Morph-it! and AGID lexicons are gzip (data/README.md); already a workspace dependency.
+flate2 = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -29,21 +29,29 @@ pub fn module_alias_key(module: &str, binary: &str) -> String {
 }
 
 /// A directory, written the one way index time and validation time can both reach: forward
-/// slashes, and case-folded on Windows where `C:\proj` and `c:\proj` are the same place.
-fn module_id(dir: &Path) -> String {
+/// slashes, and case-folded on Windows where `C:\proj` and `c:\proj` are the same place. Public so a
+/// module's directory known from elsewhere (a reactor's pom list) is keyed exactly as [`module_of`]
+/// keys a file of it.
+pub fn module_id(dir: &Path) -> String {
     let s = dir.to_string_lossy().replace('\\', "/");
     if cfg!(windows) { s.to_lowercase() } else { s }
 }
 
-/// The module `file` belongs to: its nearest ancestor directory holding a `pom.xml`, as a
-/// [`module_id`]. `None` for a file under no pom — it then simply has no module of its own.
+/// The module `file` belongs to: its nearest ancestor directory holding a build file (`pom.xml`,
+/// `build.gradle`, `build.gradle.kts`), as a [`module_id`]. `None` for a file under none — it
+/// then simply has no module of its own.
 ///
 /// One `stat` per directory on the way up; use a [`ModuleCache`] when asking for many files.
 pub fn module_of(file: &Path) -> Option<String> {
     file.parent()?
         .ancestors()
-        .find(|dir| dir.join("pom.xml").is_file())
+        .find(|dir| is_module_dir(dir))
         .map(module_id)
+}
+
+/// Whether `dir` is a module of a Maven or Gradle build: it holds the build file that declares one.
+pub fn is_module_dir(dir: &Path) -> bool {
+    ["pom.xml", "build.gradle", "build.gradle.kts"].iter().any(|f| dir.join(f).is_file())
 }
 
 /// [`module_of`] for a whole project's files: remembers each directory's answer, so a few thousand
@@ -66,13 +74,13 @@ impl ModuleCache {
                 break;
             }
             walked.push(dir);
-            if dir.join("pom.xml").is_file() {
+            if is_module_dir(dir) {
                 answer = Some(module_id(dir));
                 break;
             }
         }
         // Every directory walked past resolves to the same module as the one that stopped the walk —
-        // a directory is in the module of its nearest pom-bearing ancestor, itself included.
+        // a directory is in the module of its nearest ancestor with a build file, itself included.
         for dir in walked {
             dirs.insert(dir.to_path_buf(), answer.clone());
         }

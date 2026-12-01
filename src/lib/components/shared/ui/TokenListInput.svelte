@@ -143,7 +143,9 @@
     <p class="tl-empty">{emptyMessage}</p>
   {:else}
     <ul class="tl-rows">
-      {#each values as value (value)}
+      <!-- Keyed by position, not by value: a list that arrives with a repeated entry (a hand-edited
+           config) must still render — a duplicate key would take the whole page down with it. -->
+      {#each values as value, i (i)}
         {@const st = status?.(value) ?? null}
         <li class="tl-row">
           <code class="tl-value">{value}</code>

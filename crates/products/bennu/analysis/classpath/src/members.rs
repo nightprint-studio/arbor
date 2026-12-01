@@ -293,6 +293,30 @@ pub trait MemberIndex {
     fn constant_value(&self, _binary_name: &str, _field: &str) -> Option<String> {
         None
     }
+
+    /// Per constant of the enum `binary_name`, the strings it is built with (`A("Alpha", "FS11")`) — see
+    /// [`crate::enum_values`]. Default empty: "not known".
+    fn enum_values(&self, _binary_name: &str) -> Vec<(String, Vec<String>)> {
+        Vec::new()
+    }
+
+    /// Whether lookups are narrowed to the dependencies of the module being resolved in right now
+    /// (see `bennu_query`'s module scope). Default `false`: an index that does not scope by module.
+    fn module_scoped(&self) -> bool {
+        false
+    }
+
+    /// The dependency jar, by position, that answers for `binary_name` when **no** module is in
+    /// scope — the copy a caller memoizing an unscoped answer would have read. `None` for a class
+    /// every module sees (the JDK's, a project's, or anything when the index does not scope).
+    fn gating_jar(&self, _binary_name: &str) -> Option<usize> {
+        None
+    }
+
+    /// Whether the module being resolved in sees dependency jar `jar` (a [`Self::gating_jar`]).
+    fn sees_jar(&self, _jar: usize) -> bool {
+        true
+    }
 }
 
 /// Adapt any [`ClassSource`](crate::source::ClassSource) into a [`MemberIndex`]: the
@@ -331,6 +355,10 @@ impl<S: crate::source::ClassSource> MemberIndex for SourceMemberIndex<S> {
 
     fn constant_value(&self, binary_name: &str, field: &str) -> Option<String> {
         crate::constants::field_constant_of(&self.source, binary_name, field)
+    }
+
+    fn enum_values(&self, binary_name: &str) -> Vec<(String, Vec<String>)> {
+        crate::enum_values::enum_constant_strings_of(&self.source, binary_name)
     }
 
     fn members_of(&self, binary_name: &str) -> Option<ClassMembers> {

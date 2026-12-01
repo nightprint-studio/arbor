@@ -57,6 +57,9 @@ pub struct NewParameter {
     /// Which overload is meant, when the caret is on a call and several declarations take that many
     /// arguments: an index into [`AddParameterPlan::overloads`]. `None` asks the plan to list them.
     pub overload: Option<usize>,
+    /// Declare it `final` — the *Final generated params and locals* code style. Only where the
+    /// declaration has a body: on an abstract or interface method the modifier means nothing.
+    pub final_modifier: bool,
 }
 
 /// Where the caret's call stands in relation to the parameter being added.
@@ -105,6 +108,8 @@ struct DeclSite {
     /// The byte of the declaration's closing `)`.
     close: usize,
     varargs: bool,
+    /// It has a body — `final` on a parameter of an abstract or interface method says nothing.
+    has_body: bool,
     /// Every name a new parameter would collide with: the parameters and the locals of the body.
     taken: HashSet<String>,
 }
@@ -169,7 +174,30 @@ pub fn is_type_text(text: &str) -> bool {
             _ => return false,
         }
     }
-    depth == 0 && last_ident && !t.starts_with('.') && !t.ends_with('.')
+    depth == 0 && last_ident && !t.starts_with('.') && !t.ends_with('.') && !splits_two_names(t)
+}
+
+/// Whether a space outside every `<…>` separates two names — `a b` is two words, not a type. Inside
+/// the brackets a space is legal (`Map<K, V>`, `? extends T`).
+fn splits_two_names(t: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let chars: Vec<char> = t.chars().collect();
+    let mut depth = 0i32;
+    for (i, &c) in chars.iter().enumerate() {
+        match c {
+            '<' => depth += 1,
+            '>' => depth -= 1,
+            ' ' if depth == 0 => {
+                let before = chars[..i].iter().rev().find(|c| **c != ' ');
+                let after = chars[i + 1..].iter().find(|c| **c != ' ');
+                if before.is_some_and(|c| word(*c)) && after.is_some_and(|c| word(*c)) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn is_identifier(text: &str) -> bool {
@@ -296,7 +324,9 @@ pub fn add_parameter_plan(
 
     if blocked.is_none() {
         for s in &matched {
-            let (at, text) = declaration_insertion(s, insert, &decl_text);
+            let written =
+                if param.final_modifier && s.has_body { format!("final {decl_text}") } else { decl_text.clone() };
+            let (at, text) = declaration_insertion(s, insert, &written);
             edits.push(insertion(&s.file, at, text, EditReason::Declaration, false));
             // The Javadoc names its parameters in order; the new one is documented where it now sits.
             let doc = text_of(&s.file, file, source, java_files)
@@ -722,6 +752,7 @@ fn read_sites(owner: &str, file: &str, text: &str, spans: &[(usize, usize)]) -> 
             params: infos,
             close: params.end_byte().saturating_sub(1),
             varargs,
+            has_body: method.child_by_field_name("body").is_some(),
             taken,
         });
     }
@@ -817,6 +848,7 @@ mod tests {
             default_value: default.to_string(),
             before: None,
             overload: None,
+            final_modifier: false,
         }
     }
 
@@ -1034,6 +1066,38 @@ mod tests {
     }
 
     #[test]
+    fn the_final_style_marks_the_new_parameter_where_there_is_a_body() {
+        // One file each: the test resolver records no supertypes, so an implementor and its
+        // interface are not one family here — what is under test is only where `final` goes.
+        let square = "package p;\npublic class Sq {\n  public int area(int scale) { return scale; }\n  int use() { return area(2); }\n}\n";
+        let mut p = param("long", "extra", "0");
+        p.final_modifier = true;
+        let files = [("Sq.java", square)];
+        let at = square.find("area(int").unwrap() + 1;
+        let plan = plan_with(&files, "Sq.java", at, &p, Anchor::Caret).expect("a plan");
+        assert!(plan.plan.blocked.is_none(), "{:?}", plan.plan.blocked);
+        let out = applied(&files, &plan);
+        assert!(out["Sq.java"].contains("area(int scale, final long extra)"), "{}", out["Sq.java"]);
+        assert!(out["Sq.java"].contains("area(2, 0)"), "{}", out["Sq.java"]);
+
+        // An interface's abstract declaration takes it plain: `final` there says nothing.
+        let shape = "package p;\npublic interface Shape { int area(int scale); }\n";
+        let files = [("Shape.java", shape)];
+        let at = shape.find("area(int").unwrap() + 1;
+        let plan = plan_with(&files, "Shape.java", at, &p, Anchor::Caret).expect("a plan");
+        assert!(plan.plan.blocked.is_none(), "{:?}", plan.plan.blocked);
+        assert!(applied(&files, &plan)["Shape.java"].contains("area(int scale, long extra);"));
+    }
+
+    #[test]
+    fn without_the_final_style_the_parameter_is_written_plain() {
+        let files = [("A.java", A)];
+        let at = A.find("total(int").unwrap() + 1;
+        let plan = plan_with(&files, "A.java", at, &param("long", "b", "0"), Anchor::Caret).expect("a plan");
+        assert!(applied(&files, &plan)["A.java"].contains("int total(int a, long b)"));
+    }
+
+    #[test]
     fn a_parameter_goes_in_the_middle_and_its_javadoc_follows() {
         let src = "package p;\npublic class A {\n  /**\n   * Adds.\n   * @param a the a\n   * @param b the b\n   * @return sum\n   */\n  int add(int a, int b) { return a + b; }\n  int use() { return add(1, 2); }\n}\n";
         let files = [("A.java", src)];
@@ -1121,7 +1185,8 @@ mod tests {
         for ok in ["int", "String", "List<String>", "Map<String, List<Integer>>", "int[]", "java.util.Map.Entry<K, V>"] {
             assert!(is_type_text(ok), "{ok}");
         }
-        for bad in ["", "a b c)", "List<", ">x", "1+1;", "."] {
+        assert!(is_type_text("Map<String, ? extends Number>"), "a space inside the brackets is fine");
+        for bad in ["", "a b c)", "a b", "List<", ">x", "1+1;", "."] {
             assert!(!is_type_text(bad), "{bad}");
         }
     }

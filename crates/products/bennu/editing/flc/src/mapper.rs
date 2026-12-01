@@ -162,14 +162,9 @@ pub struct Prop {
 
 /// Lower case, no `_`/`-`, plural folded to singular: the form two spellings of one name share.
 pub fn stem(name: &str) -> String {
-    let n: String = name.chars().filter(|c| *c != '_' && *c != '-').flat_map(char::to_lowercase).collect();
-    if let Some(base) = n.strip_suffix("ies").filter(|b| !b.is_empty()) {
-        format!("{base}y")
-    } else if n.len() > 3 && n.ends_with('s') && !n.ends_with("ss") {
-        n[..n.len() - 1].to_string()
-    } else {
-        n
-    }
+    // the singular is `arbor-phrase`'s, on the name's last word: `customerOrders` → `customerOrder`
+    let one = arbor_phrase::prelude::singular_name(name).unwrap_or_else(|| name.to_string());
+    one.chars().filter(|c| *c != '_' && *c != '-').flat_map(char::to_lowercase).collect()
 }
 
 /// Drops a role suffix so `CustomerDto` and `CustomerEntity` both read `customer`.

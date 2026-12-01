@@ -30,6 +30,7 @@
 //! The body is `throw new UnsupportedOperationException`, which is the one body that compiles for
 //! every return type — including `void` — and fails loudly rather than returning a plausible `null`.
 
+use bennu_java::prelude::JavaCodeStyle;
 use tree_sitter::Node;
 
 use crate::plan::{EditSelection, Outcome, Plan, RefactorEdit, Refusal};
@@ -71,16 +72,18 @@ impl CallTypes for NoTypes {
 /// `[start, end)` is the diagnostic's span — the call's *name*. A caret works too: pass it as an
 /// empty range.
 pub fn create_method(root: Node<'_>, source: &str, start: usize, end: usize) -> Outcome {
-    create_method_with(root, source, start, end, &NoTypes)
+    create_method_with(root, source, start, end, &NoTypes, &JavaCodeStyle::default())
 }
 
-/// [`create_method`], with the types a resolver can add — see [`CallTypes`].
+/// [`create_method`], with the types a resolver can add — see [`CallTypes`] — and the parameters
+/// written as the code `style` says.
 pub fn create_method_with(
     root: Node<'_>,
     source: &str,
     start: usize,
     end: usize,
     types: &dyn CallTypes,
+    style: &JavaCodeStyle,
 ) -> Outcome {
     let (id, label) = ID;
     let at = node_at(root, start)?;
@@ -119,7 +122,7 @@ pub fn create_method_with(
         is_static: is_static(&method, source),
         name,
     };
-    Some(Ok(stub_below(&method, source, &request)))
+    Some(Ok(stub_below(&method, source, &request, style)))
 }
 
 /// The plan that writes `call`'s stub just below `method` — one placement and one stub for every
@@ -128,11 +131,11 @@ pub fn create_method_with(
 /// The caret lands just inside the body, and the body's placeholder statement is selected, the way
 /// IntelliJ leaves it: the stub's body is the only line the user has to replace, and with it
 /// selected the first keystroke does.
-fn stub_below(method: &Node<'_>, source: &str, call: &LocalCall) -> Plan {
+fn stub_below(method: &Node<'_>, source: &str, call: &LocalCall, style: &JavaCodeStyle) -> Plan {
     let (id, _) = ID;
     let indent = indent_at(source, method.start_byte());
     let nl = newline(source);
-    let text = format!("{nl}{nl}{indent}{}", call.render(&indent, nl));
+    let text = format!("{nl}{nl}{indent}{}", call.render(&indent, nl, style));
     let insert_at = method.end_byte();
     // Just past the body's `{`. Never a fixed count past it: one byte further is the middle of a
     // CRLF, which is where the caret used to land on a Windows file.
@@ -195,9 +198,9 @@ pub struct LocalCall {
 impl LocalCall {
     /// The member as source. `private`, because nothing outside this class has asked for it yet —
     /// which is also the narrowest thing that compiles, and the easiest to widen later.
-    pub fn render(&self, indent: &str, newline: &str) -> String {
+    pub fn render(&self, indent: &str, newline: &str, style: &JavaCodeStyle) -> String {
         let statics = if self.is_static { "static " } else { "" };
-        let params = render_params(&self.params);
+        let params = render_params(&self.params, style);
         format!(
             "private {statics}{} {}({params}) {{{newline}{indent}    throw new UnsupportedOperationException(\"TODO: {}\");{newline}{indent}}}",
             self.returns, self.name, self.name
@@ -341,9 +344,15 @@ fn read_local_reference<'t>(reference: &Node<'t>, source: &str) -> Option<LocalR
 /// The plan that writes `call` just below the method `anchor` sits in — the placement and the stub
 /// [`create_method`] uses, for a signature the caller worked out itself (a method reference's comes
 /// from its functional interface, which takes a resolver).
-pub fn declare_local_method(root: Node<'_>, source: &str, anchor: usize, call: &LocalCall) -> Option<Plan> {
+pub fn declare_local_method(
+    root: Node<'_>,
+    source: &str,
+    anchor: usize,
+    call: &LocalCall,
+    style: &JavaCodeStyle,
+) -> Option<Plan> {
     let method = enclosing_callable(node_at(root, anchor)?)?;
-    Some(stub_below(&method, source, call))
+    Some(stub_below(&method, source, call, style))
 }
 
 /// What a call on **another object** is asking that object's class for.
@@ -373,8 +382,8 @@ impl ForeignCall {
     /// The member as source: `public`, because it is called from another class. The body is
     /// `throw new UnsupportedOperationException`, which compiles for every return type — `void`
     /// included — and fails loudly rather than returning a plausible `null`.
-    pub fn render(&self, indent: &str, newline: &str) -> String {
-        let params = render_params(&self.params);
+    pub fn render(&self, indent: &str, newline: &str, style: &JavaCodeStyle) -> String {
+        let params = render_params(&self.params, style);
         format!(
             "public {} {}({params}) {{{newline}{indent}    throw new UnsupportedOperationException(\"TODO: {}\");{newline}{indent}}}",
             self.returns, self.name, self.name
@@ -461,11 +470,11 @@ fn parameters_for(
     out
 }
 
-/// The parameter list as written in a signature.
-fn render_params(params: &[(String, String)]) -> String {
+/// The parameter list as written in a signature — `final` where the code style says so.
+fn render_params(params: &[(String, String)], style: &JavaCodeStyle) -> String {
     params
         .iter()
-        .map(|(t, n)| format!("{t} {n}"))
+        .map(|(t, n)| style.param(t, n))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -710,7 +719,7 @@ mod tests {
     fn run_typed(source: &str, call: &str, types: &Knows) -> Outcome {
         let tree = parse_java(source).unwrap();
         let at = source.find(call).unwrap();
-        create_method_with(tree.root_node(), source, at, at + call.find('(').unwrap_or(call.len()), types)
+        create_method_with(tree.root_node(), source, at, at + call.find('(').unwrap_or(call.len()), types, &JavaCodeStyle::default())
     }
 
     /// The reported bug: everything the text could not read became `Object`.
@@ -915,9 +924,29 @@ mod tests {
     fn the_member_is_public_and_throws() {
         let source = "class A {\n    void f(Order order) {\n        String s = order.title();\n    }\n}";
         let call = foreign(source, "order.title()").expect("a foreign call");
-        let member = call.render("    ", "\n");
+        let member = call.render("    ", "\n", &JavaCodeStyle::default());
         assert!(member.starts_with("public String title() {"), "{member}");
         assert!(member.contains("throw new UnsupportedOperationException(\"TODO: title\");"), "{member}");
+    }
+
+    /// The stub's parameters are written as Code Style says — `final` when generated ones are.
+    #[test]
+    fn the_stub_s_parameters_follow_the_code_style() {
+        let finals = JavaCodeStyle { final_params: true, ..JavaCodeStyle::default() };
+        let source = "class A {\n    void f(Order order) {\n        order.ship(order, 3);\n    }\n}";
+        let call = foreign(source, "order.ship(").expect("a foreign call");
+        let member = call.render("    ", "\n", &finals);
+        assert!(member.starts_with("public void ship(final Order order, final int "), "{member}");
+
+        let local = "class A {\n    void f(String label) {\n        report(label);\n    }\n}";
+        let tree = parse_java(local).unwrap();
+        let at = local.find("report(").unwrap();
+        let Some(Ok(plan)) = create_method_with(tree.root_node(), local, at, at + "report".len(), &NoTypes, &finals)
+        else {
+            panic!("no plan")
+        };
+        let applied = plan.apply(local);
+        assert!(applied.contains("private void report(final String label) {"), "{applied}");
     }
 
     /// A bare call and `this.foo()` are calls on the class being edited, which `create_method`
@@ -981,7 +1010,7 @@ mod tests {
             is_static: false,
         };
         let at = source.find("this::shout").unwrap();
-        let plan = declare_local_method(tree.root_node(), source, at, &call).expect("a plan");
+        let plan = declare_local_method(tree.root_node(), source, at, &call, &JavaCodeStyle::default()).expect("a plan");
         let applied = plan.apply(source);
         let stub = applied.find("private Object shout(String string) {").expect(&applied);
         assert!(stub < applied.find("void z()").unwrap(), "{applied}");
@@ -1029,7 +1058,7 @@ mod tests {
             returns: "Object".to_string(),
             is_static: false,
         };
-        let plan = declare_local_method(tree.root_node(), source, source.find("this::shout").unwrap(), &call)
+        let plan = declare_local_method(tree.root_node(), source, source.find("this::shout").unwrap(), &call, &JavaCodeStyle::default())
             .expect("a plan");
         assert_eq!(selected(&plan, source), "throw new UnsupportedOperationException(\"TODO: shout\");");
     }

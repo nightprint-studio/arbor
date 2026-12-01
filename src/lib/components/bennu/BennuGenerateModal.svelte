@@ -36,6 +36,7 @@
   import EmptyState from '$lib/components/shared/ui/EmptyState.svelte';
   import { CodeEditor } from '$lib/components/shared/ui/code-editor';
   import { tooltip } from '$lib/actions/tooltip';
+  import { listNav } from '$lib/components/shared/ui/list-nav';
   import { javaLanguage } from './java-lang';
   import { javaOutline, javaClassFields, requiredFieldNames } from './java-outline';
   import { detectAccessors, flagsFor } from './java-accessors';
@@ -48,10 +49,10 @@
     type GenerateOptions,
     type JavaStyle,
   } from './java-generate';
+  import { currentJavaStyle } from './java-style';
   import { untrack } from 'svelte';
   import { projectStore } from '$lib/stores/bennu/project.svelte';
   import { generateStore } from '$lib/stores/bennu/generate.svelte';
-  import { bennuSettingsStore } from '$lib/stores/bennu/settings.svelte';
 
   let {
     mode: initialMode = 'getters-setters',
@@ -202,11 +203,7 @@
   );
 
   // ── Java Style (from the settings store) ──────────────────────────────────────
-  const style = $derived<JavaStyle>({
-    finalParams: bennuSettingsStore.finalParams,
-    spaceInBraces: bennuSettingsStore.spaceInBraces,
-    blankLineBetweenMembers: bennuSettingsStore.blankLineBetweenMembers,
-  });
+  const style = $derived<JavaStyle>(currentJavaStyle());
 
   // ── Generation ────────────────────────────────────────────────────────────────
   /** The fields the generated members actually cover. The constructor honours its
@@ -294,7 +291,14 @@
           <p class="gen-mock-note">Field selection applies to the <strong>Selected</strong> constructor variant.</p>
         {/if}
 
-        <div class="gen-field-list" class:muted={!checklistActive} role="group" aria-label="Class fields">
+        <!-- One Tab stop for the list: ↑↓ walk the fields, Space ticks, Ctrl+A all. -->
+        <div
+          class="gen-field-list"
+          class:muted={!checklistActive}
+          role="group"
+          aria-label="Class fields"
+          use:listNav={{ selector: 'input[type=checkbox]', roving: true, toggleAll: true, pageKeys: true }}
+        >
           {#each fields as f (f.name)}
             {@const acc = flagsFor(accessorMap, f.name)}
             <label class="gen-field" class:on={selected.has(f.name)}>

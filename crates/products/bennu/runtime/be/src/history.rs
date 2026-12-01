@@ -341,6 +341,11 @@ fn bennu_history_restore(_ctx: &BennuState, args: RestoreArgs) -> Result<Restore
     // turns out to be the wrong one.
     let before = std::fs::read(&target).ok();
     std::fs::write(&target, &bytes).map_err(|e| format!("restore: {e}"))?;
+    // What came back is what the project now declares — as `bennu_undelete` already says.
+    crate::index_service::IndexService::global().patch_files(&[(
+        target.to_string_lossy().replace('\\', "/"),
+        Some(String::from_utf8_lossy(&bytes).into_owned()),
+    )]);
     let _ = st.record(
         &target,
         RevisionKind::Created,

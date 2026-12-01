@@ -168,6 +168,16 @@
   import { bennuNamingStore } from '$lib/stores/bennu/naming.svelte';
   import BennuRenameModal from './BennuRenameModal.svelte';
   import BennuAddParameterModal from './BennuAddParameterModal.svelte';
+  import BennuBulkEditModal from './BennuBulkEditModal.svelte';
+  import { bennuBulkEditStore, BULK_EDIT_TITLES } from '$lib/stores/bennu/bulk-edit.svelte';
+  import type { BulkEdit } from '$lib/ipc/bennu/bulk-edit';
+  import type { RefactorWords } from './refactor-words';
+  import { resolveBuildPlace, type BuildGoals } from './commands/build-goals';
+  import { withOpenFile } from './ssr/ssr-model';
+  import { sampleSnippet } from '$lib/stores/bennu/data-checks';
+  import { bennuVoiceStore } from '$lib/stores/bennu/voice.svelte';
+  import { commandBarStore } from '$lib/stores/command-bar.svelte';
+  import ArborDocsPanel from '$lib/components/shared/DocsPanel.svelte';
   import BennuExtractInterfaceModal from './BennuExtractInterfaceModal.svelte';
   import BennuRegexModal from './BennuRegexModal.svelte';
   import BennuMoveTargetPicker from './BennuMoveTargetPicker.svelte';
@@ -260,6 +270,7 @@
   import { npmInstall } from '$lib/ipc/bennu/npm';
   import { gradleDownload } from '$lib/ipc/bennu/gradle';
   import { bennuGradleStore } from '$lib/stores/bennu/gradle.svelte';
+  import { bennuMavenStore } from '$lib/stores/bennu/maven.svelte';
   import { discoverTests } from '$lib/ipc/bennu/tests';
   import { discoverCargoTests } from '$lib/ipc/bennu/cargo-tests';
   import { toastStore } from '$lib/feedback/stores/toasts.svelte';
@@ -282,6 +293,12 @@
   import { bennuImberSchedules } from '$lib/stores/bennu/imber-schedules.svelte';
   import { listenImberScheduleEvents } from '$lib/stores/imber-schedule-events';
   import ImberSchedulesModal from '$lib/components/shared/ImberSchedulesModal.svelte';
+  import WatchesHost from '$lib/components/shared/WatchesHost.svelte';
+  import BennuDataModal from './picus/BennuDataModal.svelte';
+  import { bennuDataAskStore } from '$lib/stores/bennu/data-ask.svelte';
+  import { bennuGitWordsStore } from '$lib/stores/bennu/git-words.svelte';
+  import BennuGitWordsConfirm from './commands/BennuGitWordsConfirm.svelte';
+  import { watchesStore } from '$lib/stores/watches.svelte';
   import { bennuFormatStyleStore } from '$lib/stores/bennu/format-style.svelte';
 
   // Which file the editor is on, announced to the plugins as `bennu:file_opened`.
@@ -1106,7 +1123,7 @@
     overrideOpen = false;
     if (!at || selected.length === 0) return;
     try {
-      const edits = await ipcGenerateOverrides(at.source, at.offset, selected);
+      const edits = await ipcGenerateOverrides(at.file, at.source, at.offset, selected);
       if (!edits.length) { toastStore.show('Nothing to write here', 'info'); return; }
       editor?.applyGeneratedEdits(edits);
       editor?.focusEditor();
@@ -1859,6 +1876,10 @@
     const editorItems = [
       { id: 'short-command', title: 'Short command at caret…', icon: 'ShortCommand', shortcut: 'Alt+Shift+K',
         action: () => run(() => { editor?.focusEditor(); requestAnimationFrame(() => bennuCommandsStore.open()); }), when: isJava },
+      { id: 'short-command-dictate', title: 'Short command: dictate it', icon: 'Mic',
+        action: () => run(() => { editor?.focusEditor(); void bennuVoiceStore.dictateCommand(); }), when: isJava },
+      { id: 'short-command-examples', title: 'Short command: what can I ask? (examples)', icon: 'ShortCommand',
+        action: () => run(() => { editor?.focusEditor(); requestAnimationFrame(() => bennuCommandsStore.open('cosa puoi fare?')); }), when: isJava },
       { id: 'short-command-forget', title: 'Short commands: forget the remembered answers', icon: 'RotateCw',
         action: () => run(() => void commandForget().then(() => toastStore.show('Bennu: remembered answers forgotten', 'success'))), when: true },
       { id: 'short-command-settings', title: 'Short commands: words, rules and templates…', icon: 'ShortCommand',
@@ -2324,6 +2345,7 @@
       { id: 'assistant-retry', title: 'Imber:Retry the failed request', icon: 'RotateCw', action: () => run(() => { showAssistant(); void bennuAssistantStore.retry(); }), when: bennuAssistantStore.canRetry },
       { id: 'assistant-retry-now', title: 'Imber:Retry now (skip the wait)', icon: 'RotateCw', action: () => run(() => void bennuAssistantStore.retryNow()), when: bennuAssistantStore.retrying !== null },
       { id: 'assistant-schedules', title: 'Imber: Schedules…', icon: 'Calendar', action: () => run(() => bennuImberSchedules.show()), when: true },
+      { id: 'watches', title: 'Watches…', icon: 'Bell', action: () => run(() => watchesStore.show()), when: true },
       // Only offered with something typed in the composer: that text becomes the schedule's prompt.
       { id: 'assistant-schedule-prompt', title: 'Imber: Schedule this prompt…', icon: 'CalendarDays', action: () => run(() => bennuImberSchedules.show({ create: true, seed: { action: 'prompt', prompt: bennuAssistantStore.draft.trim() } })), when: !!bennuAssistantStore.draft.trim() && !!projectStore.project },
       { id: 'assistant-skills', title: 'Imber:Manage skills…', icon: 'Wand2', action: () => run(() => bennuAssistantStore.openSkills()), when: true },
@@ -2641,6 +2663,8 @@
         action: () => run(() => void reloadAllPlugins()), when: true },
       { id: 'processes', title: 'Process monitor…', icon: 'Gauge',
         action: () => run(() => window.dispatchEvent(new CustomEvent('arbor:open-processes'))), when: true },
+      { id: 'command-bar', title: 'Command field (outside the editor)…', icon: 'Terminal', shortcut: 'Ctrl+Shift+8',
+        action: () => run(() => window.dispatchEvent(new CustomEvent('arbor:open-command-bar'))), when: true },
       { id: 'mcpactivity', title: 'AI activity…', icon: 'Activity',
         action: () => run(() => window.dispatchEvent(new CustomEvent('arbor:open-mcp-activity'))), when: true },
       { id: 'mcptools', title: 'AI tools…', icon: 'Bot',
@@ -2684,6 +2708,24 @@
     const docs = docPages().map((p) => ({ id: `docs:${p.id}`, title: `Docs: ${p.label}`, keywords: p.group ? [p.group, 'documentation'] : ['documentation'] }));
     bennuCommandsStore.setActions([...items, ...docs]);
   });
+  // the command field outside the editor (Ctrl+Shift+8): Bennu is its host in this window — the same actions, the
+  // same runner as the short command at the caret
+  $effect(() => {
+    commandBarStore.bindHost({
+      product: 'bennu',
+      root: () => projectStore.project?.root ?? '',
+      actions: () => untrack(() => paletteAll).flatMap((sec) => sec.items.map((i) => ({ id: i.id, title: i.title, keywords: [sec.label] }))),
+      run: (id, arg) => bennuCommandsStore.run(id, arg),
+      openFile: (file, line) => {
+        void projectStore.openFile(file).then(() => { if (line) bennuUiStore.requestGoto(line, 1); });
+      },
+    });
+    return () => commandBarStore.bindHost(null);
+  });
+
+  /** The topic of Arbor's own documentation open over the window, when a short command answered with one of its pages. */
+  let arborDocsTopic = $state<string | null>(null);
+
   /** Runs a palette entry by id: `false` when the window has none now. */
   function runPalette(id: string): boolean {
     const item = untrack(() => paletteAll).flatMap((sec) => sec.items).find((i) => i.id === id);
@@ -2698,6 +2740,61 @@
   function runWithArg(id: string, arg: string): boolean {
     switch (id) {
       case 'rename': editor?.openRename(arg); return true;
+      // `? clienti di Milano`: Picus reads it on the project's connection, the rows open in a grid
+      case 'picus-ask': void bennuDataAskStore.ask(arg); return true;
+      // an example of `cosa puoi fare?`, picked: typed into the field again, to send or to change
+      case 'prefill-command': setTimeout(() => bennuCommandsStore.open(arg), 0); return true;
+      // `valori di STATO nel db che non esistono nell'enum StatoOrdine`: the values, in the data grid
+      case 'data-vs-enum': {
+        const req = JSON.parse(arg) as { enum: string; table?: string; column?: string };
+        void bennuDataAskStore.checkEnum(projectStore.project?.root ?? '', req.enum, req.table, req.column);
+        return true;
+      }
+      // `dammi un ordine di esempio`: a real row, written at the caret as a builder (Java) or JSON
+      case 'data-sample':
+        void bennuDataAskStore
+          .sampleRow(arg)
+          .then(({ columns, row }) => editor?.insertAtCursor(sampleSnippet(columns, row, arg, (projectStore.activeFilePath ?? '').endsWith('.java'))))
+          .catch((e) => toastStore.show(`Bennu: ${e instanceof Error ? e.message : e}`, 'info'));
+        return true;
+      // `genera il metodo repository per questa domanda`: the last request, read again at the caret — in a repository
+      // the reader writes it as a query method
+      case 'repository-from-question': {
+        const last = bennuDataAskStore.lastAsked;
+        if (!last) {
+          toastStore.show('Bennu: nessuna domanda ai dati in questa sessione — prima «? …»', 'info');
+          return true;
+        }
+        setTimeout(() => bennuCommandsStore.open(last), 0);
+        return true;
+      }
+      // `perché questa riga è così`: the commits of the caret's line (or the selected ones)
+      case 'git-line-history': editor?.showLineHistory(); return true;
+      // `cosa è cambiato in questo file da ieri`: Bennu's own record of the file
+      case 'local-history': return runPalette('history');
+      // `confronta questo file con develop`: the saved file against its version there
+      case 'git-compare-branch': {
+        const file = projectStore.activeFilePath;
+        if (!file) {
+          toastStore.show('Bennu: open the file to compare first', 'info');
+          return true;
+        }
+        bennuGitHistoryStore.showCompare(file, arg);
+        return true;
+      }
+      // git in words (`crea il branch …`, `passa al branch …`, `stash`, `cherry-pick …`): confirmed before it runs
+      case 'git-create-branch':
+      case 'git-checkout':
+      case 'git-stash':
+      case 'git-cherry-pick':
+        bennuGitWordsStore.ask({ id, args: JSON.parse(arg) });
+        return true;
+      // `rinomina OrderService in OrdineService`: there, unless the caret is already on it
+      case 'rename-symbol': {
+        const [from, to] = arg.split('\u0001');
+        void atSymbol('rename', from, () => editor?.openRename(to));
+        return true;
+      }
       case 'goto': editor?.gotoLine(parseInt(arg, 10)); return true;
       case 'gotoclass': bennuUiStore.openNav('class', arg); return true;
       case 'gotosymbol': bennuUiStore.openNav('symbol', arg); return true;
@@ -2708,7 +2805,14 @@
         bennuSsrStore.setQuery(arg);
         bennuUiStore.openSsr();
         return true;
-      case 'add-parameter': editor?.openAddParameter(); return true;
+      // `String note` or `note`, then what the callers pass: the dialog opens filled in
+      case 'add-parameter': {
+        const [param, value] = arg.split('\u0001');
+        const parts = param.trim().split(/\s+/).filter(Boolean);
+        const name = parts.pop();
+        editor?.openAddParameter({ type: parts.length > 0 ? parts.join(' ') : undefined, name, value });
+        return true;
+      }
       case 'extract-interface': editor?.openExtractInterface(); return true;
       // the interface's fields turned into its getters: the Alt+Enter intention, run at the caret
       case 'interface-getters':
@@ -2729,9 +2833,63 @@
       case 'generate-members': bennuUiStore.openGenerate(arg === 'constructor' ? 'constructor' : 'getters-setters'); return true;
       case 'usages':
       case 'callhierarchy':
+      case 'implementations':
       case 'test-class': void atSymbol(id, arg); return true;
+      // the commits of a file, or of a method's own lines (`trova i commit dove è stato modificato calcolaTotale`)
+      // `{ file, start?, end?, author?, days?, text? }`: a file's commits, a method's lines', one author's, the last
+      // days', or the commits that added a name
+      case 'git-history-file':
+      case 'git-history-lines':
+      case 'git-pickaxe': {
+        const a = JSON.parse(arg) as { file: string; start?: number; end?: number; author?: string | null; days?: number | null; text?: string };
+        const filter = { author: a.author ?? undefined, days: a.days ?? undefined };
+        if (id === 'git-pickaxe') bennuGitHistoryStore.showSearch(a.file, a.text ?? '', filter);
+        else if (id === 'git-history-lines' && a.start && a.end) bennuGitHistoryStore.showSelection(a.file, a.start, a.end, filter);
+        else bennuGitHistoryStore.showFile(a.file, filter);
+        return true;
+      }
+      // a change to many declarations (`aggiungi @Transactional ai metodi find dei service`): planned, then previewed
+      case 'bulk-edit': {
+        const root = projectStore.project?.root;
+        if (!root) return true;
+        const edit = JSON.parse(arg) as BulkEdit;
+        void bennuBulkEditStore.open(root, projectStore.activeFilePath ?? '', edit, BULK_EDIT_TITLES[edit.kind] ?? 'Bulk edit');
+        return true;
+      }
+      // `estrai le righe 40-60 in un metodo calcolaSconto`, `sposta il metodo calcola in PrezzoService`
+      // `clean install di geneweb-repo`: the goals, on a project of the workspace or a module of the open one
+      case 'build-goals': {
+        const words = JSON.parse(arg) as BuildGoals;
+        const active = projectStore.project?.root;
+        const place = resolveBuildPlace(words, {
+          active: active ? { root: active, kind: projectStore.kind } : null,
+          projects: projectStore.workspaceProjects,
+          modules: projectStore.workspaceModules,
+        });
+        if (!place) {
+          toastStore.show(words.target ? `Bennu: no project or module is called “${words.target}”` : 'Bennu: open a project first', 'info');
+          return true;
+        }
+        const label = `${words.goals.join(' ')} · ${place.label}`;
+        if (place.tool === 'gradle') {
+          // Gradle names a subproject by its path (`:services:api`), which follows its folder unless settings.gradle renames it
+          const module = place.module ? `:${place.module.replace(/\//g, ':')}` : '';
+          void bennuRunStore.runGradleTasks(place.root, words.goals, { module, skipTests: bennuGradleStore.skipTests, offline: bennuGradleStore.offline, label });
+        } else {
+          void bennuRunStore.runMavenGoals(place.root, words.goals, { module: place.module, profiles: place.root === active ? bennuMavenStore.activeProfiles : [], skipTests: bennuMavenStore.skipTests, offline: bennuMavenStore.offline, label });
+        }
+        return true;
+      }
+      case 'refactor-words': {
+        const words = JSON.parse(arg) as RefactorWords;
+        if (words.symbol) void atSymbol('gotosymbol', words.symbol, () => void editor?.runRefactorWords(words));
+        else void editor?.runRefactorWords(words);
+        return true;
+      }
       case 'ssr-replace': {
-        const [query, replacement] = arg.split('\u0001');
+        const [scoped, replacement] = arg.split('\u0001');
+        // `… in questo file` / `… in questo package`: the open file, said as the query's `in` clause
+        const query = withOpenFile(scoped, projectStore.project?.root ?? '', projectStore.activeFilePath);
         bennuSsrStore.setQuery(query);
         bennuSsrStore.setReplacing(true);
         bennuSsrStore.setReplacement(replacement ?? '');
@@ -2743,9 +2901,14 @@
   }
 
   /** Opens the declaration a command named and acts on it there: its usages, its callers, its tests. */
-  async function atSymbol(id: string, name: string) {
+  async function atSymbol(id: string, name: string, then?: () => void) {
     const root = projectStore.project?.root;
     if (!root) return;
+    // already on it: act here, without a jump
+    if (then && editor?.wordAtCaret() === name.split('.').pop()) {
+      then();
+      return;
+    }
     const wanted = id === 'test-class' && !name.endsWith('Test') ? `${name}Test` : name;
     const simple = wanted.split('.').pop() ?? wanted;
     const hits = await lspWorkspaceSymbols(root, simple).catch(() => []);
@@ -2758,8 +2921,10 @@
     bennuUiStore.requestGoto(hit.line, hit.col);
     // the editor puts the caret on the name before it can act on it
     setTimeout(() => {
-      if (id === 'usages') void editor?.findUsages();
+      if (then) then();
+      else if (id === 'usages') void editor?.findUsages();
       else if (id === 'callhierarchy') editor?.showCallHierarchy();
+      else if (id === 'implementations') void editor?.goToImplementation();
       else runPalette('test-caret');
     }, 250);
   }
@@ -2768,6 +2933,11 @@
     if (id.startsWith('docs:')) {
       // a page by its id, or — from a docs index that does not know the id — by its title
       const key = id.slice(5);
+      // one of Arbor's own pages, shared by every window: Arbor's documentation, on that topic
+      if (key.startsWith('arbor:') || key.startsWith('Arbor › ')) {
+        arborDocsTopic = key.startsWith('arbor:') ? key.slice(6) : 'getting-started';
+        return true;
+      }
       const page = docPages().find((p) => p.id === key || p.label.toLowerCase() === key.toLowerCase());
       bennuUiStore.openDocs(page?.id ?? key);
       return true;
@@ -3384,7 +3554,9 @@
       const target = e.target instanceof HTMLElement ? e.target : null;
       const inForeignField = !!target?.closest('input, textarea, [contenteditable="true"]')
         && !target.closest('.cm-editor');
-      if (inForeignField) return;
+      // the short command's field sits inside the editor but is a field of its own: it answers the chord with its words
+      const inShortCommand = !!target?.closest('.cm-sc-field');
+      if (inForeignField || inShortCommand) return;
       e.preventDefault(); editor?.requestCompletion(); return;
     }
     // Implement / override methods (IntelliJ's Ctrl+I). Java-only: the picker reads a supertype
@@ -3605,6 +3777,11 @@
 <BennuSkillsModal />
 {#if bennuImberSchedules.open}
   <ImberSchedulesModal store={bennuImberSchedules} onClose={() => bennuImberSchedules.hide()} />
+{/if}
+<WatchesHost product="bennu" run={(id, arg) => bennuCommandsStore.run(id, arg)} />
+<BennuGitWordsConfirm />
+{#if bennuDataAskStore.open}
+  <BennuDataModal onClose={() => bennuDataAskStore.close()} />
 {/if}
 <AssistantContextModal />
 
@@ -3875,6 +4052,15 @@
 
 {#if bennuRegexStore.request}
   <BennuRegexModal onClose={() => { bennuRegexStore.close(); editor?.focusEditor(); }} />
+{/if}
+
+{#if arborDocsTopic}
+  <!-- a page of Arbor's own manual a short command answered with (Git, settings, plugins…) -->
+  <ArborDocsPanel onClose={() => { arborDocsTopic = null; editor?.focusEditor(); }} initialSection={arborDocsTopic} />
+{/if}
+
+{#if bennuBulkEditStore.edit}
+  <BennuBulkEditModal onClose={() => { bennuBulkEditStore.close(); editor?.focusEditor(); }} />
 {/if}
 
 {#if bennuRefactorStore.addParameterCtx}

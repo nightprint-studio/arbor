@@ -42,10 +42,16 @@ pub use crate::index::{entities, repositories, JavaUnit};
 // Text only; nothing here writes to disk.
 pub use crate::generate::{
     attribute_ddl, effective_name, entity_attribute, keyword_args, keyword_binds_collection, lifecycle_callback,
-    method_name, modify_method, modify_method_name, named_query, named_query_name, param_import, projection,
-    query_method, repository, AttributeSpec, Condition, Generated, GeneratedFile, Insertion,
+    method_name, modify_method, modify_method_name, named_query, named_query_name, imports_for, inserted_imports, projection,
+    query_method, AttributeSpec, Condition, Generated, GeneratedFile, Insertion,
     ModifySpec, NamedQuerySpec, QuerySpec, ReturnShape, CASCADE_TYPES,
     KEYWORDS as QUERY_KEYWORDS, LIFECYCLE_EVENTS, SUBJECTS as QUERY_SUBJECTS, VALIDATIONS,
+};
+
+// A repository: every decision, for the `repository` template to lay out.
+pub use crate::repository_gen::{
+    derived_method, repository_defaults, repository_plan, RepositoryDefaults, RepositoryMethod, RepositoryOptions,
+    RepositoryPlan, SuggestedMethod, REPOSITORY_BASES,
 };
 
 // A projection written from a query.

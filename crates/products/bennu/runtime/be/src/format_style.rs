@@ -6,7 +6,8 @@
 //! 1. the defaults, then the **legacy** layer (the editor's indent settings and the two old formatter
 //!    fields, so a profile that never opened the new page formats as it always did);
 //! 2. the **global** style, `bennu/format.toml` in the active profile;
-//! 3. the project's **detected** style, when `auto_detect` is on (measured on demand, kept in memory);
+//! 3. the project's **detected** style, when `auto_detect` is on (measured on demand, kept in memory and
+//!    in Bennu's data directory, so a restart does not lose it);
 //! 4. the nearest `.editorconfig` files, when `use_editorconfig` is on;
 //! 5. the project's **override**, `[format]` in `<repo>/.arbor/bennu/config.toml` — the sparse set of
 //!    keys the user changed for this project only.
@@ -103,8 +104,38 @@ fn detected_cache() -> &'static Mutex<HashMap<String, Obj>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// The last detection for `root`: from memory, else from disk — where it is kept so `auto_detect`
+/// still has something to apply after a restart, without measuring hundreds of files again before the
+/// first format.
 fn cached_detection(root: &str) -> Option<Obj> {
-    detected_cache().lock().unwrap_or_else(|p| p.into_inner()).get(root).cloned()
+    let mut cache = detected_cache().lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(hit) = cache.get(root) {
+        return Some(hit.clone());
+    }
+    let text = std::fs::read_to_string(detection_file(root)).ok()?;
+    let patch: Obj = serde_json::from_str(&text).ok()?;
+    cache.insert(root.to_string(), patch.clone());
+    Some(patch)
+}
+
+/// Where the detection for `root` is kept: one small JSON per project in Bennu's data directory (not in
+/// the project, which it would dirty).
+fn detection_file(root: &str) -> PathBuf {
+    let name: String = root.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    arbor_core::prelude::bennu_data_dir().join("format-detected").join(format!("{name}.json"))
+}
+
+fn remember_detection(root: &str, patch: &Obj) {
+    detected_cache().lock().unwrap_or_else(|p| p.into_inner()).insert(root.to_string(), patch.clone());
+    let path = detection_file(root);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string(patch) {
+        if let Err(e) = std::fs::write(&path, text) {
+            eprintln!("bennu format: could not keep the detected style for {root}: {e}");
+        }
+    }
 }
 
 fn collect_java(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -133,7 +164,7 @@ fn detect_project(root: &str) -> Detection {
         files.iter().filter_map(|p| std::fs::read(p).ok()).map(|b| String::from_utf8_lossy(&b).into_owned()).collect();
     let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
     let detection = detect_style(&refs);
-    detected_cache().lock().unwrap_or_else(|p| p.into_inner()).insert(root.to_string(), detection.patch.clone());
+    remember_detection(root, &detection.patch);
     detection
 }
 
@@ -237,10 +268,11 @@ pub struct PreviewArgs {
     pub source: String,
 }
 
-/// `source` formatted with `style` — pure, for the live preview.
+/// `source` formatted with `style` — pure, for the live preview — and whether every pass applied, so
+/// the preview can say when the formatter fell back to re-indenting instead of showing that silently.
 #[arbor_rpc::handler]
-fn bennu_format_preview(_ctx: &BennuState, args: PreviewArgs) -> Result<String, String> {
-    Ok(bennu_intentions::prelude::format_source(&args.source, &FormatStyle::layered(&[&args.style])))
+fn bennu_format_preview(_ctx: &BennuState, args: PreviewArgs) -> Result<bennu_intentions::prelude::Formatted, String> {
+    Ok(bennu_intentions::prelude::format_source_checked(&args.source, &FormatStyle::layered(&[&args.style])))
 }
 
 #[derive(Deserialize)]

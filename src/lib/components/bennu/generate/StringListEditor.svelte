@@ -4,6 +4,7 @@
    * takes. Enter in a row adds the next one; an empty row is dropped when the list is read by the backend.
    */
   import { Plus, X } from 'lucide-svelte';
+  import { focusRow } from '$lib/components/shared/ui/row-focus';
   import Button from '$lib/components/shared/ui/Button.svelte';
   import IconButton from '$lib/components/shared/ui/IconButton.svelte';
   import Input from '$lib/components/shared/ui/Input.svelte';
@@ -22,15 +23,13 @@
 
   let listEl = $state<HTMLElement | null>(null);
 
-  function focusRow(index: number) {
-    queueMicrotask(() => listEl?.querySelectorAll<HTMLInputElement>('input')[index]?.focus());
-  }
+  const focusAt = (index: number) => void focusRow(listEl, '.sle-row', index, '.sle-add button');
 
   function add(after = items.length - 1) {
     const next = [...items];
     next.splice(after + 1, 0, '');
     items = next;
-    focusRow(after + 1);
+    focusAt(after + 1);
   }
 
   function remove(index: number) {
@@ -44,7 +43,7 @@
     } else if (e.key === 'Backspace' && items[index] === '' && items.length > 0) {
       e.preventDefault();
       remove(index);
-      focusRow(Math.max(0, index - 1));
+      focusAt(Math.max(0, index - 1));
     }
   }
 </script>
@@ -60,10 +59,10 @@
         bind:value={items[i]}
         onkeydown={(e) => onKey(e, i)}
       />
-      <IconButton tooltip="Remove" size={12} onclick={() => remove(i)}><X size={12} /></IconButton>
+      <IconButton tooltip="Remove" size={12} onclick={() => { remove(i); focusAt(i); }}><X size={12} /></IconButton>
     </div>
   {/each}
-  <div>
+  <div class="sle-add">
     <Button variant="ghost" size="sm" onclick={() => add()}>
       {#snippet iconStart()}<Plus size={12} />{/snippet}
       {addLabel}

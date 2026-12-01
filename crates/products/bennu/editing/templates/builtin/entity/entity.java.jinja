@@ -1,0 +1,157 @@
+{# bennu.description: A JPA entity for a database table — accessors written, or Lombok's -#}
+{# bennu.output: file -#}
+{# bennu.file: {{ name }}.java -#}
+{#-
+  Rendered with an entity Bennu has already worked out from the table: the type of each column,
+  its annotations, the associations, which constructors JPA needs, and the imports.
+
+    name, package, table, imports, annotations, note, lombok, fluent, immutable, date, year — and
+                 project and style, which every kind reads
+    field        name, pascal, type_name, annotations, note, column, id, association
+    constructors no_args, all_args — the ones to write by hand (none with Lombok)
+    equality     fields, composite — absent when equals and hashCode are not written
+    key_class    name, fields (name, type_name) — absent unless the key is composite
+-#}
+{% set gap = style.blank_line_between_members %}
+{#- Members after the fields: the first always follows a blank line, the rest only when Code Style asks. -#}
+{% set members = namespace(count=0) %}
+{% if package %}
+package {{ package }};
+
+{% endif %}
+{% for import in imports %}
+import {{ import }};
+{% endfor %}
+
+{% if note %}
+// {{ note }}
+{% endif %}
+{% for annotation in annotations %}
+{{ annotation }}
+{% endfor %}
+public class {{ name }} {
+{% for field in fields %}
+
+{% if field.note %}
+    // {{ field.note }}
+{% endif %}
+{% for annotation in field.annotations %}
+    {{ annotation }}
+{% endfor %}
+    private {{ field.type_name }} {{ field.name }};
+{% endfor %}
+{% if constructors.no_args %}
+{% set members.count = members.count + 1 %}
+
+    protected {{ name }}() {
+    }
+{% endif %}
+{% if constructors.all_args %}
+{% if gap or members.count == 0 %}
+
+{% endif %}
+{% set members.count = members.count + 1 %}
+    public {{ name }}({% for field in fields %}{{ style.param(field.type_name) }} {{ field.name }}{% if not loop.last %}, {% endif %}{% endfor %}) {
+{% for field in fields %}
+        this.{{ field.name }} = {{ field.name }};
+{% endfor %}
+    }
+{% endif %}
+{% if not lombok %}
+{% for field in fields %}
+{% if gap or members.count == 0 %}
+
+{% endif %}
+{% set members.count = members.count + 1 %}
+{% if fluent %}
+    public {{ field.type_name }} {{ field.name }}() {
+        return {{ field.name }};
+    }
+{% if not immutable %}
+{% if gap %}
+
+{% endif %}
+    public {{ name }} {{ field.name }}({{ style.param(field.type_name) }} {{ field.name }}) {
+        this.{{ field.name }} = {{ field.name }};
+        return this;
+    }
+{% endif %}
+{% else %}
+    public {{ field.type_name }} get{{ field.pascal }}() {
+        return {{ field.name }};
+    }
+{% if not immutable %}
+{% if gap %}
+
+{% endif %}
+    public void set{{ field.pascal }}({{ style.param(field.type_name) }} {{ field.name }}) {
+        this.{{ field.name }} = {{ field.name }};
+    }
+{% endif %}
+{% endif %}
+{% endfor %}
+{% endif %}
+{% if equality %}
+{% if gap or members.count == 0 %}
+
+{% endif %}
+    @Override
+    public boolean equals({{ style.param("Object") }} o) {
+        if (this == o) return true;
+        if (!(o instanceof {{ name }})) return false;
+        {{ name }} that = ({{ name }}) o;
+{% if equality.composite %}
+        return {% for f in equality.fields %}Objects.equals({{ f }}, that.{{ f }}){% if not loop.last %}
+
+                && {% endif %}{% endfor %};
+{% else %}
+        return {{ equality.fields[0] }} != null && Objects.equals({{ equality.fields[0] }}, that.{{ equality.fields[0] }});
+{% endif %}
+    }
+{% if gap %}
+
+{% endif %}
+    @Override
+    public int hashCode() {
+{% if equality.composite %}
+        return Objects.hash({{ equality.fields | join(", ") }});
+{% else %}
+        return getClass().hashCode();
+{% endif %}
+    }
+{% endif %}
+{% if key_class %}
+
+{% if lombok %}
+    @Getter
+    @Setter
+    @EqualsAndHashCode
+    public static class {{ key_class.name }} implements Serializable {
+{% for f in key_class.fields %}
+        private {{ f.type_name }} {{ f.name }};
+{% endfor %}
+    }
+{% else %}
+    public static class {{ key_class.name }} implements Serializable {
+{% for f in key_class.fields %}
+        private {{ f.type_name }} {{ f.name }};
+{% endfor %}
+
+        @Override
+        public boolean equals({{ style.param("Object") }} o) {
+            if (this == o) return true;
+            if (!(o instanceof {{ key_class.name }})) return false;
+            {{ key_class.name }} that = ({{ key_class.name }}) o;
+            return {% for f in key_class.fields %}Objects.equals({{ f.name }}, that.{{ f.name }}){% if not loop.last %}
+
+                && {% endif %}{% endfor %};
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash({% for f in key_class.fields %}{{ f.name }}{% if not loop.last %}, {% endif %}{% endfor %});
+        }
+    }
+{% endif %}
+{% endif %}
+}

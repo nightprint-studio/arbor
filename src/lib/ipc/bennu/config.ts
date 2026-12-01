@@ -354,6 +354,12 @@ export interface BennuConfig {
   java_entity_lombok: boolean;
   /** Java style — generated entity accessors are fluent. */
   java_entity_fluent: boolean;
+  /** Java style — the constructors a generated entity declares: `default` (none) or `all-args`. */
+  java_entity_constructors: string;
+  /** Java style — a generated entity carries Lombok's `@Builder`. */
+  java_entity_builder: boolean;
+  /** Java style — what a generated entity's equals/hashCode compare: `none` or `id`. */
+  java_entity_equals: string;
   /** The Picus connection each project is checked against, as `<connection id>=<project root>`. */
   picus_bindings: string[];
   /** What a MyBatis `${name}` stands for per project, as `<root>\t<name>\t<value>`. */

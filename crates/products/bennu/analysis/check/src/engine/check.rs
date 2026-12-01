@@ -189,6 +189,19 @@ pub fn check_file_in(
     // declaration. Pure AST like everything else here: the model is straight-line and forgets at
     // the first branch, which is what keeps it sound without a solver (see `crate::flow::dataflow`).
     timed(&mut out, "dataflow_errors_in", || crate::flow::dataflow::dataflow_errors_in(root, source));
+    // The three that follow the code a step further, each only where the code in front of the reader proves it: a loop
+    // nothing ends, a branch nothing reaches, a local the code itself says may be null.
+    // Each over the shared `nodes`: no walk of their own, and what a method's locals are is asked once per method.
+    timed(&mut out, "infinite_loop_errors_in", || crate::flow::infinite_loop::infinite_loop_errors_in(nodes, source));
+    timed(&mut out, "dead_branch_errors_in", || crate::flow::dead_branch::dead_branch_errors_in(nodes, source));
+    timed(&mut out, "possible_null_errors_in", || crate::flow::possible_null::possible_null_errors_in(nodes, source));
+    // Hygiene: code that compiles and runs and is wrong anyway (see `crate::hygiene`). Pure syntax, the shared nodes.
+    timed(&mut out, "equals_hashcode", || crate::hygiene::equals_hashcode::equals_hashcode_warnings_in(nodes, source));
+    timed(&mut out, "unclosed_resource", || crate::hygiene::unclosed_resource::unclosed_resource_warnings_in(nodes, source));
+    timed(&mut out, "swallowed_exception", || crate::hygiene::swallowed_exception::swallowed_exception_warnings_in(nodes, source));
+    timed(&mut out, "concurrent_modification", || crate::hygiene::concurrent_modification::concurrent_modification_warnings_in(nodes, source));
+    timed(&mut out, "format_args", || crate::hygiene::format_args::format_args_warnings_in(nodes, source));
+    timed(&mut out, "sync_lock", || crate::hygiene::sync_lock::sync_lock_warnings_in(nodes, source));
     timed(&mut out, "unused_imports", || crate::source::imports::unused_imports(root, source));
     timed(&mut out, "duplicate_imports", || crate::source::imports::duplicate_imports(root, source));
     timed(&mut out, "redundant_imports", || crate::source::imports::redundant_imports(root, source));

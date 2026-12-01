@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use bennu_templates::prelude::{
-    builtins, kind_dir, list_templates, load_template, schema_of, unmet, with_fact_schemas, Builtin, ClassTemplateContext, ConfigClassContext,
+    builtins, kind_dir, list_templates, load_template, schema_of, unmet, with_fact_schemas, Builtin, ClassTemplateContext, ConfigClassContext, EntityContext, RepositoryContext,
     ConfigPropertiesContext, LiveContext, NewFileContext, PostfixTemplateContext, Template, TemplateFacts, TemplateInfo,
     TemplateKind,
 };
@@ -66,6 +66,8 @@ pub(crate) fn schema(kind: TemplateKind) -> Value {
         TemplateKind::Class => schema_of::<ClassTemplateContext>(),
         TemplateKind::ConfigProperties => schema_of::<ConfigPropertiesContext>(),
         TemplateKind::ConfigClass => schema_of::<ConfigClassContext>(),
+        TemplateKind::Repository => schema_of::<RepositoryContext>(),
+        TemplateKind::Entity => schema_of::<EntityContext>(),
         TemplateKind::Live => schema_of::<LiveContext>(),
         TemplateKind::Postfix => schema_of::<PostfixTemplateContext>(),
     })

@@ -21,6 +21,7 @@ import {
   type TextEdit,
 } from '$lib/ipc/bennu/generate';
 import { createFileFromTemplate } from '$lib/ipc/bennu/templates';
+import { javaKindStore } from './java-kinds.svelte';
 
 /** What a generator dialog needs from the window it is mounted in. */
 export interface GeneratorHost {
@@ -106,7 +107,10 @@ export function createGeneratorSession<T extends object>(id: string, host: Gener
     if (!at || !plan || applying || !writes || exists.length > 0) return false;
     applying = true;
     try {
-      for (const file of plan.files) await createFileFromTemplate(at.root, file.path, file.text);
+      for (const file of plan.files) {
+        javaKindStore.observe(file.path, file.text);
+        await createFileFromTemplate(at.root, file.path, file.text);
+      }
       if (plan.edits.length > 0) host.applyEdits(plan.edits);
       const created = plan.files.length;
       const edited = plan.edits.length > 0;

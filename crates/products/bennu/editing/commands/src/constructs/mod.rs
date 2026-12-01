@@ -4,8 +4,12 @@
 //! What is written is the catalog's; what is read here is only which list, which entity, which field and which values the
 //! words say. Each reader answers `None` when the words are not for it, and the call templates read them next.
 
+// `se l'ordine è evaso … allora …`, `valida che …`: a condition on an object in scope.
+mod conditional;
 mod flow;
 mod objects;
+// A whole request on a list, read as one sentence: filtered, sorted, cut, summed.
+pub(crate) mod pipeline;
 mod reuse;
 mod streams;
 
@@ -27,7 +31,9 @@ pub(crate) struct Here<'a> {
 
 /// The construct the words ask for, if any.
 pub(crate) fn read(here: &Here, words: &[String]) -> Option<Part> {
-    flow::throw(here, words)
+    conditional::conditional(here, words)
+        .or_else(|| conditional::validate(here, words))
+        .or_else(|| flow::throw(here, words))
         .or_else(|| flow::absent(here, words))
         .or_else(|| flow::retry(here, words))
         .or_else(|| flow::pages(here, words))
@@ -35,6 +41,8 @@ pub(crate) fn read(here: &Here, words: &[String]) -> Option<Part> {
         .or_else(|| flow::guard(here, words))
         .or_else(|| objects::create(here, words))
         .or_else(|| objects::set(here, words))
+        // a list in scope asked about in a whole sentence; in a new method the project's own calls are asked first (`expr::run`)
+        .or_else(|| (here.mode == Mode::Expr).then(|| pipeline::read_first(here, words)).flatten())
         .or_else(|| streams::read(here, words))
 }
 

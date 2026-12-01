@@ -126,3 +126,12 @@ export function planInsert(code: CommandCode, choices: number[], src: string, an
   }
   return { changes, here };
 }
+
+/**
+ * The key a correction is remembered under — `action:` the row picked for these words, `rephrase:` what they were said
+ * again as — the words compared as the reader compares them (`bennu-commands`' `corrections::normalize`).
+ */
+export function correctionKey(kind: 'action' | 'rephrase', text: string): string {
+  const said = text.split(/\s+/).filter(Boolean).join(' ').replace(/[?!.]+$/, '').trim().toLowerCase();
+  return `${kind}:${said}`;
+}

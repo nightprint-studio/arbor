@@ -52,8 +52,10 @@ pub struct DeclarationName {
 /// What the declaration at the caret declares — the naming rule its name answers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeclarationKind {
-    /// A member of a class, interface, enum or record body.
+    /// A member of a class, enum or record body.
     Field,
+    /// A `static final` member, or any field of an interface — named by the constants' rule.
+    Constant,
     /// A local in a block, a `for` variable, a `try` resource.
     Local,
     /// A method, constructor or record parameter.
@@ -66,6 +68,9 @@ pub struct NameContext<'a> {
     pub kind: DeclarationKind,
     /// Every variable name the file declares — fields, locals, parameters — whatever its scope.
     pub declared_in_file: &'a [&'a str],
+    /// The ones declared as the same `kind`: what a file's fields look like says more about a new
+    /// field than its parameters do.
+    pub same_kind_in_file: &'a [&'a str],
 }
 
 /// The name for the declaration whose type ends just before the caret at `offset`, or `None` — the
@@ -96,10 +101,9 @@ pub fn declaration_name_at(
         _ => (offset, after),
     };
     let typed = &source[typed_start..offset];
-    // A capital is a type being written (`Order|`, `OrderRepository Ord|`), not a name.
-    if typed.starts_with(|c: char| !(c.is_lowercase() || c == '_')) {
-        return None;
-    }
+    // A capital is a type being written (`Order|`, `OrderRepository Ord|`), not a name — except a
+    // constant's, which is all capitals (`static final Logger LOG|`): decided once the kind is known.
+    let typed_capital = typed.starts_with(|c: char| !(c.is_lowercase() || c == '_'));
     let before = &tokens[..name_at];
     let type_end = before.last()?.end;
     // A space or tab between the type and the name: none is still the type, a line break is the
@@ -109,9 +113,13 @@ pub fn declaration_name_at(
         return None;
     }
     let (type_start, kind) = position::declared_type(before, source)?;
+    if typed_capital && kind != DeclarationKind::Constant {
+        return None;
+    }
     let suggested = suggested_name_for_type(&source[type_start..type_end])?;
     let in_file = taken::declared_in_file(&tokens, source);
-    let spelled = spell(suggested, &NameContext { kind, declared_in_file: &in_file });
+    let same_kind = taken::declared_of_kind(&tokens, source, kind);
+    let spelled = spell(suggested, &NameContext { kind, declared_in_file: &in_file, same_kind_in_file: &same_kind });
     let name = unclaimed(spelled, &taken::declared_names(&tokens, source, name_at, after));
     continues(&name, typed, case_sensitive).then_some(DeclarationName { name, typed_start, typed_end: offset })
 }

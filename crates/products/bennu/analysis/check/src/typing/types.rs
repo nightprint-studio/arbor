@@ -169,6 +169,14 @@ pub fn unresolved_types_in(
                     }
                     continue;
                 };
+                // `Codes.GENERIC` where a class goes — `new Codes.GENERIC()`, `throw new …` — names a
+                // FIELD (a constant, an enum constant), whoever declares the owner: the project, a
+                // library or the JDK. Certain, so it needs no project owner: the owner's own members
+                // say a field of that name is there, and no member type of that name is.
+                if let Some(diag) = field_written_as_type(resolver, &owner, simple, last) {
+                    out.push(diag);
+                    continue;
+                }
                 if !resolver.is_project_type(&owner) {
                     continue;
                 }
@@ -275,6 +283,46 @@ fn is_used_as_value(nodes: &[Node], name: &str, bytes: &[u8]) -> bool {
 fn is_method_ref_qualifier(n: Node) -> bool {
     bennu_java::prelude::parent_of(n)
         .is_some_and(|p| p.kind() == "method_reference" && p.child(0).is_some_and(|first| first.id() == n.id()))
+}
+
+/// `Owner.NAME` written where a type goes, when `NAME` is a field of `Owner` and no member type of
+/// `Owner` — declared or inherited — has that name. A field and a member type may share a name (they
+/// live in different namespaces), which is why the member type is ruled out first.
+fn field_written_as_type(resolver: &dyn TypeResolver, owner: &str, simple: &str, at: Node) -> Option<Diagnostic> {
+    if !has_field(resolver, owner, simple) {
+        return None;
+    }
+    let nested = [format!("{owner}${simple}"), format!("{owner}/{simple}")];
+    if nested.iter().any(|b| resolver.members_of(b).is_some()) {
+        return None;
+    }
+    if bennu_java::prelude::inherited_member_type_of(resolver, owner, simple).is_some() {
+        return None;
+    }
+    let owner_simple = owner.rsplit(['/', '$']).next().unwrap_or(owner);
+    Some(crate::engine::check_id::CheckId::UnresolvedType.at(
+        at,
+        format!("Cannot resolve symbol `{simple}`: it is a field of `{owner_simple}`, not a class"),
+    ))
+}
+
+/// Whether `owner` declares or inherits a field named `name` — a constant interface's `GENERIC` is
+/// read through every class that implements it. Every supertype the resolver can read is climbed
+/// once; one it cannot read simply adds nothing, so the answer only ever errs towards "no field".
+fn has_field(resolver: &dyn TypeResolver, owner: &str, name: &str) -> bool {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut stack = vec![owner.to_string()];
+    while let Some(binary) = stack.pop() {
+        if seen.len() > 64 || !seen.insert(binary.clone()) {
+            continue;
+        }
+        let Some(members) = resolver.members_of(&binary) else { continue };
+        if members.fields.iter().any(|f| f.name == name) {
+            return true;
+        }
+        stack.extend(members.superclass.iter().chain(members.interfaces.iter()).map(|t| t.binary_name.clone()));
+    }
+    false
 }
 
 /// A qualified type name `qtext.simple`, its two halves' nodes and texts.
@@ -465,6 +513,8 @@ mod tests {
         /// `binary → superclass binary`, for the hierarchies the inherited-member-type walk
         /// climbs. Anything absent extends `Object`, which is where the walk stops.
         supers: HashMap<String, String>,
+        /// `binary → field names` it declares.
+        fields: HashMap<String, Vec<String>>,
     }
 
     impl TypeResolver for MapResolver {
@@ -480,7 +530,13 @@ mod tests {
                     )),
                     interfaces: Vec::new(),
                     methods: Vec::new(),
-                    fields: Vec::new(),
+                    fields: self
+                        .fields
+                        .get(binary)
+                        .into_iter()
+                        .flatten()
+                        .map(|f| bennu_java::prelude::Member::field(f.as_str(), bennu_java::prelude::TypeRef::simple("int")))
+                        .collect(),
                     flags: Default::default(),
                 })
             })
@@ -506,7 +562,45 @@ mod tests {
             .into_iter()
             .map(|(s, b)| (s.to_string(), b.to_string()))
             .collect();
-        MapResolver { simple, known: HashSet::new(), supers: HashMap::new() }
+        MapResolver { simple, known: HashSet::new(), supers: HashMap::new(), fields: HashMap::new() }
+    }
+
+    /// `Codes` — a class the project does not declare (a jar's), with a constant `GENERIC`.
+    fn with_codes() -> MapResolver {
+        let mut r = resolver();
+        r.simple.insert("Codes".to_string(), "Codes".to_string());
+        r.known.insert("Codes".to_string());
+        r.fields.insert("Codes".to_string(), vec!["GENERIC".to_string()]);
+        r
+    }
+
+    /// A constant written where a class goes is "cannot find symbol" even when its owner comes from a
+    /// jar: `throw new Codes.GENERIC();`.
+    #[test]
+    fn a_field_of_a_library_class_written_as_a_type_is_flagged() {
+        let found = diags_with("class C { void f() { throw new Codes.GENERIC(); } }", &with_codes());
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("GENERIC") && found[0].contains("field"), "{found:?}");
+    }
+
+    /// A field and a member type may share a name: then the name is the type, and legal.
+    #[test]
+    fn a_member_type_sharing_a_fields_name_is_not_flagged() {
+        let mut r = with_codes();
+        r.known.insert("Codes$GENERIC".to_string());
+        assert!(diags_with("class C { void f() { throw new Codes.GENERIC(); } }", &r).is_empty());
+    }
+
+    /// The constant can be inherited — a constant interface the owner implements.
+    #[test]
+    fn an_inherited_constant_written_as_a_type_is_flagged() {
+        let mut r = resolver();
+        r.simple.insert("Impl".to_string(), "Impl".to_string());
+        r.known.insert("Impl".to_string());
+        r.known.insert("Consts".to_string());
+        r.supers.insert("Impl".to_string(), "Consts".to_string());
+        r.fields.insert("Consts".to_string(), vec!["GENERIC".to_string()]);
+        assert_eq!(diags_with("class C { Object o = new Impl.GENERIC(); }", &r).len(), 1);
     }
 
     fn diags(src: &str) -> Vec<String> {

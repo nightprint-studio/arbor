@@ -18,6 +18,8 @@ pub use crate::annotations::{
 // The value of a compile-time constant field (`ConstantValue`), as a Java literal — asked once per
 // hover, so a separate lookup like the annotations above.
 pub use crate::constants::{field_constant, field_constant_of};
+// The strings an enum's constants are built with (`A("Alpha", "FS11")`), read off its static initializer.
+pub use crate::enum_values::{enum_constant_strings, enum_constant_strings_of};
 
 // The shared-seam structured member index: TypeRef / Member / ClassMembers /
 // MemberIndex, plus the ClassSource→MemberIndex adapter.
@@ -42,7 +44,7 @@ pub use crate::sources::JavaSourceZip;
 // Dependency-jar sourcing from ~/.m2 via Maven's build-classpath (cached by pom
 // mtime), layered behind the JDK through the same MultiSource.
 pub use crate::maven::{
-    resolve_maven_classpath, run_bounded, source_from_jars, MavenClasspath, MavenClasspathCache, MavenResolveOpts,
+    resolve_maven_classpath, run_bounded, source_from_jars, MavenClasspath, MavenClasspathCache, MavenModuleClasspath, MavenResolveOpts,
     IGNORE_REPO_ORIGIN_ARG,
 };
 

@@ -51,10 +51,12 @@
      * would be a bug waiting for the first accented identifier. Converted here, once.
      */
     markBytes?: { start: number; end: number } | null;
+    /** Draw the vertical margin guide at this column (none when unset or 0). */
+    rulerColumn?: number;
     class?: string;
   }
 
-  let { text, language, activeLine = null, markBytes = null, class: klass = '' }: Props = $props();
+  let { text, language, activeLine = null, markBytes = null, rulerColumn, class: klass = '' }: Props = $props();
 
   let editor = $state<{ revealLine: (line: number) => void } | null>(null);
 
@@ -102,8 +104,9 @@
     So the document swap stays for the common case — walking hits inside one file, or across
     files of the same kind — and the editor is rebuilt only when the *kind* actually changes.
   -->
-  {#key language.id}
-    <CodeEditor bind:this={editor} {language} value={text} {marks} {lineHighlights} readOnly />
+  <!-- The margin guide is set at mount too, so a new column is a new editor. -->
+  {#key `${language.id}:${rulerColumn ?? 0}`}
+    <CodeEditor bind:this={editor} {language} value={text} {marks} {lineHighlights} {rulerColumn} readOnly />
   {/key}
 </div>
 

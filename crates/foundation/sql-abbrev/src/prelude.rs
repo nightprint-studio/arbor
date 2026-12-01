@@ -19,8 +19,8 @@ pub use crate::render::{render, Case, RenderStyle};
 pub use crate::schema::{ColumnMeta, ForeignKeyMeta, SchemaView, TableMeta, ValueKind};
 pub use crate::span::{Slot, Span};
 pub use crate::numbering::number;
-pub use crate::statement::{
-    Assignment, ColumnChange, ColumnRef, InsertRow, Join, JoinCondition, Operator, Predicate,
-    Statement, TableRef, Value,
+pub use crate::statement::{is_parameter, 
+    Aggregate, Assignment, ColumnChange, ColumnRef, HavingCondition, InsertRow, Join, JoinCondition, JoinKind,
+    Operator, OrderKey, OrderTarget, Predicate, SelectExpr, SelectItem, Statement, TableRef, Value,
 };
-pub use crate::syntax::{ChangeItem, ChangeKind, Parsed, Verb};
+pub use crate::syntax::{CallItem, ChangeItem, ChangeKind, OrderItem, Parsed, Verb};

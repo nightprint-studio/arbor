@@ -42,7 +42,9 @@ stack plus a homegrown Signature decoder.
   rendered: `List.iterator()` decodes to `Iterator<E>` and `Optional.map(...)` to
   `Optional<U>`, with type variables surfaced as bare-name `TypeRef`s (`E`, `T`, `K`,
   `V`) so a caller can substitute the receiver's type arguments (generics
-  carry-through). `SourceMemberIndex` adapts any `ClassSource` into a `MemberIndex`.
+  carry-through). `SourceMemberIndex` adapts any `ClassSource` into a `MemberIndex`. Three
+  defaulted methods (`module_scoped`, `gating_jar`, `sees_jar`) let an index that scopes its
+  dependency jars by reactor module tell a memoizing caller which answers a module may not see.
 
 - **JDK bootclasspath resolution** (`jdk.rs`) — `resolve_jdk_classpath(version)`
   locates an installed JDK matching the language level (via `JAVA_HOME` +
@@ -90,7 +92,9 @@ stack plus a homegrown Signature decoder.
 - **Dependency-jar sourcing from `~/.m2`** (`maven.rs`) —
   `resolve_maven_classpath(project_dir, &opts)` runs
   `mvn dependency:build-classpath` for a Maven project, reads the resolved classpath,
-  and turns each existing dep jar into a `JarSource`. `MavenClasspathCache` caches the
+  and turns each existing dep jar into a `JarSource`. On a reactor it also keeps each module's own
+  file as a `MavenModuleClasspath` (its jars, and the sibling modules on its classpath, read off
+  their `target/classes`). `MavenClasspathCache` caches the
   result **keyed by pom mtime** (a re-resolve within a session is free until the pom
   changes). `MavenClasspath::augment(jdk)` chains the dep jars **behind** the JDK
   bootclasspath into one `MultiSource` — the JDK is probed first (its core wins over a

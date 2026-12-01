@@ -124,6 +124,9 @@ pub use crate::declaration_name::{
 };
 pub use crate::names::suggested_name_for_type;
 
+// How generated Java is written: `final` parameters, `val`/`var` locals, braces, member spacing.
+pub use crate::code_style::{with_final_parameters, JavaCodeStyle, LOMBOK_VAL};
+
 // Postfix templates: the subject found by scanning, its shape read off its type, the expansions the
 // module's language level allows.
 pub use crate::postfix::{

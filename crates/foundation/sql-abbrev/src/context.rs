@@ -106,6 +106,12 @@ fn locate(parsed: &Parsed, cursor: usize) -> CursorContext {
                 };
             }
         }
+        // A join's `@[…]` sees the tables joined so far, this one included — the same conditions as
+        // a `[...]`, over fewer tables.
+        let visible: Vec<String> = parsed.table_names().into_iter().take(index + 2).collect();
+        if let Some(context) = in_conditions(link.on.as_ref(), cursor, &visible) {
+            return context;
+        }
     }
 
     let tables = parsed.table_names();
@@ -114,6 +120,11 @@ fn locate(parsed: &Parsed, cursor: usize) -> CursorContext {
     }
     if let Some(context) = in_predicates(parsed, cursor, &tables) {
         return context;
+    }
+    for item in &parsed.order {
+        if item.name.span.holds(cursor) {
+            return CursorContext::Column { tables, prefix: item.name.prefix_to(cursor) };
+        }
     }
     if let Some(slot) = &parsed.mult {
         if slot.span.holds(cursor) {
@@ -139,6 +150,12 @@ fn in_columns(parsed: &Parsed, cursor: usize, tables: &[String]) -> Option<Curso
                 prefix: item.name.prefix_to(cursor),
             });
         }
+        // Inside `count(…)`: a column is what goes there.
+        if let Some(call) = &item.call {
+            if call.arg.span.holds(cursor) {
+                return Some(CursorContext::Column { tables: tables.to_vec(), prefix: call.arg.prefix_to(cursor) });
+            }
+        }
         if let Some(value) = &item.value {
             if value.slot.span.holds(cursor) {
                 return Some(CursorContext::ColumnValue {
@@ -153,7 +170,12 @@ fn in_columns(parsed: &Parsed, cursor: usize, tables: &[String]) -> Option<Curso
 }
 
 fn in_predicates(parsed: &Parsed, cursor: usize, tables: &[String]) -> Option<CursorContext> {
-    let block: &Block<PredItem> = parsed.preds.as_ref()?;
+    in_conditions(parsed.preds.as_ref(), cursor, tables)
+}
+
+/// A list of conditions — the `[...]` of the statement or the `@[…]` of a join.
+fn in_conditions(block: Option<&Block<PredItem>>, cursor: usize, tables: &[String]) -> Option<CursorContext> {
+    let block = block?;
     if !block.span.holds(cursor) {
         return None;
     }

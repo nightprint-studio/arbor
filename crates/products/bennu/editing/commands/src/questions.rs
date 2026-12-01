@@ -1,6 +1,7 @@
-//! Questions about the project, answered in words: `statistiche`, `quanti service ci sono`, `quanti metodi ha MessageService`,
-//! `cos'è Pratica`, `cos'è sospesa`. A name it does not know gets its best guess, and the user can teach it: `pratica è
-//! Fascicolo` makes the word mean that name in this project from then on (the editor stores it on ↵).
+//! Questions about the project, answered in words: `statistiche`, `cos'è Pratica`, `cos'è sospesa`. A name it does not
+//! know gets its best guess, and the user can teach it: `pratica è Fascicolo` makes the word mean that name in this
+//! project from then on (the editor stores it on ↵). How many of something there are (`quanti service ci sono`, `quanti
+//! metodi ha MessageService`) is the generic layer's ([`crate::project_query`]): its answer lists them, each openable.
 
 use crate::decl::{Class, Decls, Kind};
 use crate::fuzzy::distance;
@@ -93,14 +94,9 @@ fn teach(decls: &Decls, text: &str) -> Option<Outcome> {
 
 /// `cos'è X`, `che cos'è X`, `what is X`.
 fn what_is(decls: &Decls, templates: &Templates, tokens: &[String]) -> Option<Outcome> {
-    let start = match tokens {
-        [a, b, ..] if (a == "cos" || a == "cosa") && b == "è" => 2,
-        [a, b, c, ..] if a == "che" && (b == "cos" || b == "cosa") && c == "è" => 3,
-        [a, b, ..] if a == "what" && (b == "is" || b == "are") => 2,
-        [a, b, ..] if a == "chi" && b == "è" => 2,
-        _ => return None,
-    };
-    let rest: Vec<String> = tokens[start..].iter().filter(|w| !words::is_filler(w)).cloned().collect();
+    // `cos'è X`, `cosa significa X`, `a cosa serve X`, `spiegami X`, `X cos'è?`, `what does X mean`… (see `definition`)
+    let (start, end) = crate::definition::subject(tokens)?;
+    let rest: Vec<String> = tokens[start..end].iter().filter(|w| !words::is_filler(w)).cloned().collect();
     if rest.is_empty() {
         return Some(answer("Cosa?", vec!["Scrivi il nome: «cos'è MessageService», «cos'è bozza».".into()]));
     }
@@ -140,8 +136,18 @@ fn what_is(decls: &Decls, templates: &Templates, tokens: &[String]) -> Option<Ou
     if !members.is_empty() {
         return Some(answer(format!("«{}» nel progetto", rest.join(" ")), members));
     }
-    // not known: the closest name, and how to teach it
+    // not a name of the project: the IDE's own words (`cos'è imber`, `what is the ghost text`) — the manual's sections that
+    // define it, their opening sentence each — unless a name of the project is one letter off
     let best = decls.all().map(|c| (distance(&c.name.to_lowercase(), &joined), c)).min_by_key(|(d, _)| *d).filter(|(d, _)| *d <= joined.len().max(3) / 3 + 1);
+    let hits = crate::docs::search(tokens, 3);
+    let names_it = |h: &crate::docs::DocHit| {
+        let place = format!("{} {}", h.page, h.title).to_lowercase();
+        rest.iter().all(|w| place.contains(w.as_str()))
+    };
+    if !hits.is_empty() && (best.is_none() || hits.iter().any(names_it)) {
+        let why = vec![crate::outcome::reason(format!("«{}» non è un nome del progetto: lo spiega la documentazione", rest.join(" ")), 0.9)];
+        return Some(Outcome::Docs { hits, why });
+    }
     let mut lines = vec![match best {
         Some((_, c)) => format!("Non lo conosco come nome. Forse {} ({})?", c.name, kind_of(c)),
         None => "Non lo conosco: nessun nome del progetto gli somiglia.".to_string(),
@@ -190,61 +196,23 @@ fn describe(decls: &Decls, templates: &Templates, c: &Class) -> Outcome {
     answer(c.name.clone(), lines)
 }
 
-/// The structure words a count can be about.
-const COUNTED: &[(&[&str], &str)] = &[
-    (&["classi", "classe", "classes", "class"], "class"),
-    (&["service", "servizi", "servizio", "services"], "service"),
-    (&["entità", "entita", "entity", "entities"], "entità"),
-    (&["enum", "enumerazioni"], "enum"),
-    (&["repository", "repositories"], "repository"),
-    (&["controller", "controllers"], "controller"),
-    (&["interfacce", "interfaccia", "interfaces"], "interfaccia"),
-    (&["record", "records"], "record"),
-    (&["test"], "test"),
-];
-
-/// `statistiche`, `quanti service ci sono`, `quanti metodi ha MessageService`, `campi di Message`.
+/// `statistiche`, `riepilogo`, `summary`: the project in three lines, from its declarations.
 fn stats(decls: &Decls, tokens: &[String]) -> Option<Outcome> {
-    let asks = tokens.first().is_some_and(|w| matches!(w.as_str(), "statistiche" | "stats" | "statistics" | "riepilogo" | "summary"));
-    let counts = tokens.first().is_some_and(|w| matches!(w.as_str(), "quanti" | "quante" | "quanto" | "how"));
-    if !asks && !counts {
+    if !(tokens.first().is_some_and(|w| matches!(w.as_str(), "statistiche" | "stats" | "statistics" | "riepilogo" | "summary")) && tokens.len() <= 3) {
         return None;
     }
-    let classes: Vec<&Class> = decls.all().collect();
+    let classes: Vec<&Class> = decls.all().filter(|c| !c.library).collect();
     let of_kind = |k: &str| -> Vec<&Class> {
         classes
             .iter()
             .copied()
             .filter(|c| match k {
                 "class" => c.kind == Kind::Class,
-                "test" => c.file.contains("/test/") || c.name.ends_with("Test") || c.name.ends_with("Tests"),
+                "test" => crate::templates::is_test_path(&c.file),
                 other => kind_of(c) == other,
             })
             .collect()
     };
-    // members of a class: `quanti metodi ha X`, `campi di X`
-    let members = tokens.iter().find(|w| matches!(w.as_str(), "metodi" | "methods" | "campi" | "fields" | "valori" | "values"));
-    if let Some(m) = members {
-        let rest: Vec<&String> = tokens.iter().filter(|w| !words::is_filler(w) && *w != m && !matches!(w.as_str(), "quanti" | "quante" | "ha" | "hanno" | "has" | "how" | "many" | "does" | "have")).collect();
-        let joined: String = rest.iter().map(|s| s.as_str()).collect();
-        let said = |p: &String| rest.iter().any(|w| names(w, p));
-        let c = classes.iter().copied().find(|c| c.name.to_lowercase() == joined).or_else(|| classes.iter().copied().filter(|c| subwords(&c.name).iter().all(said)).max_by_key(|c| subwords(&c.name).len()))?;
-        let (title, list): (String, Vec<String>) = match m.as_str() {
-            "metodi" | "methods" => (format!("{}: {} metodi", c.name, c.methods.len()), c.methods.iter().map(|x| format!("{}({}) → {}", x.name, x.params.iter().map(|p| p.0.clone()).collect::<Vec<_>>().join(", "), x.full_ret)).collect()),
-            "campi" | "fields" => (format!("{}: {} campi", c.name, c.fields.len()), c.fields.iter().map(|(t, n)| format!("{n}: {t}")).collect()),
-            _ => (format!("{}: {} valori", c.name, c.constants.len()), c.constants.clone()),
-        };
-        return Some(answer(title, list.into_iter().take(20).collect()));
-    }
-    // a count of one kind
-    if let Some((_, k)) = COUNTED.iter().find(|(ws, _)| tokens.iter().any(|t| ws.contains(&t.as_str()))) {
-        let found = of_kind(k);
-        let title = format!("{} {}", found.len(), match *k { "class" => "classi", "test" => "classi di test", other => other });
-        return Some(answer(title, vec![some(found.iter().map(|c| c.name.clone()), 15)]));
-    }
-    if !asks {
-        return None;
-    }
     let methods: usize = classes.iter().map(|c| c.methods.len()).sum();
     let lines = vec![
         format!("{} tipi: {} classi, {} interfacce, {} enum, {} record", classes.len(), of_kind("class").len(), classes.iter().filter(|c| c.kind == Kind::Interface).count(), classes.iter().filter(|c| c.is_enum()).count(), classes.iter().filter(|c| c.kind == Kind::Record).count()),
@@ -285,22 +253,37 @@ mod tests {
     }
 
     #[test]
+    fn what_the_ide_calls_something_is_in_the_manual() {
+        crate::docs::use_docs(crate::docs::tests::sample());
+        let tokens = words::tokens("cos'è imber");
+        match read(&sandbox(), &Templates::default(), &tokens, "cos'è imber") {
+            Some(Outcome::Docs { hits, .. }) => assert_eq!(hits[0].page, "Imber", "{hits:?}"),
+            other => panic!("{other:?}"),
+        }
+        // a name of the project one letter off is still the guess, not the manual
+        let (_, lines, _) = ask("cos'è MesageServise");
+        assert!(lines[0].contains("MessageService"), "{lines:?}");
+    }
+
+    #[test]
     fn a_word_is_taught() {
         let (_, _, learn) = ask("comunicazione è Message");
         assert_eq!(learn, Some(("comunicazione".into(), "Message".into())));
         assert!(read(&sandbox(), &Templates::default(), &words::tokens("comunicazione è astronave"), "comunicazione è astronave").is_none());
     }
 
+    /// The summary is answered here; a count of something (`quanti service ci sono`) is the generic layer's, which lists
+    /// what it counts — see `project_query`.
     #[test]
-    fn counts_and_statistics() {
-        let (title, _, _) = ask("quanti service ci sono");
-        assert!(title.ends_with("service"), "{title}");
-        let (title, lines, _) = ask("quanti metodi ha MessageService");
-        assert_eq!(title, "MessageService: 4 metodi");
-        assert_eq!(lines.len(), 4);
+    fn statistics_here_and_counts_elsewhere() {
         let (title, lines, _) = ask("statistiche");
         assert_eq!(title, "Il progetto");
         assert_eq!(lines.len(), 3);
-        assert!(read(&sandbox(), &Templates::default(), &words::tokens("quanti messaggi falliti"), "quanti messaggi falliti").is_none(), "a count of data is code");
+        for count in ["quanti service ci sono", "quanti metodi ha MessageService", "quanti messaggi falliti"] {
+            assert!(read(&sandbox(), &Templates::default(), &words::tokens(count), count).is_none(), "{count}");
+        }
+        assert!(crate::project_query::read("quanti service ci sono").is_some());
+        assert!(crate::project_query::read("quanti metodi ha MessageService").is_some());
+        assert!(crate::project_query::read("quanti messaggi falliti").is_none(), "a count of data is code");
     }
 }

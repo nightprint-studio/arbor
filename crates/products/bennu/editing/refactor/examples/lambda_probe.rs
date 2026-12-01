@@ -5,7 +5,7 @@ fn main() {
     let s = src.find("int base").unwrap();
     let e = src.find("base + 10;").unwrap() + "base + 10;".len();
     println!("=== extract method in a static method ===");
-    match bennu_refactor::prelude::extract_method(tree.root_node(), src, s, e) {
+    match bennu_refactor::prelude::extract_method(tree.root_node(), src, s, e, &Default::default()) {
         Some(Ok(p)) => println!("{}", p.apply(src)),
         other => println!("{other:?}"),
     }

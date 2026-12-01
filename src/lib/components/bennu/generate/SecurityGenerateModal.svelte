@@ -15,8 +15,10 @@
   import RadioGroup from '$lib/components/shared/ui/RadioGroup.svelte';
   import Select from '$lib/components/shared/ui/Select.svelte';
   import Toggle from '$lib/components/shared/ui/Toggle.svelte';
+  import { focusRow } from '$lib/components/shared/ui/row-focus';
   import { createGeneratorSession, type GeneratorHost } from '$lib/stores/bennu/generator-session.svelte';
   import GeneratorShell from './GeneratorShell.svelte';
+  import PackageField from '../packages/PackageField.svelte';
   import StringListEditor from './StringListEditor.svelte';
 
   interface Rule { method: string; path: string; access: string }
@@ -97,6 +99,27 @@
     o.rules = [...o.rules, { method: '', path: '', access: 'authenticated()' }];
   }
 
+  // The focus follows the rows a user adds or removes (see `row-focus`) — not the issuer a scenario adds
+  // on its own, which is why these wrap the plain adders above.
+  let issuersEl = $state<HTMLElement | null>(null);
+  let rulesEl = $state<HTMLElement | null>(null);
+  function addIssuerHere() {
+    addIssuer();
+    void focusRow(issuersEl, '.sg-issuer', o.issuers.length - 1, '.sg-add button');
+  }
+  function removeIssuer(i: number) {
+    o.issuers = o.issuers.filter((_, n) => n !== i);
+    void focusRow(issuersEl, '.sg-issuer', i, '.sg-add button');
+  }
+  function addRuleHere() {
+    addRule();
+    void focusRow(rulesEl, '.sg-rule', o.rules.length - 1, '.sg-add button');
+  }
+  function removeRule(i: number) {
+    o.rules = o.rules.filter((_, n) => n !== i);
+    void focusRow(rulesEl, '.sg-rule', i, '.sg-add button');
+  }
+
   /** Scenario changes carry the defaults that go with them, so the common choice needs no more clicks. */
   function pickScenario(value: string) {
     const stateless = value === 'jwt' || value === 'multi' || value === 'basic';
@@ -122,7 +145,7 @@
 
       <FormSection label="Class">
         <FormField label="Name"><Input block size="sm" bind:value={o.class_name} ariaLabel="Class name" /></FormField>
-        <FormField label="Package"><Input block size="sm" bind:value={o.package} ariaLabel="Package" /></FormField>
+        <FormField label="Package"><PackageField value={o.package} onchange={(p) => (o.package = p)} /></FormField>
       </FormSection>
 
       {#if usesJwt}
@@ -132,6 +155,7 @@
               <Select bind:value={o.jwt_source} options={JWT_SOURCES} size="sm" />
             </FormField>
           {/if}
+          <div class="sg-list" bind:this={issuersEl}>
           {#each o.issuers as issuer, i (i)}
             <div class="sg-issuer">
               <Input block size="sm" placeholder="Issuer URI" ariaLabel={`Issuer URI ${i + 1}`} bind:value={issuer.issuer_uri} />
@@ -139,19 +163,20 @@
                 <Input block size="sm" placeholder="Audience (optional)" ariaLabel={`Audience ${i + 1}`} bind:value={issuer.audience} />
                 <Input block size="sm" placeholder="Roles claim, e.g. realm_access.roles" ariaLabel={`Roles claim ${i + 1}`} bind:value={issuer.roles_claim} />
                 {#if o.scenario === 'multi' && o.issuers.length > 2}
-                  <IconButton tooltip="Remove issuer" size={12} onclick={() => (o.issuers = o.issuers.filter((_, n) => n !== i))}><X size={12} /></IconButton>
+                  <IconButton tooltip="Remove issuer" size={12} onclick={() => removeIssuer(i)}><X size={12} /></IconButton>
                 {/if}
               </div>
             </div>
           {/each}
           {#if o.scenario === 'multi'}
-            <div>
-              <Button variant="ghost" size="sm" onclick={addIssuer}>
+            <div class="sg-add">
+              <Button variant="ghost" size="sm" onclick={addIssuerHere}>
                 {#snippet iconStart()}<Plus size={12} />{/snippet}
                 Issuer
               </Button>
             </div>
           {/if}
+          </div>
           <FormField label="Authority prefix" hint="Added to each role taken from the token">
             <Input block size="sm" bind:value={o.authority_prefix} ariaLabel="Authority prefix" />
           </FormField>
@@ -163,19 +188,21 @@
           <Toggle bind:checked={o.swagger} size="sm" label="Swagger UI public" />
           <Toggle bind:checked={o.health} size="sm" label="Health endpoint public" />
         </div>
-        {#each o.rules as rule, i (i)}
-          <div class="sg-rule">
-            <Select bind:value={rule.method} options={METHODS} size="sm" narrow ariaLabel={`Method ${i + 1}`} />
-            <Input size="sm" block placeholder="/path/**" ariaLabel={`Path ${i + 1}`} bind:value={rule.path} />
-            <Select bind:value={rule.access} options={accessOptions(rule.access)} size="sm" ariaLabel={`Access ${i + 1}`} />
-            <IconButton tooltip="Remove rule" size={12} onclick={() => (o.rules = o.rules.filter((_, n) => n !== i))}><X size={12} /></IconButton>
+        <div class="sg-list" bind:this={rulesEl}>
+          {#each o.rules as rule, i (i)}
+            <div class="sg-rule">
+              <Select bind:value={rule.method} options={METHODS} size="sm" narrow ariaLabel={`Method ${i + 1}`} />
+              <Input size="sm" block placeholder="/path/**" ariaLabel={`Path ${i + 1}`} bind:value={rule.path} />
+              <Select bind:value={rule.access} options={accessOptions(rule.access)} size="sm" ariaLabel={`Access ${i + 1}`} />
+              <IconButton tooltip="Remove rule" size={12} onclick={() => removeRule(i)}><X size={12} /></IconButton>
+            </div>
+          {/each}
+          <div class="sg-add">
+            <Button variant="ghost" size="sm" onclick={addRuleHere}>
+              {#snippet iconStart()}<Plus size={12} />{/snippet}
+              Rule
+            </Button>
           </div>
-        {/each}
-        <div>
-          <Button variant="ghost" size="sm" onclick={addRule}>
-            {#snippet iconStart()}<Plus size={12} />{/snippet}
-            Rule
-          </Button>
         </div>
         <FormField label="Everything else">
           <Select bind:value={o.any_request} options={accessOptions(o.any_request).slice(0, 4)} size="sm" />
@@ -214,6 +241,8 @@
 </GeneratorShell>
 
 <style>
+  /* Only scopes where the focus lands after an add or a remove; keeps the section's spacing. */
+  .sg-list { display: flex; flex-direction: column; gap: 8px; }
   .sg-issuer { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
   .sg-pair { display: flex; gap: 4px; align-items: center; }
   .sg-pair > :global(.input-wrap) { flex: 1; min-width: 0; }

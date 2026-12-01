@@ -71,8 +71,14 @@
     parkTitle,
     parkIcon,
     onRestoreFromScratch,
+    onSubmit,
   }: {
     onClose:          () => void;
+    /** Ctrl/Cmd+Enter while this is the topmost modal, wherever the focus is — a field, the footer, or
+     *  nowhere after a control removed itself. One listener for the whole dialog, so a shortcut bound on
+     *  the body cannot miss a key pressed on the footer, and a nested picker's Ctrl+Enter is never seen
+     *  by the dialog below it. */
+    onSubmit?:        (e: KeyboardEvent) => void;
     header?:          Snippet;
     children:         Snippet;
     footer?:          Snippet;
@@ -288,11 +294,21 @@
   function handleTabTrap(e: KeyboardEvent) {
     if (!modalEl) return;
     const active = document.activeElement as HTMLElement | null;
+    const focusables = getFocusables();
+    // Focus that fell to the page — the control that held it removed itself (a row's ×), or was
+    // disabled while it had it — belongs back in the topmost modal; otherwise the next Tab walks into
+    // the app underneath.
+    if (!active || active === document.body) {
+      if (modalStack[modalStack.length - 1] !== stackToken) return;
+      e.preventDefault();
+      const target = e.shiftKey ? focusables[focusables.length - 1] : focusables[0];
+      (target ?? modalEl).focus();
+      return;
+    }
     // Only trap when focus is actually inside this modal — otherwise a
     // lower modal in a stack would yank focus away from the top one.
-    if (!active || !modalEl.contains(active)) return;
+    if (!modalEl.contains(active)) return;
 
-    const focusables = getFocusables();
     if (focusables.length === 0) {
       e.preventDefault();
       modalEl.focus();
@@ -333,6 +349,10 @@
       // parent on dismiss.
       if (modalStack[modalStack.length - 1] !== stackToken) return;
       onClose();
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && onSubmit) {
+      if (modalStack[modalStack.length - 1] !== stackToken || e.defaultPrevented) return;
+      e.preventDefault();
+      onSubmit(e);
     } else if (e.key === 'Tab') {
       handleTabTrap(e);
     }

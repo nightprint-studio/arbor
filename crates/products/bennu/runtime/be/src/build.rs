@@ -590,6 +590,9 @@ pub(crate) fn spawn_streamed<F: FnOnce(&str)>(
     RunRegistry::global().register(&run_id, child.clone(), stdin);
     // The output is also kept here (bounded), so the assistant can read what the user ran.
     let console = crate::run_console::begin(root, &run_id, &label, &command_line);
+    // A service it launches announces itself once it is up; watches wait on that, and on the end.
+    let ready = crate::run_ready::Readiness::new(&run_id, root, &label, &command_line);
+    let ended = json!({ "root": root, "label": label, "command": command_line });
     after_register(&run_id);
 
     // Resolved once for the whole run, not once per line: the class index answers "which file
@@ -613,10 +616,11 @@ pub(crate) fn spawn_streamed<F: FnOnce(&str)>(
                     sink.clone(),
                     classes.clone(),
                     console.clone(),
+                    ready.clone(),
                 ));
             }
             if let Some(err) = stderr {
-                pumps.push(spawn_pump(err, "stderr", run_id_thread.clone(), sink.clone(), classes, console.clone()));
+                pumps.push(spawn_pump(err, "stderr", run_id_thread.clone(), sink.clone(), classes, console.clone(), ready));
             }
             // POLLED, not `wait()`: the canceller needs the same handle to kill the tree, and
             // a thread parked inside `wait()` holds the lock for the entire run.
@@ -636,7 +640,10 @@ pub(crate) fn spawn_streamed<F: FnOnce(&str)>(
             }
             RunRegistry::global().finish(&run_id_thread);
             console.finish(code);
-            sink.emit(EVT_RUN_EXIT, json!({ "run_id": run_id_thread, "code": code }));
+            let mut exit = ended;
+            exit["run_id"] = json!(run_id_thread);
+            exit["code"] = json!(code);
+            sink.emit(EVT_RUN_EXIT, exit);
         })
         .map_err(|e| format!("spawn run thread: {e}"))?;
 
@@ -1787,11 +1794,13 @@ fn spawn_pump<R: std::io::Read + Send + 'static>(
     sink: Arc<dyn EventSink>,
     classes: ClassMap,
     console: Arc<crate::run_console::ConsoleRun>,
+    ready: Arc<crate::run_ready::Readiness>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut log = LogAnnotator::new(classes);
         let buf = BufReader::new(reader);
         for line in buf.lines().map_while(Result::ok) {
+            ready.line(&line, sink.as_ref());
             let mut payload = log.line(&line);
             if let Some(text) = payload.get("text").and_then(|t| t.as_str()) {
                 console.push(if stream == "stderr" { bennu_live::prelude::Stream::Stderr } else { bennu_live::prelude::Stream::Stdout }, text);
@@ -1799,6 +1808,8 @@ fn spawn_pump<R: std::io::Read + Send + 'static>(
             if let Some(map) = payload.as_object_mut() {
                 map.insert("run_id".into(), json!(run_id));
                 map.insert("stream".into(), json!(stream));
+                // which run, in words — what a watch on a log line names it by
+                map.insert("label".into(), json!(ready.label()));
             }
             sink.emit(EVT_RUN_OUTPUT, payload);
         }

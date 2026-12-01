@@ -92,9 +92,11 @@ pub(crate) fn lex(src: &str) -> Vec<Tok> {
             }
             i = (i + 2).min(b.len());
             kind = Kind::BlockComment;
-        } else if src[i..].starts_with("\"\"\"") {
+        } else if b[i..].starts_with(b"\"\"\"") {
             i += 3;
-            while i < b.len() && !src[i..].starts_with("\"\"\"") {
+            // On bytes, not on `src[i..]`: the walk goes a byte at a time, and the first accented
+            // letter inside the block would put `i` in the middle of a character — a panic.
+            while i < b.len() && !b[i..].starts_with(b"\"\"\"") {
                 if b[i] == b'\\' {
                     i += 1;
                 }
@@ -207,6 +209,18 @@ mod tests {
         let toks = lex("a\n\n b");
         assert_eq!(toks[1].nl_before, 2);
         assert!(toks[1].ws_before);
+    }
+
+    /// A text block is walked a byte at a time: an accented letter in it — or after a backslash in it
+    /// — must not leave the walk in the middle of a character.
+    #[test]
+    fn a_text_block_with_accented_letters_is_one_token() {
+        let src = "s = \"\"\"\n  perché è così \\è\n  \"\"\"; t = 1;";
+        let toks = lex(src);
+        assert_eq!(toks.iter().filter(|t| t.kind == Kind::TextBlock).count(), 1);
+        assert_eq!(toks.last().map(|t| t.text.as_str()), Some(";"));
+        let comment = lex("/* è */ x = 'è'; // è\ny");
+        assert_eq!(comment.last().map(|t| t.text.as_str()), Some("y"));
     }
 
     #[test]

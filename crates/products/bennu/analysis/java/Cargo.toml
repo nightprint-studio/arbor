@@ -13,6 +13,8 @@ description  = "Bennu Java source model — parse tree-sitter-java, symbol extra
 bennu-classpath = { path = "../classpath" }
 serde      = { workspace = true }
 serde_json = { workspace = true }
+# Plurals and singulars of the words names are made of (`messaggi` → `messaggio`, `children` → `child`).
+arbor-phrase = { path = "../../../../foundation/phrase" }
 
 # Java grammar for parsing + the extraction/inference walk (docs §4: adopt). Native
 # tree-sitter (NOT web-tree-sitter — that is the FE). Approved deps (docs §4).

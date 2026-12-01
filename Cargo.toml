@@ -22,6 +22,8 @@ members = [
     "crates/foundation/rpc",
     "crates/foundation/rpc-macros",
     "crates/foundation/sql-abbrev",
+    # Reading Italian and English requests into a query frame, without a language model.
+    "crates/foundation/phrase",
     "crates/foundation/syntax",
     "crates/foundation/logscan",
     # Build-time only: what every backend's build.rs calls to give its executable an icon and
@@ -78,6 +80,7 @@ members = [
     # which is also where the user can see and gate it.
     "crates/platform/mcp",
     "crates/platform/scheduler",
+    "crates/platform/watch",
     "crates/products/merula/merula-pattern",
     "crates/products/merula/merula-lang",
     "crates/products/merula/merula-audio",

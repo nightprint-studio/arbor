@@ -31,8 +31,15 @@ export function formatSetProject(root: string, overrides: FormatPatch | null): P
   return bennu('bennu_format_set_project', { args: { root, overrides } });
 }
 
+/** What the preview call answers. */
+export interface FormatPreviewResult {
+  text: string;
+  /** `false` when the formatter's check failed and the text is only re-indented. */
+  complete: boolean;
+}
+
 /** `source` formatted with `style` — pure and fast. Wire: `bennu_format_preview` — `{ style, source }`. */
-export function formatPreview(style: FormatStyle, source: string): Promise<string> {
+export function formatPreview(style: FormatStyle, source: string): Promise<FormatPreviewResult> {
   return bennu('bennu_format_preview', { args: { style, source } });
 }
 

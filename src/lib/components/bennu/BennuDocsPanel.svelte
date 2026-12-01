@@ -66,11 +66,18 @@
       { id: 'completion',           label: 'Completion',                          icon: Sparkles          },
       { id: 'completion-order',     label: 'The order things are offered in',     icon: ListTree          },
       { id: 'completion-smart',     label: 'Smart suggestions and ghost text',    icon: Layers            },
-      { id: 'completion-commands',  label: 'Short commands',                      icon: ShortCommandIcon as unknown as IconComponent },
       { id: 'completion-writing',   label: 'Matching and writing',                icon: PenLine           },
       { id: 'completion-templates', label: 'Annotations, abbreviations, postfix', icon: FileCode2         },
       { id: 'completion-positions', label: 'Positions with their own rules',      icon: Compass           },
       { id: 'completion-missing',   label: 'Members that do not exist yet',       icon: Braces            },
+    ] },
+    { id: 'commands-group', label: 'Short command', icon: ShortCommandIcon as unknown as IconComponent, items: [
+      { id: 'commands',           label: 'Short commands',              icon: ShortCommandIcon as unknown as IconComponent },
+      { id: 'commands-code',      label: 'Code from words',             icon: PenLine        },
+      { id: 'commands-actions',   label: 'Actions and refactorings',    icon: Wrench         },
+      { id: 'commands-questions', label: 'Questions about the project', icon: Search         },
+      { id: 'commands-data',      label: 'Data from the database',      icon: Database       },
+      { id: 'commands-watches',   label: 'Watches',                     icon: History        },
     ] },
     { id: 'imber', label: 'Imber, the assistant', icon: Sparkles, items: imberItems },
     { id: 'search', label: 'Structural search', icon: Replace, items: [
@@ -187,7 +194,12 @@
   import Completion        from './docs/Completion.svelte';
   import CompletionOrder     from './docs/completion/Order.svelte';
   import CompletionSmart     from './docs/completion/Smart.svelte';
-  import CompletionCommands  from './docs/completion/Commands.svelte';
+  import CommandsOverview    from './docs/commands/Overview.svelte';
+  import CommandsCode        from './docs/commands/Code.svelte';
+  import CommandsActions     from './docs/commands/Actions.svelte';
+  import CommandsQuestions   from './docs/commands/Questions.svelte';
+  import CommandsData        from './docs/commands/Data.svelte';
+  import CommandsWatches     from './docs/commands/Watches.svelte';
   import CompletionWriting   from './docs/completion/Writing.svelte';
   import CompletionTemplates from './docs/completion/Templates.svelte';
   import CompletionPositions from './docs/completion/Positions.svelte';
@@ -291,7 +303,12 @@
     'completion':        Completion,
     'completion-order':     CompletionOrder,
     'completion-smart':     CompletionSmart,
-    'completion-commands':  CompletionCommands,
+    'commands':             CommandsOverview,
+    'commands-code':        CommandsCode,
+    'commands-actions':     CommandsActions,
+    'commands-questions':   CommandsQuestions,
+    'commands-data':        CommandsData,
+    'commands-watches':     CommandsWatches,
     'completion-writing':   CompletionWriting,
     'completion-templates': CompletionTemplates,
     'completion-positions': CompletionPositions,

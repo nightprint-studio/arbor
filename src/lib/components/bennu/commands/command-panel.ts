@@ -6,7 +6,7 @@
 
 import type { EditorView } from '@codemirror/view';
 import { highlightSnippet, renderTokens } from '$lib/components/shared/ui/code-editor/highlight';
-import type { CommandAsk, CommandDocHit, CommandHint, CommandReason, CommandWord } from '$lib/ipc/bennu/commands';
+import type { CommandAsk, CommandDocHit, CommandFoundItem, CommandHint, CommandReason, CommandWord } from '$lib/ipc/bennu/commands';
 import { cost, level, percent } from './command-text';
 import { commandIconElement } from './command-icon';
 
@@ -126,25 +126,52 @@ export function ghostLine(view: EditorView, text: string, pos: number, indent: s
 
 /** The sections of the manual that answer a question: page › heading and the lines that say most, `selected` marked when
  *  `picking` (after ↵); a click opens one. */
-export function docsPanel(hits: CommandDocHit[], selected: number, picking: boolean, open: (i: number) => void): HTMLElement {
+/** A list under the field to pick from — the manual's sections, the things a question found: ↑↓ pick, ↵ opens. */
+function pickPanel<T>(
+  title: string,
+  items: T[],
+  selected: number,
+  picking: boolean,
+  open: (i: number) => void,
+  row: (item: T) => HTMLElement[],
+  opens: string,
+): HTMLElement {
   const p = el('div', 'cm-sc-panel cm-sc-docs');
-  p.append(el('div', 'cm-sc-title', 'Dalla documentazione'));
-  hits.forEach((h, i) => {
-    const row = el('button', `cm-sc-doc${i === selected ? ' cm-sc-sel' : ''}`);
-    row.type = 'button';
-    row.setAttribute('role', 'option');
-    row.setAttribute('aria-selected', String(i === selected));
-    const head = el('div', 'cm-sc-doc-head');
-    head.append(el('span', 'cm-sc-doc-page', `${h.page} › `), el('b', '', h.title));
-    row.append(head, el('div', 'cm-sc-doc-snippet', h.snippet));
-    row.addEventListener('mousedown', (e) => { e.preventDefault(); open(i); });
-    p.append(row);
+  p.append(el('div', 'cm-sc-title', title));
+  items.forEach((item, i) => {
+    const b = el('button', `cm-sc-doc${i === selected ? ' cm-sc-sel' : ''}`);
+    b.type = 'button';
+    b.setAttribute('role', 'option');
+    b.setAttribute('aria-selected', String(i === selected));
+    b.append(...row(item));
+    b.addEventListener('mousedown', (e) => { e.preventDefault(); open(i); });
+    p.append(b);
   });
   const keys = el('div', 'cm-sc-keys-row');
-  if (picking) keys.append(kbd('↑', '↓'), el('span', '', ' scegli  ·  '), kbd('↵'), el('span', '', ' apre la pagina  ·  '), kbd('Esc'), el('span', '', ' torna alla domanda'));
+  if (picking) keys.append(kbd('↑', '↓'), el('span', '', ' scegli  ·  '), kbd('↵'), el('span', '', ` ${opens}  ·  `), kbd('Esc'), el('span', '', ' torna alla domanda'));
   else keys.append(kbd('↵'), el('span', '', ' per scegliere  ·  '), kbd('Tab'), el('span', '', ' apre la prima'));
   p.append(keys);
   return p;
+}
+
+export function docsPanel(hits: CommandDocHit[], selected: number, picking: boolean, open: (i: number) => void): HTMLElement {
+  return pickPanel('Dalla documentazione', hits, selected, picking, open, (h) => {
+    const head = el('div', 'cm-sc-doc-head');
+    head.append(el('span', 'cm-sc-doc-page', `${h.program} · ${h.page} › `), el('b', '', h.title));
+    // A shortcut question answered: the key itself, where the eye lands first.
+    if (h.keys) head.append(el('span', '', '  '), kbd(...h.keys.split('+')));
+    return [head, el('div', 'cm-sc-doc-snippet', h.snippet)];
+  }, 'apre la pagina');
+}
+
+/** What a question about the project found: each thing and where it is declared. */
+export function foundPanel(title: string, items: CommandFoundItem[], selected: number, picking: boolean, open: (i: number) => void): HTMLElement {
+  return pickPanel(title, items, selected, picking, open, (f) => {
+    const head = el('div', 'cm-sc-doc-head');
+    const where = f.file.split('/').pop() ?? f.file;
+    head.append(el('b', '', f.label), el('span', 'cm-sc-doc-page', `  ${where}${f.line ? `:${f.line}` : ''}`));
+    return [head, el('div', 'cm-sc-doc-snippet', f.detail)];
+  }, 'lo apre  ·  Ctrl+C copia la lista');
 }
 
 export function reasons(understood: string, why: CommandReason[], imports: string[]): HTMLElement {

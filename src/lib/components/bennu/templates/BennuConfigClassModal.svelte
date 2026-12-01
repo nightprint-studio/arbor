@@ -34,8 +34,12 @@
     type ConfigKeyNode,
     type RenderedTemplate,
   } from '$lib/ipc/bennu/templates';
+  import { javaKindStore } from '$lib/stores/bennu/java-kinds.svelte';
   import { languageForPath } from '../languages';
   import { isSpringConfigFile } from '../file-kind';
+  import { packageOfDir, sourceRootOf } from '../package-tree';
+  import PackageField from '../packages/PackageField.svelte';
+  import { folderOfPackage } from '../packages/package-picker';
   import BennuTemplateBar from './BennuTemplateBar.svelte';
   import BennuTemplateOutput from './BennuTemplateOutput.svelte';
   import BennuConfigKeyList from './BennuConfigKeyList.svelte';
@@ -58,6 +62,8 @@
   let prefix = $state('');
   let className = $state('');
   let directory = $state('');
+  /** The package the backend would put it in: offered first. */
+  let suggestedPackage = $state('');
   let profiles = $state(true);
   let template = $state<string | null>(null);
   let rendered = $state<RenderedTemplate | null>(null);
@@ -99,6 +105,7 @@
         seededPrefix = found.prefix;
         prefix = found.prefix ?? found.prefixes[0] ?? '';
         directory = found.directory;
+        suggestedPackage = packageOfDir(found.directory) ?? '';
         origin = at;
       })
       .catch((e) => { error = String(e); });
@@ -164,6 +171,9 @@
 
   /** The name the backend chose while none is typed — the prefix's last key, and `Properties`. */
   const suggestedName = $derived(rendered?.file ? baseName(rendered.file).replace(/\.java$/, '') : '');
+  /** The source root the class goes under, when the folder is in one — and then it is chosen as a package. */
+  const javaRoot = $derived(directory ? sourceRootOf(directory) : null);
+  const classPackage = $derived(directory ? (packageOfDir(directory) ?? '') : '');
   const folder = $derived(
     origin && directory.startsWith(origin.root) ? directory.slice(origin.root.length).replace(/^[\\/]/, '') : directory,
   );
@@ -175,6 +185,7 @@
     writing = true;
     try {
       if (!result.exists) {
+        javaKindStore.observe(result.file, result.text);
         await createFileFromTemplate(at.root, result.file, result.text);
         void projectStore.refreshTree();
         toastStore.show(`Created ${baseName(result.file)}`, 'success');
@@ -225,7 +236,17 @@
             <Input bind:value={prefix} placeholder="app.mail" ariaLabel="Prefix" />
           {/if}
         </FormField>
-        <FormField label="Folder">
+        {#if javaRoot}
+          <FormField label="Package">
+            <PackageField
+              value={classPackage}
+              sourceRoot={javaRoot}
+              preferred={suggestedPackage ? [{ name: suggestedPackage, note: 'beside the application class' }] : []}
+              onchange={(p) => (directory = folderOfPackage(javaRoot ?? '', p))}
+            />
+          </FormField>
+        {:else}
+          <FormField label="Folder">
           <div class="folder">
             <span class="path" use:tooltip={directory}>{folder || directory}</span>
             <Button variant="ghost" size="xs" onclick={() => (picking = true)}>
@@ -233,7 +254,8 @@
               Choose…
             </Button>
           </div>
-        </FormField>
+          </FormField>
+        {/if}
         <FormField label="Profiles">
           <Toggle
             checked={profiles}

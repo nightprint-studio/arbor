@@ -19,6 +19,11 @@ export const FEATURE_INFO: Record<string, { label: string; about: string }> = {
   calls: { label: 'Calls', about: 'How often the method is called in the project.' },
   name_fit: { label: 'Name fits', about: 'The method’s name says the fields the command named.' },
   arity: { label: 'Arguments', about: 'How many arguments the method takes — fewer is simpler.' },
+  lemma_said: { label: 'Method words, other forms', about: 'Words of the method’s name the command said in another form: «inviate» for invia, «spedite» for spedizione.' },
+  verb_fit: { label: 'Verb fits', about: 'The command’s verb (any form of it) is what the method does: «elencami» for a list, «conta» for a count.' },
+  number_fit: { label: 'Number fits', about: 'A plural asked of a method that gives several, or a singular of one that gives one; against when they disagree.' },
+  type_fit: { label: 'Type fits', about: 'The call gives what the caret’s place wants: a count after «long n =», a list after «return» in a method returning one; against when it cannot.' },
+  unsaid: { label: 'Values not said', about: 'How many values the call needs that the command did not say — each one a question it did not ask for.' },
 };
 
 export function featureInfo(name: string) {

@@ -13,6 +13,7 @@
   import { createGeneratorSession, type GeneratorHost } from '$lib/stores/bennu/generator-session.svelte';
   import FieldChecklist from './FieldChecklist.svelte';
   import GeneratorShell from './GeneratorShell.svelte';
+  import PackageField from '../packages/PackageField.svelte';
 
   interface Options {
     dto_name: string;
@@ -73,7 +74,7 @@
     </FormSection>
 
     <FormSection label="Package">
-      <Input block size="sm" ariaLabel="Package" bind:value={o.package} />
+      <PackageField value={o.package} onchange={(p) => (o.package = p)} />
     </FormSection>
   {/snippet}
 </GeneratorShell>

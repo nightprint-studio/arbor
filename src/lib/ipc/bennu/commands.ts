@@ -3,7 +3,19 @@
  * Every offset is a **UTF-8 byte offset**, like the rest of the bennu contract.
  */
 
-import { bennu } from '../rpc';
+import { bennu, ensureBackend } from '../rpc';
+import type { WatchAction, WatchPlan } from '../watches';
+
+/** When a step of a sequence runs, after the one before. */
+export type CommandStepWhen = 'always' | 'if_ok' | 'if_failed';
+
+/** One step of a sequence: what it does, when, and its name in the list. */
+export interface CommandStep {
+  action: WatchAction;
+  when: CommandStepWhen;
+  title: string;
+}
+
 
 export interface CommandWord {
   text: string;
@@ -96,10 +108,14 @@ export interface CommandAnswer {
 export interface CommandDocHit {
   /** What opens it in the docs panel: the page's id, or its title when the index does not know the id. */
   page_id: string;
+  /** Whose manual: `Bennu`, or `Arbor` for the pages every window shares (`page_id` then starts with `arbor:`). */
+  program: string;
   page: string;
   title: string;
   /** The lines of the section that say most about the question. */
   snippet: string;
+  /** The key combination that answers a shortcut question (`Shift+F6`), when the line has one. */
+  keys?: string;
   score: number;
 }
 
@@ -110,7 +126,69 @@ export interface CommandDocs {
   why: CommandReason[];
 }
 
-export type CommandOutcome = CommandCode | CommandActions | CommandSilent | CommandAnswer | CommandDocs;
+/** Something to wait for and what to do then (`avvisami quando finisce la clean install`); ↵ starts watching. */
+export interface CommandWatch {
+  kind: 'watch';
+  plan: WatchPlan;
+  why: CommandReason[];
+}
+
+/** Several steps run in order on ↵, each waiting for the process the one before started and running only on its
+ *  condition; `save_as` is the rule line that keeps them as a macro (in the profile's rules with `save_global`). */
+export interface CommandSteps {
+  kind: 'steps';
+  steps: CommandStep[];
+  save_as: string | null;
+  save_global: boolean;
+  why: CommandReason[];
+}
+
+/** `ancora`, `di nuovo`: the last command again. */
+export interface CommandRepeat {
+  kind: 'repeat';
+  why: CommandReason[];
+}
+
+/** A question for the project's index (its structure — types, members, endpoints, beans, files, folders — forms,
+ *  history, …), answered on ↵ by `commandLookup`: a `found` list, or an `answer` (a grouping, a count of nothing). */
+export interface CommandLookup {
+  kind: 'lookup';
+  lookup: { kind: string; [k: string]: unknown };
+  why: CommandReason[];
+}
+
+export interface CommandFoundItem {
+  label: string;
+  detail: string;
+  file: string;
+  /** 1-based; `null` opens the file at its top. */
+  line: number | null;
+}
+
+/** What the project has that answers a question: ↑↓ pick, ↵ opens it. */
+export interface CommandFound {
+  kind: 'found';
+  title: string;
+  items: CommandFoundItem[];
+  why: CommandReason[];
+}
+
+export type CommandOutcome =
+  | CommandCode | CommandActions | CommandSilent | CommandAnswer | CommandDocs | CommandWatch | CommandSteps | CommandRepeat | CommandLookup | CommandFound;
+
+/** The answer to a question read for the index: what it found, the action that shows it, or why nothing. Wire:
+ *  `bennu_command_lookup`. */
+/** A command typed outside an editor (the field of any window): everything but code. `actions` are that window's. Starts
+ *  Bennu's backend when the window is not Bennu. Wire: `bennu_command_anywhere`. */
+export async function commandAnywhere(root: string, text: string, actions: CommandActionItem[]): Promise<CommandReply | null> {
+  await ensureBackend('bennu');
+  return bennu('bennu_command_anywhere', { args: { root, text, actions } });
+}
+
+export function commandLookup(root: string, file: string, lookup: CommandLookup['lookup'], preview = false): Promise<CommandOutcome> {
+  // `preview`: asked while the command is typed — refused unless the project's code is parsed already
+  return bennu('bennu_command_lookup', { args: { root, file, lookup, preview } });
+}
 
 export interface CommandReply {
   words: CommandWord[];
@@ -281,11 +359,13 @@ export interface CommandTuningView {
   project: CommandTuning | null;
   profile: CommandTuning | null;
   effective: CommandTuning;
-  /** The criteria, in order: preferred, at_hand, used, related, named, method_said, project, declared, kept, calls, name_fit, arity. */
+  /** The criteria, in order: preferred, at_hand, used, related, named, method_said, project, declared, kept, calls, name_fit, arity, lemma_said, verb_fit, number_fit, type_fit, unsaid. */
   features: string[];
   bennu_weights: number[];
   learned_enabled: boolean;
   learned_examples: number;
+  /** Examples the project's own calls taught (Learn from the project). */
+  project_examples: number;
   learned_weights: number[];
   learned_agreement: number;
 }
@@ -349,6 +429,23 @@ export interface CommandMeasure {
  *  big project (seconds). Wire: `bennu_command_measure`. */
 export function commandMeasure(root: string, tuning?: CommandTuning): Promise<{ current: CommandMeasure; candidate: CommandMeasure | null }> {
   return bennu('bennu_command_measure', { args: { root, tuning: tuning ?? null } });
+}
+
+export interface CommandLearnedFromProject {
+  /** Examples the project's calls taught. */
+  examples: number;
+  /** On the calls not learned from: the ranking in use, and with the learned weights. */
+  before: CommandMeasure;
+  after: CommandMeasure;
+  /** Kept: it measured better, and the learned weights are switched on. */
+  adopted: boolean;
+  why_not?: string;
+}
+
+/** Learns the ranking from the project's own calls — half teach, half judge — and keeps it only when it measures better.
+ *  Slow on a big project (seconds). Wire: `bennu_command_learn_from_project`. */
+export function commandLearnFromProject(root: string): Promise<CommandLearnedFromProject> {
+  return bennu('bennu_command_learn_from_project', { args: { root } });
 }
 
 // ── Inspect: the debugger of one method ────────────────────────────────────────────────────────────────────────────

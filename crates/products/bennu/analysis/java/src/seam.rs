@@ -509,6 +509,13 @@ pub trait TypeResolver {
         None
     }
 
+    /// Per constant of a **library** enum, the strings it is built with (`A("Alpha", "FS11")`), read off its class file
+    /// — what lets a command find a constant by the code it carries. A project enum's come from its source. Default
+    /// empty — "not known".
+    fn enum_values(&self, _owner: &str) -> Vec<(String, Vec<String>)> {
+        Vec::new()
+    }
+
     /// Whether any type lives in `package` (slash form, `java/util`) or in a package below it.
     ///
     /// `Some(false)` is a definitive "nothing is there" — `import com.nowhere.*;` and

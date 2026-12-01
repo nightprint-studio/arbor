@@ -49,8 +49,14 @@ pub struct SearchQuery {
 // ---------------------------------------------------------------------------
 
 pub fn search_commits(repo: &Repository, query: &SearchQuery) -> Result<Vec<SearchResult>> {
+    // `? commit di Mario della settimana scorsa` — a search said in words.
+    let words = if crate::search_nl::is_request(&query.text) {
+        Some(crate::search_nl::read_filter(&query.text, chrono::Local::now()).map_err(crate::error::GitError::Other)?)
+    } else {
+        None
+    };
     let needle = query.text.to_lowercase();
-    let limit = query.limit.clamp(1, 500);
+    let limit = words.as_ref().and_then(|f| f.limit).unwrap_or(query.limit).clamp(1, 500);
 
     let mut revwalk = repo.revwalk()?;
     revwalk.push_glob("refs/heads/*")?;
@@ -72,10 +78,15 @@ pub fn search_commits(repo: &Repository, query: &SearchQuery) -> Result<Vec<Sear
         let author_name = commit.author().name().unwrap_or("").to_lowercase();
         let author_email = commit.author().email().unwrap_or("").to_lowercase();
 
-        let matches = summary.contains(&needle)
-            || oid_str.starts_with(&needle)
-            || (query.include_author
-                && (author_name.contains(&needle) || author_email.contains(&needle)));
+        let matches = match &words {
+            Some(filter) => crate::search_nl::matches(repo, &commit, filter),
+            None => {
+                summary.contains(&needle)
+                    || oid_str.starts_with(&needle)
+                    || (query.include_author
+                        && (author_name.contains(&needle) || author_email.contains(&needle)))
+            }
+        };
 
         if matches {
             let author = commit.author();

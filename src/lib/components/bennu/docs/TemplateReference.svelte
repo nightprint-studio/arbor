@@ -42,8 +42,8 @@
     </tr>
     <tr>
       <td><code>bennu.file</code></td>
-      <td>From a class, New file, Configuration class</td>
-      <td>The name of the file written, relative to the class's folder or the folder chosen. It is a template too: <code>{'{{'} class.name {'}}'}Repository.java</code>.</td>
+      <td>From a class, New file, Configuration class, Repository, Entity from a table</td>
+      <td>The name of the file written, relative to the class's folder or the folder chosen. It is a template too: <code>{'{{'} class.name {'}}'}Mapper.java</code>.</td>
     </tr>
     <tr>
       <td><code>bennu.requires</code></td>
@@ -139,7 +139,7 @@ public void rename(final String name) { this.name = name; }    // final paramete
   <li><code>final_params</code>generated parameters and locals are <code>final</code></li>
   <li><code>lombok_val</code>locals are Lombok's <code>val</code> — true only when you prefer it <em>and</em> the project has Lombok</li>
   <li><code>local_var</code>locals are <code>var</code> — true only when you prefer it <em>and</em> the project is on Java 10 or later</li>
-  <li><code>switch_with_return</code>a switch that yields a value is an arrow-style switch expression</li>
+  <li><code>switch_with_return</code>a switch is written in the arrow style — true only when you prefer it <em>and</em> the project is on Java 14 or later</li>
   <li><code>space_in_braces</code>a one-line body has a space inside its braces</li>
   <li><code>blank_line_between_members</code>members are separated by a blank line</li>
 </ul>
@@ -272,14 +272,15 @@ public {{ class.name }}({{ class.name }} other) {
 {% endfor %}
 }`, 'jinja-java')}</code></pre>
 <p>A file beside the class:</p>
-<pre><code>{@html highlightCode(`{# bennu.description: A Spring Data repository for the entity -#}
+<pre><code>{@html highlightCode(`{# bennu.description: A mapper from the class to its DTO -#}
 {# bennu.output: file -#}
-{# bennu.file: {{ class.name }}Repository.java -#}
+{# bennu.file: {{ class.name }}Mapper.java -#}
 package {{ class.package }};
 
-import org.springframework.data.jpa.repository.JpaRepository;
-
-public interface {{ class.name }}Repository extends JpaRepository<{{ class.name }}, {{ class.id_type }}> {
+public final class {{ class.name }}Mapper {
+    public static {{ class.name }}Dto toDto({{ style.param(class.name) }} source) {
+        return new {{ class.name }}Dto({% for field in class.fields %}source.{{ field.getter }}(){% if not loop.last %}, {% endif %}{% endfor %});
+    }
 }`, 'jinja-java')}</code></pre>
 
 <h2>Configuration properties</h2>
@@ -352,6 +353,39 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 {{ type.indent }}}
 {% endfor %}`, 'jinja-java')}</code></pre>
 
+<h2>Repository</h2>
+<p>
+  Rendered with a repository Bennu has already worked out — where it goes, what it extends, the id's type, each
+  method's signature and every import. The template lays it out; it cannot make one that names a property the
+  entity lacks.
+</p>
+<ul class="prop-list">
+  <li><code>name</code>, <code>package</code>the interface and its package</li>
+  <li><code>imports</code>every type it names, fully qualified and sorted — none of its own package or <code>java.lang</code></li>
+  <li><code>entity.name</code>, <code>entity.fqcn</code>, <code>entity.id_type</code>the entity, and its id as the repository writes it — <code>WConfig.Key</code> for a nested key class</li>
+  <li><code>base</code>what it extends — <code>JpaRepository</code>, <code>CrudRepository</code>…</li>
+  <li><code>specification</code>, <code>annotate</code>extends <code>JpaSpecificationExecutor</code> too; annotated <code>@Repository</code></li>
+  <li><code>methods</code>each with <code>name</code> and <code>declaration</code> — the whole signature, <code>Optional&lt;Order&gt; findByCode(String code);</code></li>
+  <li><code>date</code>, <code>year</code>today and its year</li>
+</ul>
+
+<h2>Entity from a table</h2>
+<p>
+  Rendered with an entity Bennu has already worked out from the table: each column's type and annotations, the
+  associations, which constructors JPA needs, and the imports. The template lays out the class.
+</p>
+<ul class="prop-list">
+  <li><code>name</code>, <code>package</code>, <code>table</code>the class, its package, the table it maps</li>
+  <li><code>imports</code>every type it names, sorted</li>
+  <li><code>annotations</code>the class's, each written whole — <code>@Entity</code>, <code>@Table(…)</code>, Lombok's</li>
+  <li><code>note</code>a warning to write above the class (a table with no primary key); empty when there is none</li>
+  <li><code>fields</code>plain columns first, then the associations — each with <code>name</code>, <code>pascal</code>, <code>type_name</code>, <code>annotations</code>, <code>note</code>, <code>column</code>, <code>id</code> and <code>association</code></li>
+  <li><code>lombok</code>, <code>fluent</code>, <code>immutable</code>Lombok writes the accessors; <code>name()</code> / <code>name(value)</code> accessors; getters only</li>
+  <li><code>constructors.no_args</code>, <code>constructors.all_args</code>the constructors to write by hand — none with Lombok, which writes them as annotations</li>
+  <li><code>equality</code><code>fields</code> and <code>composite</code> — absent when <code>equals</code> and <code>hashCode</code> are not written</li>
+  <li><code>key_class</code>the <code>@IdClass</code> of a composite key: <code>name</code> and <code>fields</code> — absent otherwise</li>
+</ul>
+
 <h2>Validation tests</h2>
 <p>
   Rendered with the DTO Lab's cases: the class, a valid value for every field, and one case for every way each
@@ -410,7 +444,8 @@ for ({{ element_type }} \${1:{{ element_name }}} : {{ expr }}) {
 <p>
   The eye button in a template's toolbar renders it beside the source as you type. It renders with the first
   class of the last Java file opened, or any class picked with <strong>Choose…</strong>; a New file template with
-  a name typed there; a Configuration class template with a configuration file and a prefix.
+  a name typed there; a Configuration class template with a configuration file and a prefix; a Repository template
+  with the entity in the last Java file opened; an Entity template with a sample table, named as typed there.
 </p>
 <p>
   <strong>Parameters</strong> lay a JSON object over everything the template reads, to see a branch the data at

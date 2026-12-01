@@ -77,6 +77,7 @@
   import { animStore } from '$lib/stores/animations.svelte';
   import { fsWriteTextFile } from '$lib/ipc/fs';
   import { notificationsStore } from '$lib/feedback/stores/notifications.svelte';
+  import { toastStore } from '$lib/feedback/stores/toasts.svelte';
   import {
     buildReadme, buildHtmlExport,
     type SectionEntry, type HtmlSectionEntry, type PluginDocEntry,
@@ -364,19 +365,39 @@
       .map((i) => ({ name: i.exportName ?? i.label, doc: i.html })),
   );
 
+  /** Pages that threw while mounted offscreen — left out of the export, and said so. */
+  const brokenSections = new Set<string>();
+
+  /** An export that did not happen says why, where it will be seen: a toast, not only the bell. */
+  function exportFailed(reason: string) {
+    toastStore.show(`Documentation export failed: ${reason}`, 'error');
+    notificationsStore.add('Documentation export failed', reason, 'error');
+  }
+
   async function exportAs(format: 'md' | 'html') {
     if (exporting) return;
     exporting = true;
     exportMode = true;
+    brokenSections.clear();
     await tick(); await tick();
 
     try {
-      if (!offscreenEl) return;
+      if (!offscreenEl) {
+        exportFailed('the pages could not be rendered for export.');
+        return;
+      }
       const found = new Map<string, HTMLElement>();
       for (const el of offscreenEl.querySelectorAll<HTMLElement>('[data-section]')) {
         if (el.dataset.section) found.set(el.dataset.section, el);
       }
       const present = exportOrder.filter((s) => found.has(s.id));
+      if (present.length === 0) {
+        exportFailed('no page could be rendered for export.');
+        return;
+      }
+      if (brokenSections.size > 0) {
+        toastStore.show(`Exported without ${[...brokenSections].join(', ')}: ${brokenSections.size === 1 ? 'that page' : 'those pages'} failed to render.`, 'warning');
+      }
 
       if (format === 'md') {
         const entries: SectionEntry[] = present.map((s) => ({
@@ -395,6 +416,11 @@
           defaultName: `${exportBase}.html`,
         };
       }
+    } catch (e) {
+      // `exportAs` is fired and forgotten from a menu: an exception here used to vanish, and the
+      // menu simply did nothing.
+      console.error('docs export', e);
+      exportFailed(e instanceof Error ? e.message : String(e));
     } finally {
       exportMode = false;
       exporting = false;
@@ -408,9 +434,10 @@
     const fileName = filePath.split(/[\\/]/).pop() ?? filePath;
     try {
       await fsWriteTextFile(filePath, held.content);
+      toastStore.show(`${productName} documentation exported to ${fileName}`, 'success');
       notificationsStore.add(`${productName} documentation exported`, fileName, 'success');
     } catch (e) {
-      notificationsStore.add('Documentation export failed', String(e), 'error');
+      exportFailed(`could not write ${fileName} (${e instanceof Error ? e.message : String(e)})`);
     }
   }
 
@@ -425,7 +452,12 @@
     {#each orderedSections as s (s.id)}
       {#if sections[s.id]}
         {@const Comp = sections[s.id]}
-        <div data-section={s.id}><Comp /></div>
+        <!-- One page that throws while mounted here must not take every other page with it: the
+             export (and the search index) would silently come out empty. A failed page is left out
+             and named in the export's report. -->
+        <svelte:boundary onerror={(e) => { brokenSections.add(s.label); console.error(`docs: "${s.label}" failed to render`, e); }}>
+          <div data-section={s.id}><Comp /></div>
+        </svelte:boundary>
       {/if}
     {/each}
     <!-- Runtime topics: indexed like any other section, so a search finds them

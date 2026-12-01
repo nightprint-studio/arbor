@@ -138,7 +138,9 @@ last run, run count, and a product-defined **action** `A: JobAction`), the rules
 (`schedule_from`, `tick`, `started`, `finished` — the clock is a parameter), `JobInput` / `Job::from_input` (what a
 window's save becomes, keeping history and the interval anchor), `Store<A>` (the list in one JSON file, written through
 a temp file and renamed; a damaged file is left alone until the next save; an optional reader accepts an older format)
-and `when_to_recurrence` (the friendly `{"kind":"weekly","days":["mon","fri"],"time":"09:00"}` an assistant writes).
+and `when_to_recurrence` (the friendly `{"kind":"weekly","days":["mon","fri"],"time":"09:00"}` an assistant writes, and
+the relative forms a sentence gives — `{"kind":"in","minutes":30}`, `{"kind":"next","time":"09:30","day":"tomorrow"}` —
+which become one instant from now). `write_json_atomic` is the temp-file-and-rename write, for any list kept beside these.
 `calendar::period_starts` gives where today / this week / this month began, for spending windows.
 
 Consumed by Imber's schedules (`imber-schedule`, `corvus-be`, `bennu-be`) and by Hirundo's runner schedules; the action

@@ -8,6 +8,10 @@ pub use crate::contexts::{
 pub use crate::config_class::{class_name_for, ConfigClassContext, ConfigField, ConfigType};
 pub use crate::config_keys::{common_group, key_at, key_nodes, keys_in, narrow, relative_to, KeyNode};
 pub use crate::config_props::read_properties;
+pub use crate::jpa_contexts::{
+    EntityConstructors, EntityContext, EntityEquality, EntityFieldContext, EntityKeyClass, EntityKeyField,
+    RepositoryContext, RepositoryEntity, RepositoryMethodContext,
+};
 pub use crate::config_tree::{canonical, read_config, ConfigValue};
 pub use crate::config_yaml::read_yaml;
 pub use crate::dates::today;

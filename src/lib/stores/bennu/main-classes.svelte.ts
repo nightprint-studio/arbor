@@ -18,6 +18,7 @@
 
 import { SvelteMap } from 'svelte/reactivity';
 import { mainClasses as ipcMainClasses } from '$lib/ipc/bennu';
+import { bennuIndexStore } from './index.svelte';
 import type { MainClassEntry } from '$lib/types/bennu';
 
 function createMainClassStore() {
@@ -26,6 +27,7 @@ function createMainClassStore() {
   const loading = new SvelteMap<string, boolean>();
   // The read in flight per root, so a burst of callers costs one round-trip.
   const inflight = new Map<string, Promise<MainClassEntry[]>>();
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   return {
     /** The entry points known for `root` — `[]` until {@link load} resolves. Reactive. */
@@ -58,7 +60,9 @@ function createMainClassStore() {
       if (pending) return pending;
 
       loading.set(root, true);
-      const p = ipcMainClasses(root)
+      // `force` reaches the backend too: it keeps its own scan, and without it a "re-read" was the
+      // same cached answer — a new or renamed `main` class missing from the Run picker all session.
+      const p = ipcMainClasses(root, force)
         .then((found) => {
           byRoot.set(root, found);
           return found;
@@ -80,7 +84,26 @@ function createMainClassStore() {
       byRoot.delete(root);
       inflight.delete(root);
     },
+
+    /** Rescan every project already read — after the index changed without a build. What is held
+     *  stays on screen until the new answer replaces it: the gutter's ▶ and the picker read once per
+     *  project and would not ask again for an emptied entry. Debounced, so a burst of patches (a
+     *  rename touching many files) is one rescan. */
+    refreshAll() {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        for (const root of [...byRoot.keys()]) {
+          inflight.delete(root);
+          void this.load(root, true);
+        }
+      }, 800);
+    },
   };
 }
 
 export const bennuMainClassStore = createMainClassStore();
+
+// A class created, renamed, moved or deleted can be (or have been) an entry point: the next question
+// asks again, of a backend told to rescan — instead of the gutter's ▶ and the Run picker describing
+// the project as it was at open for the rest of the session.
+bennuIndexStore.onIndexPatched(() => bennuMainClassStore.refreshAll());

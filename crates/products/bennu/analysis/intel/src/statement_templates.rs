@@ -21,7 +21,7 @@
 use bennu_complete::prelude::{match_tier, MatchCase};
 use bennu_java::prelude::{
     declared_variable_names, extract_symbols, parse_java, postfix_expansions, postfix_indent_unit, postfix_shape,
-    inside_a_body, visible_bindings, PostfixContext, PostfixSubject, TypeResolver,
+    inside_a_body, visible_bindings, JavaCodeStyle, PostfixContext, PostfixSubject, TypeResolver,
 };
 use bennu_naming::prelude::Convention;
 use bennu_proto::prelude::{CompletionItem, SnippetStop};
@@ -42,12 +42,13 @@ pub(crate) fn completions(
     resolver: &dyn TypeResolver,
     level: Option<u32>,
     naming: Option<Convention>,
+    style: JavaCodeStyle,
     case: MatchCase,
 ) -> Vec<CompletionItem> {
     if !bennu_query::prelude::completion_tuning().statements {
         return Vec::new();
     }
-    iter_completion(file, source, offset, resolver, level, naming, case)
+    iter_completion(file, source, offset, resolver, level, naming, style, case)
 }
 
 /// The `iter` row for a caret typing a statement's first word, or nothing — see the module docs for
@@ -60,9 +61,10 @@ pub fn iter_completion(
     resolver: &dyn TypeResolver,
     level: Option<u32>,
     naming: Option<Convention>,
+    style: JavaCodeStyle,
     case: MatchCase,
 ) -> Vec<CompletionItem> {
-    iter_item(file, source, offset, resolver, level, naming, case).into_iter().collect()
+    iter_item(file, source, offset, resolver, level, naming, style, case).into_iter().collect()
 }
 
 fn iter_item(
@@ -72,6 +74,7 @@ fn iter_item(
     resolver: &dyn TypeResolver,
     level: Option<u32>,
     naming: Option<Convention>,
+    style: JavaCodeStyle,
     case: MatchCase,
 ) -> Option<CompletionItem> {
     if offset > source.len() || !source.is_char_boundary(offset) {
@@ -103,7 +106,7 @@ fn iter_item(
     }
 
     let unit = postfix_indent_unit(source);
-    let ctx = PostfixContext { level: level.unwrap_or(POSTFIX_LEGACY_LEVEL), unit: &unit };
+    let ctx = PostfixContext { level: level.unwrap_or(POSTFIX_LEGACY_LEVEL), unit: &unit, style };
     let subject = PostfixSubject::Value { text: name.clone(), shape };
     let expansion = postfix_expansions(&subject, &ctx, &|n: &str| n == "for").into_iter().next()?;
 
@@ -192,11 +195,21 @@ mod tests {
         }
     }
 
+    /// A code style that asks for `var`: the level alone then decides, as these tests read it.
+    const VAR: JavaCodeStyle = JavaCodeStyle {
+        final_params: false,
+        lombok_val: false,
+        local_var: true,
+        switch_with_return: false,
+        space_in_braces: false,
+        blank_line_between_members: false,
+    };
+
     /// The rows offered at the `¶` marker in `marked`, which is removed from the source first.
     fn offered(marked: &str, level: Option<u32>, naming: Option<Convention>) -> Vec<CompletionItem> {
         let offset = marked.find('¶').expect("a caret marker");
         let source = marked.replacen('¶', "", 1);
-        iter_completion("/p/A.java", &source, offset, &Jdk::new(), level, naming, MatchCase::default())
+        iter_completion("/p/A.java", &source, offset, &Jdk::new(), level, naming, VAR, MatchCase::default())
     }
 
     /// A method taking a list of orders, with `statements` as its body.
@@ -293,7 +306,7 @@ mod tests {
     fn a_caret_inside_a_character_or_past_the_end_is_refused() {
         let source = body("        é");
         let ask = |offset: usize| {
-            iter_completion("/p/A.java", &source, offset, &Jdk::new(), None, None, MatchCase::default())
+            iter_completion("/p/A.java", &source, offset, &Jdk::new(), None, None, VAR, MatchCase::default())
         };
         let end_of_e = source.find('é').unwrap() + 'é'.len_utf8();
         assert!(ask(end_of_e - 1).is_empty());

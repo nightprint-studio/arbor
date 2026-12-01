@@ -3,9 +3,10 @@
    * Settings › Java › Code Style — how generated Java is written, by Generate and by every code
    * template, with a preview that reflects each choice.
    */
-  import { Wand2 } from 'lucide-svelte';
+  import { Database, Wand2 } from 'lucide-svelte';
   import Button from '$lib/components/shared/ui/Button.svelte';
   import FormRow from '$lib/components/shared/ui/FormRow.svelte';
+  import Select from '$lib/components/shared/ui/Select.svelte';
   import Toggle from '$lib/components/shared/ui/Toggle.svelte';
   import SettingsSplit from '$lib/components/shared/ui/SettingsSplit.svelte';
   import { highlightCode } from '$lib/utils/highlight';
@@ -86,7 +87,7 @@
 <SettingsSplit>
 <div class="card">
   <div class="card-section-title"><Wand2 size={12} /> Declarations</div>
-  <FormRow label="Final generated params and locals" description="Declare generated constructor, setter and with-method parameters as final.">
+  <FormRow label="Final generated params and locals" description="Declare the parameters and locals Bennu writes as final — Generate, templates, quick fixes, refactorings and generators.">
     <Toggle checked={s.finalParams} onchange={(v) => s.setFinalParams(v)} ariaLabel="Final generated params and locals" />
   </FormRow>
   <!-- Not disabled without Lombok: the setting is yours for every project, and each one applies it
@@ -98,7 +99,7 @@
   <FormRow label="Use var for locals" description="Declare generated locals with var in projects on Java 10 or later. Where Lombok’s val is chosen too and the project has Lombok, val wins.">
     <Toggle checked={s.useLocalVar} onchange={(v) => s.setUseLocalVar(v)} ariaLabel="Use var for locals" />
   </FormRow>
-  <FormRow label="Switch with return" description="Prefer arrow-style switch expressions that return a value when generating switches.">
+  <FormRow label="Switch with return" description="Write generated switches in the arrow style (case X ->) — templates and Replace if chain with switch — in projects on Java 14 or later.">
     <Toggle checked={s.switchWithReturn} onchange={(v) => s.setSwitchWithReturn(v)} ariaLabel="Switch with return" />
   </FormRow>
 </div>
@@ -109,6 +110,28 @@
   </FormRow>
   <FormRow label="Blank line between members" description="Separate each generated method with a blank line.">
     <Toggle checked={s.blankLineBetweenMembers} onchange={(v) => s.setBlankLineBetweenMembers(v)} ariaLabel="Blank line between members" />
+  </FormRow>
+</div>
+<div class="card">
+  <div class="card-section-title"><Database size={12} /> Entities</div>
+  <FormRow label="Lombok accessors" description="@Getter / @Setter on a generated entity instead of written getters and setters.">
+    <Toggle checked={s.entityLombok} onchange={(v) => s.setEntityLombok(v)} ariaLabel="Lombok accessors" />
+  </FormRow>
+  <FormRow label="Fluent accessors" description="name() and name(value) returning this, instead of getName() and setName(value).">
+    <Toggle checked={s.entityFluent} onchange={(v) => s.setEntityFluent(v)} ariaLabel="Fluent accessors" />
+  </FormRow>
+  <FormRow label="Constructors" description="With one taking every column, the protected no-args constructor JPA needs is written too.">
+    <Select value={s.entityConstructors} narrow ariaLabel="Constructors"
+      options={[{ value: 'default', label: 'None (JPA default)' }, { value: 'all-args', label: 'All columns' }]}
+      onchange={(v) => s.setEntityConstructors(v === 'all-args' ? 'all-args' : 'default')} />
+  </FormRow>
+  <FormRow label="Lombok builder" description={s.entityLombok ? '@Builder, with the constructors it needs.' : '@Builder, with the constructors it needs — only with Lombok accessors.'}>
+    <Toggle checked={s.entityBuilder && s.entityLombok} disabled={!s.entityLombok} onchange={(v) => s.setEntityBuilder(v)} ariaLabel="Lombok builder" />
+  </FormRow>
+  <FormRow label="equals / hashCode" description="Over the id: equal only once persisted, hashed by class so a set survives the persist.">
+    <Select value={s.entityEquals} narrow ariaLabel="equals and hashCode"
+      options={[{ value: 'none', label: 'Not written' }, { value: 'id', label: 'By id' }]}
+      onchange={(v) => s.setEntityEquals(v === 'id' ? 'id' : 'none')} />
   </FormRow>
 </div>
 <div class="card">

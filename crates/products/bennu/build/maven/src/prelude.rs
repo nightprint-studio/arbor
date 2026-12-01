@@ -9,7 +9,7 @@ pub use crate::ext::MavenExtension;
 
 // The classpath, without Maven.
 pub use crate::resolve::{
-    reactor, reactor_report, resolve as resolve_offline, MissingModule, Origin, Reactor, Resolution,
+    reactor, reactor_report, resolve as resolve_offline, MissingModule, ModuleClasspath, Origin, Reactor, Resolution,
 };
 
 // Where the repository is, and what a coordinate is called inside it.

@@ -40,6 +40,7 @@ picus-auth-google = { path = "../db-auth/google" }
 # construction, so a second product can take it; this backend supplies the three
 # things only it can — the schema, the dialect, and the emitter.
 arbor-sql-abbrev = { path = "../../../foundation/sql-abbrev" }
+arbor-phrase     = { path = "../../../foundation/phrase" }
 # Language-agnostic tooling over a Tree-sitter tree: the outline the AST panel
 # draws, and the structural search-and-replace behind the migration flow. In
 # `foundation/` and SQL-free by construction — Picus supplies the grammar, Bennu

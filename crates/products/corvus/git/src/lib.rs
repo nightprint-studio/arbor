@@ -44,6 +44,7 @@ pub mod remote;
 pub mod repo;
 pub mod reset;
 pub mod search;
+pub mod search_nl;
 pub mod stats;
 pub mod status;
 pub mod stage;

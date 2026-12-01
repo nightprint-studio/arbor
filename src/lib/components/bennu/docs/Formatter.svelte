@@ -64,13 +64,40 @@ brace_method = "next_line"`, 'toml')}</code></pre>
 <p>
   <em>Detect from project…</em> — or <em>Detect code style…</em> in the command palette — measures the project's Java files and
   lists what it found: the indent, where braces go, how long lines get, how chains are wrapped, and how consistently the code
-  follows each (<em>91% of 1380</em>) — including whether one-statement <code>if</code>s and methods have braces and sit on one line, whether ternaries,
-  call chains and <code>extends</code> / <code>implements</code> are broken across lines (a project that keeps them on one line is reported as
-  <em>chop if needed</em>, because it still breaks the long ones), and the blank lines under a class header and after static fields.
-  <em>Apply as project style</em> stores the
-  result as the project's override, which you can then adjust; <em>Dismiss</em> throws it away. Alternatively, turn on
-  <em>Detect from existing code</em> and the measurement is used live, under <code>.editorconfig</code> and the project's override.
+  follows each (<em>91% of 1380</em>) — including:
 </p>
+<ul>
+  <li>whether one-statement <code>if</code>s, loops (counted apart: they are often written differently), methods and lambdas have braces
+    and sit on one line;</li>
+  <li>whether parameter and argument lists are written one per line — every time, even when they would fit (<em>always one per line</em>),
+    or only when they are too long for the margin (<em>chop if needed</em>);</li>
+  <li>whether ternaries, call chains and <code>extends</code> / <code>implements</code> are broken across lines, and from how many calls a chain
+    is broken (a project that keeps them on one line is reported as <em>chop if needed</em>, because it still breaks the long ones);</li>
+  <li>the blank lines under a class header (enums are not counted), after static fields, and between plain and injected fields.</li>
+</ul>
+<p>
+  A habit becomes a proposal only when at least 30 occurrences were seen and 80% of them agree. Everything measured that did not get
+  there is listed under <em>Measured but not proposed</em>, with what it leaned towards and why it was left out — set it by hand if it is
+  your style. While a result is open, the preview shows it on top of the current style, so you see it before storing it.
+  <em>Apply as project style</em> stores the result as the project's override, which you can then adjust; <em>Dismiss</em> throws it
+  away. Alternatively, turn on <em>Detect from existing code</em> and the measurement is used live, under <code>.editorconfig</code> and
+  the project's override; it is kept across restarts.
+</p>
+
+<h2>The preview</h2>
+<p>
+  The preview formats a snippet with the style you are editing — one per topic: <em>Class &amp; fields</em>, <em>Methods</em>,
+  <em>Control flow</em>, <em>Streams &amp; lambdas</em>. Opening a group of options shows the snippet that group changes; the tabs above it
+  switch to any other. The vertical guide is the style's right margin. In the <em>Global</em> scope with a project open, the preview says
+  when that project formats differently (its own style, <code>.editorconfig</code> or detection) and offers to show the project's. If the
+  formatter cannot apply a style to a snippet safely, it only re-indents it — and the preview says so rather than looking as if an option
+  did nothing.
+</p>
+<Callout variant="info" title="The margin wraps only what is not kept as written">
+  The right margin breaks a line only through the constructs whose wrapping policy is not <em>Keep as written</em>. With every policy on
+  <em>Keep</em> — the default — a long line stays long. A statement that holds a lambda with a block body or an anonymous class is never
+  wrapped: where to break through a block is not something to guess.
+</Callout>
 
 <h2>The options</h2>
 <dl class="meta-grid">
@@ -79,16 +106,19 @@ brace_method = "next_line"`, 'toml')}</code></pre>
     <code>case</code> bodies are indented, and whether a wrapped argument list aligns under the character after its parenthesis.</dd>
   <dt>Blank lines</dt>
   <dd>The most consecutive blank lines kept (0 removes them all), and blank lines forced after the <code>package</code> line and
-    the imports and before a member, under a class header, and between the last <code>static</code> field and the instance field
-    after it. 0 leaves what is written.</dd>
+    the imports and before a member, under a class header, between the last <code>static</code> field and the instance field
+    after it, and where instance fields change between plain and injected ones (<code>@Autowired</code>, <code>@Inject</code>,
+    <code>@Resource</code>, <code>@Value</code>, <code>@PersistenceContext</code>…). 0 leaves what is written.</dd>
   <dt>Braces</dt>
   <dd>For type declarations, methods, blocks and <code>else</code> / <code>catch</code> / <code>finally</code>: keep the brace where
-    it is, put it on the same line, or on the next. <em>One-statement bodies</em> keeps, adds or removes the braces around the body of an
-    <code>if</code>, <code>else</code>, <code>for</code> or <code>while</code> that is a single statement (<em>Always use braces</em> is the older
-    switch for adding them). Removing them touches only a plain statement — never one with a comment, a declaration, or an <code>if</code>
-    inside, where an <code>else</code> could end up on the wrong one. <em>Body without braces</em> puts that statement beside its condition when it
-    fits, or on the line below. <em>One-statement methods</em> writes <code>int size() &#123; return n; &#125;</code> on one line when it fits, or always
-    expanded.</dd>
+    it is, put it on the same line, or on the next. <em>One-statement if / else</em> keeps, adds or removes the braces around the body of an
+    <code>if</code> or <code>else</code> that is a single statement, and <em>One-statement loops</em> does the same for <code>for</code> and
+    <code>while</code> — <em>Like if</em> by default (<em>Always use braces</em> is the older switch for adding them). Removing them touches only a
+    plain statement — never one with a comment, a declaration, or an <code>if</code> inside, where an <code>else</code> could end up on the wrong one.
+    <em>Body without braces</em> puts that statement beside its condition when it fits, or on the line below. <em>One-statement methods</em> writes
+    <code>int size() &#123; return n; &#125;</code> on one line when it fits, or always expanded. <em>One-statement lambdas</em> turns
+    <code>x -&gt; &#123; return f(x); &#125;</code> into <code>x -&gt; f(x)</code> — never an arrow <code>case</code>, a <code>throw</code> or a
+    block with a comment.</dd>
   <dt>Spacing</dt>
   <dd>One master switch, <em>Normalize spacing</em>, and fourteen rules under it: before parentheses and braces, around binary
     operators, assignment, ternaries, arrows and the for-each colon, after commas and casts, and inside parentheses, brackets,

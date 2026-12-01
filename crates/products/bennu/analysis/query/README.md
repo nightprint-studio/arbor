@@ -48,6 +48,22 @@ thread-local guard set around one file's validation): when two modules declare t
 for the project lookups and memoizes under that key. Without a scope, or without duplicates, it
 reads the plain keys exactly as before.
 
+The same scope narrows the **dependency tier**. `JarBlocks` (`shared_jars`) opens a reactor's jars
+once — and shares each opened jar in memory with any other open project naming the same one — and
+`JarBlocks::open_scoped` takes `(module id, jar indices)` so a module only resolves from the jars its
+own graph and its reactor dependencies reach (a jar no module claims is seen by all).
+`IndexResolver` memoizes the module-free answer and gates it per module on the way out (`gate`, via
+`MemberIndex::{module_scoped, gating_jar, sees_jar}`); `ClasspathIndex::is_hidden_fqn` lets name
+lists (completion, imports) leave out a library the asking module does not depend on.
+
+`module_graph::ModuleGraph` says which modules of the build a module's sources may use the types of
+(Maven reactor dependencies, Gradle `project(…)`). Installed with `IndexResolver::set_module_graph`
+(the completion/validation resolver only, never the reference walk's), it makes a project type
+declared in a module the asking one does not depend on read as absent (`hides_project_type`) —
+unless a module it does depend on declares its own copy. A module the graph does not know hides
+nothing. `package_exists` counts only the types the asking module may use, so `import pkg.*;` of a
+package only such a module declares reads as missing.
+
 `dep_record` powers the **incremental validation cache**: a `record(|| …)` scope captures every
 project type a validation reads through the resolver (`members_of` / `resolve_simple_name` are the
 single choke point) — types whose members were read, bare names that resolved to a project type,

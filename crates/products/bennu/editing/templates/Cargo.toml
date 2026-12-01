@@ -8,6 +8,8 @@ authors.workspace      = true
 description  = "Code generated from templates the user owns: a Jinja engine with Bennu's filters, templates kept by kind in the profile, the directives a template declares about itself, the class model most of them read, the context each kind is rendered with, and where the output goes."
 
 [dependencies]
+# Plurals and singulars: one answer for every crate (dictionaries, then endings).
+arbor-phrase = { path = "../../../../foundation/phrase" }
 bennu-java    = { path = "../../analysis/java" }
 bennu-jakarta = { path = "../../frameworks/jakarta" }
 bennu-jackson = { path = "../../frameworks/jackson" }

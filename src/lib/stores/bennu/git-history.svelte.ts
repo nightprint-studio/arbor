@@ -12,15 +12,22 @@
 
 import {
   getFileCommitPatchByPath,
+  getFileDiffWithRefByPath,
   getFileHistoryByPath,
   getLineHistoryByPath,
+  getPickaxeByPath,
   type FileHistoryEntry,
   type LineHistoryEntry,
 } from '$lib/ipc/corvus/fileHistory';
 import type { DiffHunkModel } from '$lib/components/shared/ui/TextDiff.svelte';
 import { parseUnifiedPatch } from '$lib/utils/unified-patch';
+import { filterHistory, type GitHistoryFilter } from './git-history-filter';
 
-export type GitHistoryMode = 'file' | 'selection';
+export type { GitHistoryFilter };
+
+/** `compare`: no commits, the file against its version on another branch (`rev`). */
+export type GitHistoryMode = 'file' | 'selection' | 'search' | 'compare';
+
 
 function createGitHistoryStore() {
   let open = $state(false);
@@ -28,6 +35,9 @@ function createGitHistoryStore() {
   let file = $state('');
   let startLine = $state(0);
   let endLine = $state(0);
+  /** What a search looks for (`git log -S`) or the revision a comparison is against, and which commits a history keeps. */
+  let text = $state('');
+  let filter = $state<GitHistoryFilter>({});
 
   // Replaced wholesale, never mutated — a long history must not become a deep reactive proxy.
   let entries = $state.raw<(FileHistoryEntry | LineHistoryEntry)[]>([]);
@@ -43,7 +53,9 @@ function createGitHistoryStore() {
   let loadToken = 0;
   let diffToken = 0;
 
-  function reset(nextMode: GitHistoryMode, path: string, start = 0, end = 0) {
+  function reset(nextMode: GitHistoryMode, path: string, start = 0, end = 0, nextFilter: GitHistoryFilter = {}, nextText = '') {
+    filter = nextFilter;
+    text = nextText;
     open = true;
     mode = nextMode;
     file = path;
@@ -58,10 +70,24 @@ function createGitHistoryStore() {
   async function load() {
     const mine = ++loadToken;
     loading = true;
+    if (mode === 'compare') {
+      try {
+        const patch = await getFileDiffWithRefByPath(file, text);
+        if (mine === loadToken) hunks = parseUnifiedPatch(patch);
+      } catch (e) {
+        if (mine === loadToken) error = e instanceof Error ? e.message : String(e);
+      } finally {
+        if (mine === loadToken) loading = false;
+      }
+      return;
+    }
     try {
-      const list = mode === 'selection'
+      const raw = mode === 'selection'
         ? await getLineHistoryByPath(file, startLine, endLine)
-        : await getFileHistoryByPath(file);
+        : mode === 'search'
+          ? await getPickaxeByPath(file, text)
+          : await getFileHistoryByPath(file);
+      const list = filterHistory(raw, filter, new Date());
       if (mine !== loadToken) return;
       entries = list;
       if (list[0]) void select(list[0].commit);
@@ -100,6 +126,8 @@ function createGitHistoryStore() {
     get file() { return file; },
     get startLine() { return startLine; },
     get endLine() { return endLine; },
+    get text() { return text; },
+    get filter() { return filter; },
     get entries() { return entries; },
     get selected() { return selected; },
     get hunks() { return hunks; },
@@ -108,14 +136,27 @@ function createGitHistoryStore() {
     get error() { return error; },
 
     /** Open the dialog on a whole file. */
-    showFile(path: string) {
-      reset('file', path);
+    showFile(path: string, filter: GitHistoryFilter = {}) {
+      reset('file', path, 0, 0, filter);
       void load();
     },
 
     /** Open the dialog on lines `start..end` (1-based) of a file. */
-    showSelection(path: string, start: number, end: number) {
-      reset('selection', path, start, end);
+    showSelection(path: string, start: number, end: number, filter: GitHistoryFilter = {}) {
+      reset('selection', path, start, end, filter);
+      void load();
+    },
+
+    /** Open the dialog on the commits that added or removed `text` in a file — the last one listed is where it came
+     *  in. */
+    showSearch(path: string, text: string, filter: GitHistoryFilter = {}) {
+      reset('search', path, 0, 0, filter, text);
+      void load();
+    },
+
+    /** Open the dialog on how the saved file differs from its version on `rev` (a branch, tag or commit). */
+    showCompare(path: string, rev: string) {
+      reset('compare', path, 0, 0, {}, rev);
       void load();
     },
 

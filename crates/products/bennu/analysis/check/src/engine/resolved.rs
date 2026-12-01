@@ -148,5 +148,8 @@ pub(crate) fn per_body<'a>(run: &mut Run, subject: &Subject<'a, '_>, nodes: &[No
     run.check("visibility", || crate::hierarchy::visibility::visibility_errors_in(root, nodes, source, symbols, resolver, infer));
     run.check("flat_map_return", || crate::calls::flat_map::flat_map_return_errors_in(root, nodes, source, symbols, resolver, infer));
     run.check("impossible_equals", || crate::calls::equals_mismatch::impossible_equals_in(root, nodes, source, symbols, resolver, infer));
+    // the two hygiene checks that need a type: the same inference cache as every check here, nothing inferred twice
+    run.check("reference_equality", || crate::hygiene::reference_equality::reference_equality_warnings_in(root, nodes, source, symbols, resolver, infer));
+    run.check("ignored_result", || crate::hygiene::ignored_result::ignored_result_warnings_in(root, nodes, source, symbols, resolver, infer));
     run.check("stream_joining", || crate::calls::stream_joining::stream_joining_errors_in(root, nodes, source, symbols, resolver, infer));
 }

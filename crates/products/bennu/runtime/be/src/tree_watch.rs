@@ -199,6 +199,9 @@ impl TreeWatch {
         for (raw, path) in expand(&event.kind, &event.paths, Path::exists) {
             let structural = raw != Raw::Content;
             let Some((idx, rel)) = interesting(&self.roots, &path, structural) else { continue };
+            // A configuration file changed behind the editor (a checkout, Imber, another tool): the
+            // framework models and the Struts/Spring config graph read it, and nothing else tells them.
+            config_changed(&path, &rel);
             if !structural {
                 if content_followed(&rel) {
                     self.pending[idx].record_content(rel);
@@ -440,4 +443,23 @@ mod tests {
         // Outside every root.
         assert!(interesting(&roots, Path::new("/elsewhere/x.rs"), true).is_none());
     }
+}
+
+/// Whether `rel` is a file the framework models or the config graph read — Spring / Struts XML,
+/// `application*.properties` / `.yml`, persistence and web descriptors.
+fn is_config_file(rel: &str) -> bool {
+    let lower = rel.to_ascii_lowercase();
+    lower.ends_with(".xml") || lower.ends_with(".properties") || lower.ends_with(".yml") || lower.ends_with(".yaml")
+}
+
+/// Hand a changed configuration file to what reads it. Both calls are coalesced on their own
+/// workers, so a burst of events costs one rebuild each.
+fn config_changed(path: &Path, rel: &str) {
+    if !is_config_file(rel) {
+        return;
+    }
+    let file = path.to_string_lossy().replace('\\', "/");
+    crate::frameworks::FrameworkService::global().schedule_refresh(&file);
+    // An XML config schedules the config-graph rebuild; any other kind is a no-op there.
+    crate::index_service::IndexService::global().patch_file(&file, None);
 }

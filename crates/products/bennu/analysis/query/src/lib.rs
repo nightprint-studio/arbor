@@ -42,6 +42,8 @@ pub mod hole;
 pub mod inherited;
 pub mod jdk;
 pub mod member_text;
+// Which modules of the build a module may use the types of.
+pub mod module_graph;
 // The module the file being resolved lives in — which copy of a type two modules both declare.
 pub mod module_scope;
 // Completion after `::` — the member half of a method reference.

@@ -12,16 +12,33 @@ use super::reindent::{diff_lines, reindent_source, IndentStyle};
 use super::render::render;
 use super::spacing::gaps;
 use super::structure::{apply_annotations, apply_blank_lines, apply_braces, force_braces, units};
-use super::statements::{apply_body_placement, apply_method_bodies, remove_braces};
-use super::style::{BodyBraces, FormatStyle, LineEnding};
+use super::statements::{apply_body_placement, apply_method_bodies, expression_lambdas, remove_braces};
+use super::style::{BodyBraces, FormatStyle, LambdaBody, LineEnding};
 use crate::Edit;
 
 /// `source`, formatted.
 pub fn format_source(source: &str, style: &FormatStyle) -> String {
+    format_source_checked(source, style).text
+}
+
+/// What [`format_source_checked`] produced.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Formatted {
+    pub text: String,
+    /// `false` when the formatter's own check failed and the text is only re-indented — the style's
+    /// other rules were not applied. Saying so is the difference between "my option does nothing" and
+    /// "the formatter gave up on this file".
+    pub complete: bool,
+}
+
+/// `source`, formatted, and whether every pass was applied.
+pub fn format_source_checked(source: &str, style: &FormatStyle) -> Formatted {
     let crlf = source.contains("\r\n");
     let src = source.replace("\r\n", "\n");
 
-    let mut text = match pipeline(&src, style, 0, true) {
+    let piped = pipeline(&src, style, 0, true);
+    let complete = piped.is_some();
+    let mut text = match piped {
         Some(t) => t,
         None => fallback(&src, style),
     };
@@ -41,7 +58,7 @@ pub fn format_source(source: &str, style: &FormatStyle) -> String {
     if crlf_out {
         text = text.replace('\n', "\r\n");
     }
-    text
+    Formatted { text, complete }
 }
 
 /// The line-range edits that reformat `source`; empty when it is already formatted.
@@ -132,12 +149,15 @@ fn pipeline(src: &str, style: &FormatStyle, base: usize, whole_file: bool) -> Op
         return Some(String::new());
     }
     let mut info = classify(&toks);
-    let braces_changed = match style.single_statement_braces() {
-        BodyBraces::Add => force_braces(&mut toks, &info),
-        BodyBraces::Remove => remove_braces(&mut toks, &info),
-        BodyBraces::Preserve => false,
-    };
-    if braces_changed {
+    // Braces go on first and come off second, each for the keywords whose rule asks for it: `if` /
+    // `else` and the loops can have different ones. Each pass that changed something re-classifies.
+    if force_braces(&mut toks, &info, &|kw| style.braces_for(kw) == BodyBraces::Add) {
+        info = classify(&toks);
+    }
+    if remove_braces(&mut toks, &info, &|kw| style.braces_for(kw) == BodyBraces::Remove) {
+        info = classify(&toks);
+    }
+    if style.lambda_single_statement == LambdaBody::Expression && expression_lambdas(&mut toks, &info) {
         info = classify(&toks);
     }
     if style.space_after_line_comment {

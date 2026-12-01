@@ -24,6 +24,7 @@
   import { projectStore } from '$lib/stores/bennu/project.svelte';
   import { bufferOf } from '$lib/stores/bennu/buffer-wait';
   import { createFileFromTemplate, renderTemplate, type RenderedTemplate } from '$lib/ipc/bennu/templates';
+  import { javaKindStore } from '$lib/stores/bennu/java-kinds.svelte';
   import { languageForPath } from '../languages';
   import BennuTemplateBar from './BennuTemplateBar.svelte';
   import BennuTemplateOutput from './BennuTemplateOutput.svelte';
@@ -126,6 +127,7 @@
       onClose();
       return;
     }
+    javaKindStore.observe(result.file, result.text);
     await createFileFromTemplate(at.root, result.file, result.text);
     await projectStore.openFile(result.file);
     void projectStore.refreshTree();
@@ -184,17 +186,11 @@
           : 'Copy',
   );
 
-  function onWindowKeydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !appending) {
-      e.preventDefault();
-      void primary();
-    }
-  }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
-
-<Modal {onClose} width="820px" height="600px" padBody={false} ariaLabel={title}>
+<!-- Ctrl+Enter through the Modal, which answers only while it is on top: the New-template dialog
+     opened from here keeps its own Ctrl+Enter. -->
+<Modal {onClose} width="820px" height="600px" padBody={false} ariaLabel={title} onSubmit={() => { if (!appending) void primary(); }}>
   {#snippet header()}
     <ModalHeader {onClose}>
       <Wand2 size={14} />

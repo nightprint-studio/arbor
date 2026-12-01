@@ -169,19 +169,3 @@ export function createLabel(plan: JpaProjectionPlan | null): string {
   if (!plan) return 'Create projection';
   return plan.insertion && plan.files.length === 0 ? 'Add to the repository' : 'Create projection';
 }
-
-/**
- * The package a folder names, relative to a source root: `…/src/main/java/com/acme/dto` under
- * `…/src/main/java` is `com.acme.dto`. `''` for the root itself, `null` for a folder outside it — a
- * package is a path under a source root and nothing else is one. Separators and the drive letter's
- * case are whatever the picker returned, so both sides are normalised first.
- */
-export function packageOfFolder(sourceRoot: string, folder: string): string | null {
-  const clean = (p: string) => p.split('\\').join('/').replace(/\/+$/, '');
-  const root = clean(sourceRoot);
-  const path = clean(folder);
-  if (!root) return null;
-  if (path.toLowerCase() === root.toLowerCase()) return '';
-  if (!path.toLowerCase().startsWith(`${root.toLowerCase()}/`)) return null;
-  return path.slice(root.length + 1).split('/').filter(Boolean).join('.');
-}

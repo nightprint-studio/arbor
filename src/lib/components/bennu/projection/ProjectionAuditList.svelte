@@ -4,6 +4,7 @@
    * projection, with how many of their rows need a look. Picking one shows its comparison in the middle.
    */
   import Badge from '$lib/components/shared/ui/Badge.svelte';
+  import { listNav } from '$lib/components/shared/ui/list-nav';
   import EmptyState from '$lib/components/shared/ui/EmptyState.svelte';
   import Spinner from '$lib/components/shared/ui/Spinner.svelte';
   import type { ProjectionDraft } from './projection-draft.svelte';
@@ -22,7 +23,8 @@
 {:else if !audits.length}
   <EmptyState compact message="Nothing to compare" description="No @Query method of this repository returns a projection the project has." />
 {:else}
-  <div class="al-list" role="listbox" aria-label="Methods">
+  <!-- One Tab stop: ↑↓ walk the methods, Enter or Space picks the one focused. -->
+  <div class="al-list" role="listbox" aria-label="Methods" use:listNav={{ selector: '[role=option]', roving: true, pageKeys: true }}>
     {#each audits as a (a.method)}
       {@const n = trouble(a.rows)}
       <button type="button" class="al-item" class:on={draft.auditPick === a.method} role="option" aria-selected={draft.auditPick === a.method} onclick={() => draft.setAuditPick(a.method)}>

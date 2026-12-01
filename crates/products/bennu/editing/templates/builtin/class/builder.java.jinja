@@ -26,7 +26,7 @@ public static final class Builder {
     }
 {% for field in class.fields %}
 
-    public Builder {{ field.name }}({{ field.type_name }} {{ field.name }}) {
+    public Builder {{ field.name }}({{ style.param(field.type_name) }} {{ field.name }}) {
         this.{{ field.name }} = {{ field.name }};
         return this;
     }

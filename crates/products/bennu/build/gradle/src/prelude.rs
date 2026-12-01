@@ -18,7 +18,7 @@ pub use crate::settings::{project_path, Settings};
 // The Gradle cache on this machine.
 pub use crate::cache::{
     coord_of as cache_coord_of, gradle_user_home, is_fixed_version, jars_of, modules_dir,
-    resolve_declared, versions_of, Resolution,
+    resolve_declared, versions_of, ModuleClasspath, Resolution,
 };
 
 // The tasks a project offers.

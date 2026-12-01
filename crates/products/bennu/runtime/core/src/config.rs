@@ -421,6 +421,14 @@ pub struct BennuConfig {
     pub java_entity_lombok: bool,
     /// Accessors of a generated entity are fluent: `name()` / `name(v)` returning `this`.
     pub java_entity_fluent: bool,
+    /// The constructors a generated entity declares: `"default"` (none written — the one JPA needs is
+    /// implicit) or `"all-args"` (one taking every column, plus the protected no-args one JPA then needs).
+    pub java_entity_constructors: String,
+    /// A generated entity carries Lombok's `@Builder` (with the constructors it needs). Lombok only.
+    pub java_entity_builder: bool,
+    /// What a generated entity's `equals`/`hashCode` compare: `"none"` (identity, nothing written) or
+    /// `"id"` (the id fields — the form that stays stable across a persist).
+    pub java_entity_equals: String,
     /// Which Picus connection each project is checked against, as `<connection id>=<project root>`.
     /// A flat list of strings rather than a table keyed by path: this struct is serialized as TOML,
     /// where a table has to follow every scalar. Opaque here — the frontend owns the pairing.
@@ -1111,6 +1119,9 @@ impl Default for BennuConfig {
             java_lombok_val: false,
             java_entity_lombok: false,
             java_entity_fluent: false,
+            java_entity_constructors: "default".to_string(),
+            java_entity_builder: false,
+            java_entity_equals: "none".to_string(),
             picus_bindings: Vec::new(),
             mybatis_splices: Vec::new(),
             java_local_var: false,

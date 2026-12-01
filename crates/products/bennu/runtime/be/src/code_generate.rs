@@ -459,18 +459,39 @@ pub(crate) fn members_only(site: &Site, id: &str) -> Option<(String, Vec<String>
 /// endings — and a new generator would start out ignoring them. Doing it once, here, on the way out, means
 /// no generator can forget: whatever the Format settings say (global, detected, `.editorconfig`, the
 /// project's override) is what the proposal looks like. Non-Java files are left alone.
+///
+/// The same holds for Code Style's *Final generated params and locals*: the parameters of every
+/// method with a body become `final` here, once, rather than in each generator's signatures.
 fn in_project_style(site: &Site, output: &mut Output) {
     let legacy = crate::format_style::legacy_layer(None, None);
     let at = site.file.as_deref().or(site.directory.as_deref());
     let style = crate::format_style::resolve(Some(&site.root), at, &legacy);
+    let finals = facts_for(&site.root).style.final_params;
+    let code_style = |text: &str| if finals { bennu_java::prelude::with_final_parameters(text) } else { text.to_string() };
     for file in output.files.iter_mut().filter(|f| f.language == "java") {
-        file.text = format_source(&file.text, &style);
+        file.text = format_source(&code_style(&file.text), &style);
     }
     if let Some(members) = output.members.as_mut() {
         if site.file.as_deref().is_some_and(is_java) {
-            members.text = format_members(&members.text, &style);
+            members.text = format_members(&final_members(&members.text, finals), &style);
         }
     }
+}
+
+/// Members, with `final` parameters when `finals` — read inside a throwaway class, as the formatter
+/// reads them, since a run of members alone is not a compilation unit. The wrapper only gains text
+/// inside it, so its two ends come off exactly as they went on.
+fn final_members(text: &str, finals: bool) -> String {
+    if !finals {
+        return text.to_string();
+    }
+    const OPEN: &str = "class G {\n";
+    const CLOSE: &str = "\n}\n";
+    let wrapped = bennu_java::prelude::with_final_parameters(&format!("{OPEN}{text}{CLOSE}"));
+    wrapped
+        .strip_prefix(OPEN)
+        .and_then(|inner| inner.strip_suffix(CLOSE))
+        .map_or_else(|| text.to_string(), str::to_string)
 }
 
 /// Members have no file around them, so they are formatted inside a throwaway class and taken back out —
@@ -574,6 +595,15 @@ fn edits_for(site: &Site, built: &Built, output: &Output, notes: &mut Vec<String
 #[cfg(test)]
 mod style_tests {
     use super::*;
+
+    /// Generated members take `final` parameters as a unit, and come back without the wrapper.
+    #[test]
+    fn generated_members_get_final_parameters_when_the_style_says_so() {
+        let generated = "    public Builder name(String name) {\n        this.name = name;\n        return this;\n    }\n";
+        let out = final_members(generated, true);
+        assert_eq!(out, generated.replace("(String name)", "(final String name)"));
+        assert_eq!(final_members(generated, false), generated);
+    }
 
     fn style(layers: &[serde_json::Value]) -> FormatStyle {
         let maps: Vec<serde_json::Map<String, Value>> = layers.iter().filter_map(|v| v.as_object().cloned()).collect();

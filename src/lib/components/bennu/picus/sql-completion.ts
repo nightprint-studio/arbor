@@ -132,6 +132,11 @@ function abbreviations(): ReturnType<typeof createAbbrevIntel> {
   return intel;
 }
 
+/** Is a connection open in the Database window — the live schema the abbreviations are read against? */
+export function hasLiveSchema(): boolean {
+  return abbreviations() !== null;
+}
+
 /** Ghost text for an abbreviation: the SQL it expands to, Tab to accept. */
 export function sqlAbbreviationPreview(): InlineCompletionSource {
   return (view, pos) => abbreviations()?.inlineCompletion?.(view, pos) ?? null;

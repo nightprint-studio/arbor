@@ -52,7 +52,7 @@ use std::sync::Arc;
 use bennu_java::prelude::{is_primitive, ClassMembers, Member, MemberKind, TypeRef, TypeResolver, Visibility};
 use bennu_proto::prelude::MemberOrigin;
 
-use crate::affinity::name_affinity;
+use crate::affinity::{name_affinity, recency_points, scope_affinity};
 use crate::chain_context::{chain_context, ChainContext};
 use crate::tuning::Tuning;
 
@@ -146,6 +146,12 @@ pub struct Context {
     /// The name of the thing being filled (`customer` in `Customer customer = |`, the callee in an
     /// argument slot) — what [`name_affinity`] compares a candidate with.
     pub hole_name: Option<String>,
+    /// The meaningful words of the method being written (`cancelOrder` → `cancel`, `order`): a
+    /// candidate that says one of them is about what the method is about.
+    pub scope_words: Vec<String>,
+    /// Names declared in the lines just above the caret, with how many lines up — what was just
+    /// written, and very probably what comes next.
+    pub recent: HashMap<String, u32>,
     /// The calls already made in the chain being extended.
     pub chain: ChainContext,
     /// What the project does with its members; `None` before the index has counted, and in a file
@@ -261,6 +267,8 @@ impl Context {
             reference: None,
             tuning: crate::tuning::current(),
             hole_name: None,
+            scope_words: Vec::new(),
+            recent: HashMap::new(),
             chain: ChainContext::default(),
             usage: None,
             subtype_memo: RefCell::default(),
@@ -279,6 +287,8 @@ impl Context {
     pub fn at_caret(mut self, source: &str, caret: usize) -> Self {
         if self.tuning.name_affinity {
             self.hole_name = crate::hole::hole_name(source, caret);
+            self.scope_words = crate::affinity::method_words(source, caret);
+            self.recent = crate::affinity::recent_names(source, caret);
         }
         if self.tuning.context_filters || self.tuning.sequence {
             self.chain = chain_context(source, caret);
@@ -301,6 +311,11 @@ impl Context {
         if t.name_affinity {
             if let Some(hole) = &self.hole_name {
                 s += t.scaled(name_affinity(&m.name, hole));
+            }
+            // the wider context: the method being written, and a member declared a moment ago
+            s += t.scaled(scope_affinity(&m.name, &self.scope_words));
+            if let Some(lines) = self.recent.get(&m.name) {
+                s += t.scaled(recency_points(*lines));
             }
         }
         if t.context_filters && m.kind == MemberKind::Method && self.chain.called.contains(&m.name) {
@@ -516,6 +531,7 @@ pub fn score_binding(
         if let Some(hole) = &ctx.hole_name {
             s += ctx.tuning.scaled(name_affinity(name, hole));
         }
+        s += ctx.tuning.scaled(scope_affinity(name, &ctx.scope_words));
     }
     // Declared and not used yet: the buffer holds its declaration and nothing else, and what was
     // just declared is very probably what comes next. A parameter is exempt — it is usually used

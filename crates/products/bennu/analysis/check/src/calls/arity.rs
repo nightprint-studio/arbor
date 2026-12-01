@@ -79,6 +79,7 @@ pub fn arity_errors_in(
             "object_creation_expression" | "explicit_constructor_invocation" => {
                 check_constructor(n, &root, source, symbols, resolver, cache, &mut out)
             }
+            "enum_constant" => check_enum_constant(n, symbols, &mut out),
             _ => {}
         }
     }
@@ -248,6 +249,43 @@ fn check_constructor(
             ),
         ));
     }
+}
+
+/// `DOMAIN("X-DOMAIN")` in an enum whose constructors take two arguments: an enum constant calls one of its enum's
+/// constructors, with no `new` to show it. Judged from this file's own declaration — the constants only ever sit in
+/// the enum's source — so a compiled class file's synthetic `(String name, int ordinal)` never enters the count. An
+/// enum with no constructor written is the declarations check's: it knows which annotations (Lombok) write one.
+fn check_enum_constant(n: Node, symbols: &FileSymbols, out: &mut Vec<Diagnostic>) {
+    let Some(name) = n.child_by_field_name("name") else { return };
+    let args = n.child_by_field_name("arguments");
+    if args.is_some_and(|a| a.has_error()) {
+        return;
+    }
+    let Some(decl) = n.parent().and_then(|body| body.parent()).filter(|e| e.kind() == "enum_declaration") else { return };
+    let Some(owner) = bennu_java::prelude::type_decl_at(&decl, symbols) else { return };
+    let ctors: Vec<Sig> = owner
+        .methods
+        .iter()
+        .filter(|m| m.name == "<init>")
+        .map(|m| Sig { params: m.params.len(), last_is_array: m.params.last().is_some_and(|p| p.type_text.trim_end().ends_with("[]")) })
+        .collect();
+    // none written: `decls::declarations` already reports arguments passed to the implicit one (Lombok-aware)
+    if ctors.is_empty() {
+        return;
+    }
+    let argc = args.map_or(0, arg_count);
+    if ctors.iter().any(|s| s.accepts(argc)) {
+        return;
+    }
+    let mut takes: Vec<usize> = ctors.iter().map(|s| s.params).collect();
+    takes.sort_unstable();
+    takes.dedup();
+    let list = takes.iter().map(usize::to_string).collect::<Vec<_>>().join(" or ");
+    out.push(crate::engine::check_id::CheckId::WrongArgumentCount.span(
+        name.start_byte(),
+        args.map_or(name.end_byte(), |a| a.end_byte()),
+        format!("No constructor of `{}` takes {argc} argument{} — it takes {list}", owner.name, plural(argc)),
+    ));
 }
 
 fn sig_of(m: &bennu_java::prelude::Member) -> Sig {
@@ -610,6 +648,31 @@ mod tests {
     fn a_statically_imported_name_is_not_judged() {
         // Its owner's overloads are not enumerated here.
         let src = "import static com.acme.Util.util_call;\nclass C { void m() { util_call(1, 2, 3); } }";
+        assert!(file_diags(src).is_empty(), "{:?}", file_diags(src));
+    }
+
+    fn enum_diags(body: &str) -> Vec<String> {
+        file_diags(&format!("enum Header {{\n{body}\n}}"))
+    }
+
+    #[test]
+    fn an_enum_constant_missing_an_argument() {
+        let d = enum_diags("A(\"x\", false), DOMAIN(\"X-DOMAIN\"), ;\nprivate final String h; private final boolean m;\nHeader(String h, boolean m) { this.h = h; this.m = m; }");
+        assert_eq!(d, ["No constructor of `Header` takes 1 argument — it takes 2"]);
+    }
+
+    #[test]
+    fn enum_constants_against_overloads_varargs_and_none() {
+        assert!(enum_diags("A(\"x\"), B(\"x\", true);\nHeader(String h) {} Header(String h, boolean m) {}").is_empty(), "overloads");
+        assert!(enum_diags("A, B(), C(\"a\", \"b\");\nHeader(String... xs) {}").is_empty(), "varargs");
+        assert!(enum_diags("A, B(1);").is_empty(), "no constructor written: the declarations check reports it, once");
+        assert_eq!(enum_diags("A(1, 2) { void f() {} };\nHeader(int a) {}").len(), 1, "a constant with a body still calls one");
+        assert_eq!(enum_diags("A;\nHeader(int a) {}").len(), 1, "no parentheses is no argument");
+    }
+
+    #[test]
+    fn an_annotated_enum_without_constructors_is_not_judged() {
+        let src = "@lombok.AllArgsConstructor\nenum Header { A(\"x\", 1); private final String h; private final int n; }";
         assert!(file_diags(src).is_empty(), "{:?}", file_diags(src));
     }
 }

@@ -14,6 +14,71 @@ pub(crate) const BUILDER: &str = "builder:";
 /// A slot's type for the page.
 pub(crate) const PAGE: &str = "Pageable";
 
+/// A shape made from a signature: the call with a slot per parameter.
+fn declared(receiver: &str, method: &str, slots: Vec<(String, String)>, qualifiers: Vec<String>, ret: String) -> Shape {
+    let args: Vec<String> = (0..slots.len()).map(|i| format!("⦃{i}⦄")).collect();
+    let n = slots.len();
+    Shape {
+        text: format!("⦃r⦄.{method}({})", args.join(", ")),
+        receiver_type: receiver.to_string(),
+        method: method.to_string(),
+        arity: n,
+        slots,
+        qualifiers,
+        seen: vec![Vec::new(); n],
+        seen_tests: vec![Vec::new(); n],
+        files: HashMap::new(),
+        count: 0,
+        synthetic: true,
+        ret,
+        aliases: Vec::new(),
+        comments: Vec::new(),
+    }
+}
+
+/// The Spring Data interfaces a repository extends, and whether their `findAll` gives a `List` (else an `Iterable`).
+const REPOSITORIES: &[(&str, bool)] = &[
+    ("JpaRepository", true),
+    ("ListCrudRepository", true),
+    ("ListPagingAndSortingRepository", true),
+    ("MongoRepository", true),
+    ("CrudRepository", false),
+    ("PagingAndSortingRepository", false),
+];
+
+/// What a Spring Data repository inherits and the project never declares — `findById`, `findAll`, `save`, `deleteById`,
+/// `delete`, `existsById`, `count` — as declared shapes of the repository, its entity and its id read off what it extends
+/// (`JpaRepository<Message, Long>`). A method the repository declares itself is its own.
+fn inherited_crud(c: &crate::decl::Class) -> Vec<Shape> {
+    let Some((list, entity, id)) = c.supertypes.iter().find_map(|s| {
+        let (base, args) = s.split_once('<')?;
+        let (_, list) = REPOSITORIES.iter().find(|(r, _)| crate::decl::simple_type(base) == *r)?;
+        let (entity, id) = args.trim_end_matches('>').split_once(',')?;
+        Some((*list, crate::decl::simple_type(entity.trim()), crate::decl::simple_type(id.trim())))
+    }) else {
+        return Vec::new();
+    };
+    let item = crate::words::lower_camel(&entity);
+    let many = if list { format!("List<{entity}>") } else { format!("Iterable<{entity}>") };
+    let methods: Vec<(&str, Vec<(String, String)>, String)> = vec![
+        ("findById", vec![("id".into(), id.clone())], format!("Optional<{entity}>")),
+        ("findAll", Vec::new(), many),
+        ("save", vec![(item.clone(), entity.clone())], entity.clone()),
+        ("deleteById", vec![("id".into(), id.clone())], "void".into()),
+        ("delete", vec![(item, entity.clone())], "void".into()),
+        ("existsById", vec![("id".into(), id)], "boolean".into()),
+        ("count", Vec::new(), "long".into()),
+    ];
+    methods
+        .into_iter()
+        .filter(|(name, params, _)| !c.methods.iter().any(|m| m.name == *name && m.params.len() == params.len()))
+        .map(|(name, params, ret)| {
+            let n = params.len();
+            declared(&c.name, name, params, vec![String::new(); n], ret)
+        })
+        .collect()
+}
+
 impl Templates {
     /// Only the shapes the declarations give: a project with no calls of its own yet, or a test.
     pub fn synthesized(decls: &Decls) -> Self {
@@ -53,24 +118,11 @@ impl Templates {
                 if slots.iter().filter(|s| s.1.starts_with(BUILDER)).count() > 1 {
                     continue;
                 }
-                let args: Vec<String> = (0..slots.len()).map(|i| format!("⦃{i}⦄")).collect();
-                let n = slots.len();
-                self.shapes.push(Shape {
-                    text: format!("⦃r⦄.{}({})", m.name, args.join(", ")),
-                    receiver_type: c.name.clone(),
-                    method: m.name.clone(),
-                    slots,
-                    qualifiers,
-                    seen: vec![Vec::new(); n],
-                    seen_tests: vec![Vec::new(); n],
-                    files: HashMap::new(),
-                    count: 0,
-                    synthetic: true,
-                    ret: crate::decl::simple_generic(&m.full_ret),
-                    arity: m.params.len(),
-                    aliases: Vec::new(),
-                });
+                self.shapes.push(declared(&c.name, &m.name, slots, qualifiers, crate::decl::simple_generic(&m.full_ret)));
             }
+        }
+        for c in decls.all().filter(|c| !c.library) {
+            self.shapes.extend(inherited_crud(c));
         }
         self.reindex();
     }

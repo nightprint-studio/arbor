@@ -8,7 +8,8 @@
    * once instead of in each dialog's stylesheet. It knows nothing about what the panes hold:
    * each pane is a snippet, usually a {@link PaneHeader} over its own body.
    *
-   * `middle` is optional and sits between the two; the right pane takes whatever width is left.
+   * `middle` is optional and sits between the two; the right pane takes whatever width is left. Without `left` the
+   * right pane is the whole window — the same dialog on a question with nothing to pick (a comparison).
    */
   import type { Snippet } from 'svelte';
   import Alert from './Alert.svelte';
@@ -21,7 +22,7 @@
     leftWidth = '320px',
     middleWidth = '260px',
   }: {
-    left: Snippet;
+    left?: Snippet;
     middle?: Snippet;
     right: Snippet;
     /** A failure to show above the panes. Empty hides it. */
@@ -36,7 +37,9 @@
     <div class="cp-error"><Alert variant="error" text={error} compact /></div>
   {/if}
   <div class="cp-cols">
-    <div class="cp-pane" style:width={leftWidth} style:flex="none">{@render left()}</div>
+    {#if left}
+      <div class="cp-pane" style:width={leftWidth} style:flex="none">{@render left()}</div>
+    {/if}
     {#if middle}
       <div class="cp-pane" style:width={middleWidth} style:flex="none">{@render middle()}</div>
     {/if}

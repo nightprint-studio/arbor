@@ -20,6 +20,7 @@ import {
   type DtoLabValidateResult,
 } from '$lib/ipc/bennu/dtolab';
 import { createFileFromTemplate } from '$lib/ipc/bennu/templates';
+import { javaKindStore } from './java-kinds.svelte';
 import { writeFile } from '$lib/ipc/bennu';
 import { toastStore } from '$lib/feedback/stores/toasts.svelte';
 import { projectStore } from './project.svelte';
@@ -233,6 +234,7 @@ function createBennuDtoLabStore() {
       applying = true;
       const count = `${result.cases} test case${result.cases === 1 ? '' : 's'}`;
       try {
+        javaKindStore.observe(result.file, result.text);
         if (!result.exists) {
           await createFileFromTemplate(current.root, result.file, result.text);
           await projectStore.openFile(result.file);

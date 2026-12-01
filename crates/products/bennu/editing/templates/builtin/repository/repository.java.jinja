@@ -1,0 +1,31 @@
+{# bennu.description: A Spring Data repository interface, with its derived query methods -#}
+{# bennu.output: file -#}
+{# bennu.file: {{ name }}.java -#}
+{#-
+  Rendered with a repository Bennu has already worked out: where it goes, what it extends, the
+  id's type, each method's signature, and the imports all of that needs.
+
+    name, package, imports, base, specification, annotate, date, year — and project and style,
+             which every kind reads
+    entity   name, fqcn, id_type
+    method   name, declaration — the whole signature, `Optional<Order> findByCode(String code);`
+-#}
+{% if package %}
+package {{ package }};
+
+{% endif %}
+{% for import in imports %}
+import {{ import }};
+{% endfor %}
+
+{% if annotate %}
+@Repository
+{% endif %}
+public interface {{ name }} extends {{ base }}<{{ entity.name }}, {{ entity.id_type }}>{% if specification %}, JpaSpecificationExecutor<{{ entity.name }}>{% endif %} {
+{% for method in methods %}
+{% if not loop.first and style.blank_line_between_members %}
+
+{% endif %}
+    {{ method.declaration }}
+{% endfor %}
+}

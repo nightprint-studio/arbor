@@ -23,6 +23,7 @@
 //! extracted method cannot. This is the case that produces silently wrong code in every
 //! naive implementation, and it is refused unless `total` is the single value returned.
 
+use bennu_java::prelude::JavaCodeStyle;
 use tree_sitter::Node;
 
 use crate::plan::{Outcome, Plan, RefactorEdit, Refusal, ThrowsSlot};
@@ -42,7 +43,9 @@ struct Parameter {
 }
 
 /// Plan an *extract method* over a selection.
-pub fn extract_method(root: Node<'_>, source: &str, start: usize, end: usize) -> Outcome {
+///
+/// The new method's parameters and the local the call result lands in are written as `style` says.
+pub fn extract_method(root: Node<'_>, source: &str, start: usize, end: usize, style: &JavaCodeStyle) -> Outcome {
     let (id, label) = ID;
     let statements = statements_for(root, source, start, end)?;
     let first = *statements.first()?;
@@ -246,7 +249,7 @@ pub fn extract_method(root: Node<'_>, source: &str, start: usize, end: usize) ->
 
     let signature_params = parameters
         .iter()
-        .map(|p| format!("{} {}", p.type_text, p.name))
+        .map(|p| style.param(&p.type_text, &p.name))
         .collect::<Vec<_>>()
         .join(", ");
     let arguments = parameters.iter().map(|p| p.name.clone()).collect::<Vec<_>>().join(", ");
@@ -291,7 +294,9 @@ pub fn extract_method(root: Node<'_>, source: &str, start: usize, end: usize) ->
 
     let call = match &returned {
         Some((returned_name, type_text)) => {
-            format!("{type_text} {returned_name} = {name}({arguments});")
+            // Never Lombok's `val` here: the plan adds no imports, and `val` is a type that needs one.
+            let declared = JavaCodeStyle { lombok_val: false, ..*style }.local(type_text);
+            format!("{declared} {returned_name} = {name}({arguments});")
         }
         None => format!("{name}({arguments});"),
     };
@@ -892,7 +897,7 @@ mod tests {
         let tree = parse_java(source).unwrap();
         let start = source.find(from).unwrap();
         let end = source.find(to).unwrap() + to.len();
-        extract_method(tree.root_node(), source, start, end)
+        extract_method(tree.root_node(), source, start, end, &JavaCodeStyle::default())
     }
 
     const SRC: &str = "class A {\n\
@@ -914,6 +919,20 @@ mod tests {
         // The original statements are gone from the caller — counted rather than pattern-matched,
         // because the extracted body legitimately contains the very text the caller no longer does.
         assert_eq!(applied.matches("int base = n * 2;").count(), 1, "{applied}");
+    }
+
+    /// Code Style reaches the new signature and the local the call lands in.
+    #[test]
+    fn the_extracted_method_follows_the_code_style() {
+        let tree = parse_java(SRC).unwrap();
+        let start = SRC.find("int base").unwrap();
+        let end = SRC.find("base + 10;").unwrap() + "base + 10;".len();
+        let finals = JavaCodeStyle { final_params: true, lombok_val: true, ..JavaCodeStyle::default() };
+        let Some(Ok(plan)) = extract_method(tree.root_node(), SRC, start, end, &finals) else { panic!("no plan") };
+        let applied = plan.apply(SRC);
+        assert!(applied.contains("private int extracted(final int n) {"), "{applied}");
+        // `val` would need an import the plan does not add: the type is written, `final` in front.
+        assert!(applied.contains("final int scaled = extracted(n);"), "{applied}");
     }
 
     /// A static method extracts a static one — otherwise the result does not compile.
@@ -1021,7 +1040,7 @@ mod tests {
         let source = "class A {\n    String f(int k) {\n        return switch (k) {\n            case 1 -> \"one\";\n            default -> \"other\";\n        };\n    }\n}";
         let start = source.find("\"one\"").unwrap();
         let tree = parse_java(source).unwrap();
-        assert!(extract_method(tree.root_node(), source, start, start + 5).is_none());
+        assert!(extract_method(tree.root_node(), source, start, start + 5, &JavaCodeStyle::default()).is_none());
     }
 
     /// Regression, twice over. `Map<K, V> hash;` declares a local and gives it nothing, so it

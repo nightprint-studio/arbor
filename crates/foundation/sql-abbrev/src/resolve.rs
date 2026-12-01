@@ -25,6 +25,15 @@ pub struct Bound<'a> {
     pub alias: Option<String>,
 }
 
+/// Where a join's `@[…]` looks for a column first — see [`Chain::column_for_join`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preferred {
+    /// The table being joined in: the right of a condition.
+    Joined,
+    /// The tables already in the statement: the left of a condition.
+    Earlier,
+}
+
 /// Every table an abbreviation names, in the order it named them.
 pub struct Chain<'a> {
     pub bounds: Vec<Bound<'a>>,
@@ -101,6 +110,54 @@ impl<'a> Chain<'a> {
                 tables: found.into_iter().map(|c| c.table).collect(),
             }),
         }
+    }
+
+    /// A column of a join's `@[…]`, looked for among the first `upto + 1` tables only — the ones
+    /// the join can see — and in the `prefer` table first.
+    ///
+    /// Which table is preferred is what makes `@[cli_id=id]` read the way it is written: the left
+    /// of a condition is looked for among the tables already joined, the right in the table being
+    /// joined in. Only when the preferred place has no such column are the others asked, and two
+    /// of those that both have it are still refused.
+    pub fn column_for_join(&self, raw: &str, upto: usize, prefer: Preferred) -> Result<ColumnRef, AbbrevError> {
+        let visible = &self.bounds[..=upto.min(self.bounds.len() - 1)];
+        if let Some((qualifier, name)) = raw.split_once('.') {
+            let bound = visible
+                .iter()
+                .find(|b| matches(&b.meta.name, qualifier) || b.alias.as_deref().is_some_and(|a| matches(a, qualifier)))
+                .ok_or_else(|| AbbrevError::UnknownQualifier {
+                    qualifier: qualifier.to_string(),
+                    tables: visible.iter().map(|b| b.meta.name.clone()).collect(),
+                })?;
+            return self.bind(bound, name).ok_or_else(|| AbbrevError::UnknownColumn {
+                name: name.to_string(),
+                tables: vec![bound.meta.name.clone()],
+                suggestion: suggest(name, bound.meta.column_names()),
+            });
+        }
+        let joined = visible.len() - 1;
+        let (first, rest): (Vec<usize>, Vec<usize>) = match prefer {
+            Preferred::Joined => (vec![joined], (0..joined).collect()),
+            Preferred::Earlier => ((0..joined).collect(), vec![joined]),
+        };
+        for group in [first, rest] {
+            let found: Vec<ColumnRef> = group.iter().filter_map(|&i| self.bind(&visible[i], raw)).collect();
+            match found.len() {
+                0 => continue,
+                1 => return Ok(found.into_iter().next().expect("one")),
+                _ => {
+                    return Err(AbbrevError::AmbiguousColumn {
+                        name: raw.to_string(),
+                        tables: found.into_iter().map(|c| c.table).collect(),
+                    })
+                }
+            }
+        }
+        Err(AbbrevError::UnknownColumn {
+            name: raw.to_string(),
+            tables: visible.iter().map(|b| b.meta.name.clone()).collect(),
+            suggestion: suggest(raw, visible.iter().flat_map(|b| b.meta.column_names())),
+        })
     }
 
     fn bind(&self, bound: &Bound<'a>, name: &str) -> Option<ColumnRef> {

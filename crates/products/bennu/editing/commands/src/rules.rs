@@ -42,6 +42,9 @@ pub struct Rules {
     pub fillers: Vec<String>,
     /// `word = meaning` lines for the glossary.
     pub glossary: Vec<String>,
+    /// `(name, commands)`: a command of the user's own that stands for several (`rilascia fa: formatta, ottimizza gli
+    /// import e poi esegui i test`).
+    pub macros: Vec<(String, String)>,
     pub lines: Vec<RuleLine>,
 }
 
@@ -70,6 +73,11 @@ pub fn parse(sources: &[String]) -> Rules {
 fn read_line(line: &str, r: &mut Rules) -> (&'static str, String) {
     if line.starts_with('#') {
         return ("comment", String::new());
+    }
+    if let Some((name, commands)) = macro_line(line) {
+        let read = format!("«{name}» esegue: {commands}");
+        r.macros.push((name, commands));
+        return ("macro", read);
     }
     let w: Vec<&str> = line.split_whitespace().collect();
     let low: Vec<String> = w.iter().map(|x| x.to_lowercase()).collect();
@@ -142,7 +150,53 @@ fn read_line(line: &str, r: &mut Rules) -> (&'static str, String) {
             return ("means", format!("«{word}» vuol dire {}", w[at + n..].join(" ")));
         }
     }
-    ("unknown", "non capita: «X è Y», «Y solo con X», «per X usa Y», «per X non usare Y», «X è singolare», «ignora X»".to_string())
+    ("unknown", "non capita: «X è Y», «Y solo con X», «per X usa Y», «per X non usare Y», «X è singolare», «ignora X», «X fa: comandi»".to_string())
+}
+
+/// `rilascia fa: formatta e poi esegui i test` · `release does: format, then run the tests` — a name and the commands it
+/// stands for.
+fn macro_line(line: &str) -> Option<(String, String)> {
+    let (head, commands) = line.split_once(':')?;
+    let words: Vec<String> = head.split_whitespace().map(str::to_lowercase).collect();
+    let (verb, name) = words.split_last()?;
+    let commands = commands.trim();
+    let fits = matches!(verb.as_str(), "fa" | "does" | "esegue" | "runs") && (1..=3).contains(&name.len()) && !commands.is_empty();
+    fits.then(|| (name.join(" "), commands.to_string()))
+}
+
+/// The commands a macro of the rules stands for, when `text` is its name.
+pub fn macro_named(text: &str) -> Option<String> {
+    with_rules(|r| r.macros.iter().find_map(|(name, commands)| fill_macro(name, commands, text)))
+}
+
+/// `commands` with its slots filled, when `text` says the macro `name`: `deploy {servizio}` is said by `deploy ordini`,
+/// and `{servizio}` in the commands becomes `ordini`. The last slot takes every word left (`deploy servizio ordini`).
+fn fill_macro(name: &str, commands: &str, text: &str) -> Option<String> {
+    let said: Vec<&str> = text.trim().trim_end_matches(['.', '!']).split_whitespace().collect();
+    let pattern: Vec<&str> = name.split_whitespace().collect();
+    if said.len() < pattern.len() {
+        return None;
+    }
+    let mut out = commands.to_string();
+    for (i, part) in pattern.iter().enumerate() {
+        let last = i + 1 == pattern.len();
+        match part.strip_prefix('{').and_then(|p| p.strip_suffix('}')) {
+            Some(slot) => {
+                let value = if last { said[i..].join(" ") } else { said[i].to_string() };
+                out = out.replace(&format!("{{{slot}}}"), &value);
+            }
+            None if said[i].eq_ignore_ascii_case(part) => {}
+            None => return None,
+        }
+    }
+    // words past a name with no slot to take them are another command
+    let takes_rest = pattern.last().is_some_and(|p| p.starts_with('{'));
+    (said.len() == pattern.len() || takes_rest).then_some(out)
+}
+
+/// The rule line that saves `commands` as the macro `name`.
+pub fn macro_rule(name: &str, commands: &str) -> String {
+    format!("{} fa: {}", name.trim().to_lowercase(), commands.trim())
 }
 
 /// Whether `name` (a rule's target) is this call: its receiver type, its method, or `Type.method`.
@@ -250,5 +304,18 @@ mod tests {
         assert_eq!(r.fillers, ["qui", "subito"]);
         assert_eq!(r.avoids, [("messaggi".to_string(), "MessageArchiveService.search".to_string())]);
         assert!(r.glossary.is_empty(), "«è singolare» is no meaning");
+    }
+
+    #[test]
+    fn a_macro_and_its_slots() {
+        let r = parse(&["rilascia fa: formatta, esegui i test\ndeploy {servizio} fa: clean install, poi avvia {servizio}".to_string()]);
+        assert_eq!(r.lines.iter().map(|l| l.kind.as_str()).collect::<Vec<_>>(), ["macro", "macro"]);
+        let (name, commands) = &r.macros[1];
+        assert_eq!(fill_macro(name, commands, "deploy ordini").as_deref(), Some("clean install, poi avvia ordini"));
+        assert_eq!(fill_macro(name, commands, "deploy servizio ordini").as_deref(), Some("clean install, poi avvia servizio ordini"), "the last slot takes the rest");
+        let (name, commands) = &r.macros[0];
+        assert_eq!(fill_macro(name, commands, "Rilascia!").as_deref(), Some("formatta, esegui i test"));
+        assert_eq!(fill_macro(name, commands, "rilascia la versione"), None, "more words than the name is another command");
+        assert_eq!(fill_macro(name, commands, "deploy"), None);
     }
 }

@@ -163,6 +163,49 @@ pub struct MavenClasspath {
     /// module arrives as its `target/classes`, and dropping it would drop the sibling. Directories
     /// also still appear in [`unresolved`](Self::unresolved), as they always have.
     pub entries: Vec<PathBuf>,
+    /// The same classpath, module by module, when a reactor wrote one file per module — empty for
+    /// a single-module resolve. What lets each module see only its own dependencies.
+    pub modules: Vec<MavenModuleClasspath>,
+}
+
+/// One reactor module's share of a [`MavenClasspath`].
+#[derive(Debug, Clone, Default)]
+pub struct MavenModuleClasspath {
+    /// The module's directory.
+    pub dir: PathBuf,
+    /// The dependency jars on its classpath that exist on disk.
+    pub jars: Vec<PathBuf>,
+    /// The sibling modules on its classpath, by directory — Maven hands a reactor sibling over as its
+    /// `target/classes` (or `target/test-classes`).
+    pub modules: Vec<PathBuf>,
+}
+
+impl MavenModuleClasspath {
+    /// Read one module's output file (`<module>/target/<file>`).
+    fn read(output: &Path) -> Option<Self> {
+        let dir = output.parent()?.parent()?.to_path_buf();
+        let raw = fs::read_to_string(output).ok()?;
+        let mut jars = Vec::new();
+        let mut modules = Vec::new();
+        for entry in split_entries(&raw) {
+            let path = PathBuf::from(entry.trim());
+            if path.as_os_str().is_empty() {
+                continue;
+            }
+            let classes = path.file_name().is_some_and(|n| n == "classes" || n == "test-classes")
+                && path.parent().and_then(Path::file_name).is_some_and(|n| n == "target");
+            if classes {
+                if let Some(module) = path.parent().and_then(Path::parent) {
+                    if module != dir && !modules.iter().any(|m: &PathBuf| m == module) {
+                        modules.push(module.to_path_buf());
+                    }
+                }
+            } else if path.extension().is_some_and(|e| e == "jar") && path.is_file() && !jars.contains(&path) {
+                jars.push(path);
+            }
+        }
+        Some(Self { dir, jars, modules })
+    }
 }
 
 impl MavenClasspath {
@@ -390,7 +433,11 @@ pub fn resolve_maven_classpath(
         ));
     }
 
-    Ok(classpath_from(union_entries(&produced), mvn_ok))
+    let mut classpath = classpath_from(union_entries(&produced), mvn_ok);
+    if produced.len() > 1 {
+        classpath.modules = produced.iter().filter_map(|f| MavenModuleClasspath::read(f)).collect();
+    }
+    Ok(classpath)
 }
 
 /// [`resolve_maven_classpath`] for one module of a reactor — see "One module, from inside the
@@ -465,7 +512,7 @@ fn classpath_from(raw_entries: Vec<String>, mvn_ok: bool) -> MavenClasspath {
         .filter(|p| p.exists())
         .collect();
     let (jars, unresolved) = classify_entries(raw_entries);
-    MavenClasspath { jars, unresolved, mvn_ok, entries }
+    MavenClasspath { jars, unresolved, mvn_ok, entries, modules: Vec::new() }
 }
 
 /// What Maven said went wrong, in one line fit for a notification.
@@ -898,6 +945,24 @@ mod tests {
         seed(&root.join("src/main/java/target").join(OUTPUT_FILE_NAME), "/m2/decoy-src.jar");
         seed(&root.join(".git/x/target").join(OUTPUT_FILE_NAME), "/m2/decoy-git.jar");
         root
+    }
+
+    /// One module's file says which jars and which siblings it compiles against.
+    #[test]
+    fn a_modules_file_names_its_jars_and_its_siblings() {
+        let root = std::env::temp_dir().join(format!("bennu-reactor-module-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let jar = root.join("m2/lib.jar");
+        seed(&jar, "");
+        let core_classes = root.join("core/target/classes");
+        let output = root.join("web/target").join(OUTPUT_FILE_NAME);
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        seed(&output, &format!("{}{sep}{}{sep}{}", jar.display(), core_classes.display(), root.join("m2/gone.jar").display()));
+        let m = MavenModuleClasspath::read(&output).unwrap();
+        assert_eq!(m.dir, root.join("web"));
+        assert_eq!(m.jars, [jar]);
+        assert_eq!(m.modules, [root.join("core")]);
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// The bug this fixes: `dependency:build-classpath` runs once per reactor module, so the resolve

@@ -74,6 +74,16 @@ pub enum AbbrevError {
     MissingOperator { column: String },
     MissingValue { column: String },
     UnknownOperator { symbol: String },
+    /// `foo(…)` in a `(...)` list where `foo` is not an aggregate this language knows.
+    UnknownFunction { name: String },
+    /// `sum(*)` — only `count` counts rows.
+    StarOutsideCount { func: String },
+    /// An aggregate, an alias, `^` or `!` on a verb that is not a query.
+    QueryOnly { what: String, verb: Verb },
+    /// `!x` that is not a row count.
+    BadLimit { text: String },
+    /// A bare word on the right of a join's `@[…]` that is no column of the tables so far.
+    JoinValueNotAColumn { text: String },
     Syntax { at: usize, message: String },
 }
 
@@ -237,6 +247,27 @@ impl fmt::Display for AbbrevError {
                 f,
                 "`{symbol}` is not a comparison — use `=`, `<>`, `<`, `<=`, `>`, `>=`, or `~` \
                  for LIKE"
+            ),
+            AbbrevError::UnknownFunction { name } => write!(
+                f,
+                "`{name}(…)` is not an aggregate — use count, sum, avg, min or max"
+            ),
+            AbbrevError::StarOutsideCount { func } => write!(
+                f,
+                "`{func}(*)` means nothing — only `count(*)` counts rows; name a column, `{func}(importo)`"
+            ),
+            AbbrevError::QueryOnly { what, verb } => write!(
+                f,
+                "{what} only make sense in a query (`s#` or `fc#`), not in {}",
+                article(*verb)
+            ),
+            AbbrevError::BadLimit { text } => {
+                write!(f, "`!{text}` is not a row count — write `!10` for the first ten rows")
+            }
+            AbbrevError::JoinValueNotAColumn { text } => write!(
+                f,
+                "`{text}` in `@[…]` is not a column of the tables joined so far — if it is a value, \
+                 quote it: `'{text}'`"
             ),
             AbbrevError::Syntax { at, message } => write!(f, "{message} (at character {at})"),
         }

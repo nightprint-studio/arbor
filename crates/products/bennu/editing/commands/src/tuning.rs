@@ -12,13 +12,25 @@ use std::sync::{OnceLock, RwLock};
 use serde::{Deserialize, Serialize};
 
 /// The features, in the order Bennu's own ranking reads them.
-pub const FEATURES: [&str; 12] = ["preferred", "at_hand", "used", "related", "named", "method_said", "project", "declared", "kept", "calls", "name_fit", "arity"];
+///
+/// Three read the command through the dictionaries: `lemma_said` the method's words said in another form (`inviate` for
+/// `invia`), `verb_fit` the command's verb against what the method does, `number_fit` a plural said against a method that
+/// gives several. Bennu's own weights leave them at zero — they count once corrections or the project teach them.
+///
+/// Two read the place and the question: `type_fit`, the call's result against the type the caret's place wants (`long n =
+/// …` wants a count, not a list); `unsaid`, how many values the call needs that the command did not say (each one a question
+/// it did not invite).
+pub const FEATURES: [&str; 17] = [
+    "preferred", "at_hand", "used", "related", "named", "method_said", "project", "declared", "kept", "calls", "name_fit", "arity", "lemma_said",
+    "verb_fit", "number_fit", "type_fit", "unsaid",
+];
 
 /// A candidate, as the ranking sees it.
-pub type Features = [f32; 12];
+pub type Features = [f32; 17];
 
-/// The weights that give Bennu's order of criteria as a sum: each one outweighs what any later one can add up to.
-pub const BENNU_WEIGHTS: Features = [100.0, 30.0, 6.0, 4.0, 2.5, 1.5, 1.0, -1.0, 1.0, 0.3, 0.2, -0.05];
+/// The weights that give Bennu's order of criteria as a sum: each one outweighs what the criteria after it in that order
+/// (see `templates::read`) can add up to — `type_fit` right after the service at hand, `unsaid` right after the values used.
+pub const BENNU_WEIGHTS: Features = [100.0, 30.0, 6.0, 4.0, 2.5, 1.5, 1.0, -1.0, 1.0, 0.3, 0.2, -0.05, 0.0, 0.0, 0.0, 12.0, -5.0];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -38,14 +50,11 @@ impl Default for Tuning {
 }
 
 impl Tuning {
-    /// The weights in use for scores (Bennu's own when none were set), always of the right length.
+    /// The weights in use for scores (Bennu's own when none were set), always of the right length: weights saved before
+    /// a feature was added keep counting, the newer ones at zero.
     pub fn weights(&self) -> Features {
         match &self.weights {
-            Some(w) if w.len() == FEATURES.len() => {
-                let mut out = [0.0; 12];
-                out.copy_from_slice(w);
-                out
-            }
+            Some(w) if !w.is_empty() && w.len() <= FEATURES.len() => padded(w),
             _ => BENNU_WEIGHTS,
         }
     }
@@ -63,6 +72,15 @@ impl Tuning {
             _ => Tuning::default(),
         }
     }
+}
+
+/// `v` as features, the ones it does not have (saved before they existed) at zero.
+pub fn padded(v: &[f32]) -> Features {
+    let mut out = [0.0; FEATURES.len()];
+    for (o, x) in out.iter_mut().zip(v) {
+        *o = *x;
+    }
+    out
 }
 
 fn store() -> &'static RwLock<Tuning> {
@@ -106,7 +124,7 @@ pub fn current() -> Tuning {
 /// a little each time, until it comes first (a perceptron over the features, from Bennu's weights). Pure: the caller keeps
 /// the examples and the weights.
 pub mod learn {
-    use super::{Features, BENNU_WEIGHTS, FEATURES};
+    use super::{padded, Features, BENNU_WEIGHTS, FEATURES};
     use serde::{Deserialize, Serialize};
 
     /// One correction: the features of the candidate chosen and of the one that had been ranked first.
@@ -117,12 +135,9 @@ pub mod learn {
         pub ranked_first: Vec<f32>,
     }
 
+    /// An example's features; one saved before newer features existed reads them as zero.
     fn arr(v: &[f32]) -> Option<Features> {
-        (v.len() == FEATURES.len()).then(|| {
-            let mut a = [0.0; 12];
-            a.copy_from_slice(v);
-            a
-        })
+        (!v.is_empty() && v.len() <= FEATURES.len()).then(|| padded(v))
     }
 
     /// Weights that put every chosen candidate above the one it beat, as far as a few passes can, starting from Bennu's.
@@ -148,6 +163,14 @@ pub mod learn {
         w
     }
 
+    /// Weights from the user's corrections and the examples the project's own calls taught (see
+    /// `measure::learn_from_project`). The corrections count twice: they are what someone said, the others what the code
+    /// suggests.
+    pub fn weights_with_project(corrections: &[Example], project: &[Example]) -> Features {
+        let all: Vec<Example> = corrections.iter().chain(corrections).chain(project).cloned().collect();
+        weights_for(&all)
+    }
+
     /// How many examples the weights rank right.
     pub fn agreement(w: &Features, examples: &[Example]) -> usize {
         examples
@@ -168,9 +191,9 @@ mod tests {
     #[test]
     fn bennus_weights_keep_the_order_of_the_criteria() {
         // at hand outweighs everything after it at its usual size
-        let mut a = [0.0; 12];
+        let mut a = [0.0; FEATURES.len()];
         a[1] = 1.0;
-        let mut b = [0.0; 12];
+        let mut b = [0.0; FEATURES.len()];
         b[2] = 2.0;
         b[3] = 1.0;
         b[4] = 1.0;
@@ -190,6 +213,21 @@ mod tests {
         assert_eq!(agreement(&BENNU_WEIGHTS, &examples), 0);
         let w = weights_for(&examples);
         assert_eq!(agreement(&w, &examples), 3);
+    }
+
+    #[test]
+    fn corrections_saved_before_the_newer_features_still_count() {
+        let mut chosen = vec![0.0; 12];
+        chosen[6] = 3.0;
+        let mut first = vec![0.0; 12];
+        first[1] = 1.0;
+        let old = vec![Example { command: "x".into(), chosen, ranked_first: first }];
+        assert_eq!(agreement(&weights_for(&old), &old), 1);
+        // weights saved with twelve read the newer ones at zero
+        let t = Tuning { weights: Some(BENNU_WEIGHTS[..12].to_vec()), ..Default::default() };
+        let w = t.weights();
+        assert_eq!(w[..12], BENNU_WEIGHTS[..12]);
+        assert!(w[12..].iter().all(|x| *x == 0.0), "{w:?}");
     }
 
     #[test]

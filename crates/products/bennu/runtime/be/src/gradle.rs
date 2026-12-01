@@ -364,7 +364,7 @@ pub(crate) fn bennu_gradle_download(ctx: &BennuState, args: GradleRootArgs) -> R
             crate::task::TaskSpec::new("Download dependencies", "gradle --refresh-dependencies · resolve every classpath").category("Download"),
         );
         match crate::gradle_classpath::run_classpath(&root, true) {
-            Ok(jars) => {
+            Ok(cp) => {
                 crate::dep_classpath::clear_list_cache(&root);
                 let indexed = crate::maven::reindex_and_wait(&root_str, &sink);
                 task.finish(if indexed { Ok(()) } else { Err("The index could not be rebuilt.".to_string()) });
@@ -373,7 +373,7 @@ pub(crate) fn bennu_gradle_download(ctx: &BennuState, args: GradleRootArgs) -> R
                     "Dependencies downloaded",
                     &format!(
                         "{} jar(s) on the classpath.{}",
-                        jars.len(),
+                        cp.jars.len(),
                         if indexed { " The index was rebuilt." } else { " The index could not be rebuilt." }
                     ),
                     if indexed { "success" } else { "warning" },

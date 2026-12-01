@@ -8,9 +8,9 @@
 import { bennu } from '../rpc';
 
 /** What a template generates, which decides what it is rendered with and where its output goes. */
-export type TemplateKindId = 'new-file' | 'class' | 'config-properties' | 'config-class' | 'validation-tests' | 'live' | 'postfix';
+export type TemplateKindId = 'new-file' | 'class' | 'config-properties' | 'config-class' | 'repository' | 'entity' | 'validation-tests' | 'live' | 'postfix';
 
-export const TEMPLATE_KINDS: readonly TemplateKindId[] = ['new-file', 'class', 'config-properties', 'config-class', 'validation-tests', 'live', 'postfix'];
+export const TEMPLATE_KINDS: readonly TemplateKindId[] = ['new-file', 'class', 'config-properties', 'config-class', 'repository', 'entity', 'validation-tests', 'live', 'postfix'];
 
 export interface TemplateInfo {
   name: string;

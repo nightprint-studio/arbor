@@ -11,7 +11,7 @@ function createBennuCommandsStore() {
   let items: CommandActionItem[] = [];
   let sent = '';
   /** Opens the command field in the focused editor; bound by the editor extension's live views. */
-  let opener: (() => boolean) | null = null;
+  let opener: ((text?: string) => boolean) | null = null;
 
   return {
     /** The window's way of running an action by id, with what it acts on when the command said it: `false` when it has
@@ -30,9 +30,10 @@ function createBennuCommandsStore() {
       sent = key;
       try { await commandActions(items); } catch { sent = ''; }
     },
-    bindOpener(fn: (() => boolean) | null) { opener = fn; },
-    /** The palette's entry: open the field at the caret of the editor last focused. */
-    open(): boolean { return opener?.() ?? false; },
+    bindOpener(fn: ((text?: string) => boolean) | null) { opener = fn; },
+    /** The palette's entry: open the field at the caret of the editor last focused — with `text` already typed in it
+     *  when given (a dictated command, the last data question turned into a repository method). */
+    open(text?: string): boolean { return opener?.(text) ?? false; },
   };
 }
 

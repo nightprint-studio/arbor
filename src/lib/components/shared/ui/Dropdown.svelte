@@ -499,6 +499,28 @@
     reposition();
   }
 
+  // ── Type-ahead (non-searchable menus) ─────────────────────────────────────
+  let typed = '';
+  let typedAt = 0;
+  /** The index type-ahead lands on for `key`, or -1. Keys typed within 700 ms build one prefix; a
+   *  repeated single letter cycles through the items starting with it, from the one after `from`. */
+  function typeAhead(key: string, from: number): number {
+    const now = Date.now();
+    const k = key.toLowerCase();
+    typed = now - typedAt > 700 ? k : typed + k;
+    typedAt = now;
+    const cycling = typed.length > 1 && [...typed].every((c) => c === k);
+    const prefix = cycling ? k : typed;
+    const labels = navigableItems.map((it) => it.label.toLowerCase());
+    const n = labels.length;
+    const start = cycling || typed.length === 1 ? from + 1 : Math.max(from, 0);
+    for (let step = 0; step < n; step++) {
+      const i = (start + step + n) % n;
+      if (labels[i].startsWith(prefix)) return i;
+    }
+    return -1;
+  }
+
   function scrollFocusedIntoView() {
     if (!listEl || focusedIdx < 0) return;
     const el = listEl.querySelector(`[data-dd-idx="${focusedIdx}"]`) as HTMLElement | null;
@@ -596,6 +618,11 @@
           e.preventDefault();
           activateNav(focused, true);
         }
+      } else if (!searchable && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && e.key !== ' ') {
+        // Type-ahead, as a native <select> does: letters jump to the first item whose label starts with
+        // what was typed in the last moment; the same letter again walks the items that start with it.
+        const at = typeAhead(e.key, focusedIdx);
+        if (at >= 0) { e.preventDefault(); focusedIdx = at; closeRootSubmenu(); scrollFocusedIntoView(); }
       }
     }
     function onResize() {

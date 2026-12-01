@@ -44,6 +44,7 @@ pub fn foreign_member_edits(
     target_source: &str,
     type_simple: &str,
     call: &ForeignCall,
+    style: &bennu_java::prelude::JavaCodeStyle,
     fqn_of: &dyn Fn(&str) -> Option<String>,
     import_edit: &dyn Fn(&str, &str) -> Option<(usize, usize, String)>,
 ) -> Vec<TargetEdit> {
@@ -69,7 +70,7 @@ pub fn foreign_member_edits(
     // The file's own line ending. Writing `\n` into a CRLF file leaves one line that is not like
     // the others, which every diff after it will show.
     let nl = if target_source.contains("\r\n") { "\r\n" } else { "\n" };
-    let member = call.render(&indent, nl);
+    let member = call.render(&indent, nl, style);
 
     let mut out = vec![TargetEdit {
         start: close,
@@ -140,7 +141,7 @@ mod tests {
     }
 
     fn edits(target: &str, call: &ForeignCall) -> Vec<TargetEdit> {
-        foreign_member_edits(target, "Order", call, &no_imports, &stub_import)
+        foreign_member_edits(target, "Order", call, &Default::default(), &no_imports, &stub_import)
     }
 
     /// Applying the edits back to front, which is how the editor applies them.
@@ -193,7 +194,7 @@ mod tests {
             "Invoice" => Some("shop.billing.Invoice".to_string()),
             _ => None,
         };
-        let es = foreign_member_edits(TARGET, "Order", &call_in(site, "order.bill(c"), &fqn, &stub_import);
+        let es = foreign_member_edits(TARGET, "Order", &call_in(site, "order.bill(c"), &Default::default(), &fqn, &stub_import);
         let out = applied(TARGET, es);
         assert!(out.contains("import shop.people.Customer;"), "{out}");
         assert!(out.contains("import shop.billing.Invoice;"), "{out}");
@@ -218,7 +219,7 @@ mod tests {
             asked.borrow_mut().push(simple.to_string());
             None
         };
-        let _ = foreign_member_edits(TARGET, "Order", &call_in(site, "order.take(cs"), &fqn, &stub_import);
+        let _ = foreign_member_edits(TARGET, "Order", &call_in(site, "order.take(cs"), &Default::default(), &fqn, &stub_import);
         let asked = asked.into_inner();
         assert!(asked.contains(&"List".to_string()), "{asked:?}");
         assert!(asked.contains(&"Customer".to_string()), "{asked:?}");

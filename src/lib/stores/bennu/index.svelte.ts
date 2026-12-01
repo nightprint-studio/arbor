@@ -76,6 +76,8 @@ function createBennuIndexStore() {
 
   // Per-root class cache (Go-to-Class). Invalidated when the index rebuilds.
   const classCache = new SvelteMap<string, ClassEntry[]>();
+  /** See `onIndexPatched`. */
+  const patchListeners = new Set<() => void>();
 
   let attached = false;
   let unlisten: UnlistenFn | null = null;
@@ -285,9 +287,21 @@ function createBennuIndexStore() {
     /** The last build installed no resolver — only syntax checks run until a rebuild succeeds. */
     get failed() { return failed; },
     get buildRevision() { return buildRevision; },
-    /** The index changed under the open files without a build — a file deleted or restored. Open
-     *  editors re-validate against it (their usage counts and squiggles read this revision). */
-    noteIndexPatched() { buildRevision += 1; },
+    /** The index changed under the open files without a build — a file created, renamed, moved,
+     *  deleted or restored. Open editors re-validate against it (their usage counts and squiggles read
+     *  this revision); the class list (Go-to-Class, the icons, Ctrl+click's fallback) is read again
+     *  rather than served from before the change, and whoever registered for it hears it too. */
+    noteIndexPatched() {
+      buildRevision += 1;
+      classCache.clear();
+      for (const listener of patchListeners) listener();
+    },
+    /** Be told when the index changed without a build — for a cache of something derived from the
+     *  project's types (the run targets). Returns the unsubscribe. */
+    onIndexPatched(listener: () => void): () => void {
+      patchListeners.add(listener);
+      return () => patchListeners.delete(listener);
+    },
     /** Live reference-walk progress (`{ phase, done, total }`) or null — for a footer/status
      *  hint showing the walk moving on a big project. */
     get refProgress() { return refProgress; },

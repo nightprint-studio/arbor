@@ -118,6 +118,8 @@
     { id: 'tpl:class', kind: 'class', label: 'From a class' },
     { id: 'tpl:config-properties', kind: 'config-properties', label: 'Configuration properties' },
     { id: 'tpl:config-class', kind: 'config-class', label: 'Configuration class' },
+    { id: 'tpl:repository', kind: 'repository', label: 'Repository' },
+    { id: 'tpl:entity', kind: 'entity', label: 'Entity from a table' },
     { id: 'tpl:validation-tests', kind: 'validation-tests', label: 'Validation tests' },
     { id: 'tpl:live', kind: 'live', label: 'Abbreviations' },
     { id: 'tpl:postfix', kind: 'postfix', label: 'Postfix' },

@@ -43,6 +43,31 @@ pub enum BodyBraces {
     Remove,
 }
 
+/// The braces of a one-statement `for` / `while` body, when they follow a rule of their own.
+///
+/// Loops and conditions are often written differently — `if (x) return;` bare, every loop braced — so
+/// they have a key each. `AsIf` (the default) keeps the older meaning: the `if` setting covers loops too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LoopBraces {
+    /// Whatever `braces_single_statement` says.
+    #[default]
+    AsIf,
+    Preserve,
+    Add,
+    Remove,
+}
+
+/// The body of a lambda that is one statement: `x -> { return f(x); }` against `x -> f(x)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LambdaBody {
+    #[default]
+    Preserve,
+    /// The braces, the `return` and the `;` come off: `x -> f(x)`, `x -> log(x)`.
+    Expression,
+}
+
 /// Where the one-statement body of a control statement that has no braces goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -150,6 +175,10 @@ pub struct FormatStyle {
     /// Blank lines forced between the last `static` field of a run and the instance field after it
     /// (`0` leaves them).
     pub blank_lines_after_static_fields: usize,
+    /// Blank lines forced where instance fields change between plain ones and injected ones
+    /// (`@Autowired`, `@Inject`, `@Resource`, `@Value`, `@PersistenceContext`…), either way round
+    /// (`0` leaves them).
+    pub blank_lines_around_injected_fields: usize,
 
     // ── Braces ─────────────────────────────────────────────────────────────────────────────
     /// `class` / `interface` / `enum` / `record` bodies.
@@ -163,10 +192,15 @@ pub struct FormatStyle {
     pub brace_continuation: BraceStyle,
     /// Add braces around the single-statement body of an `if` / `else` / `for` / `while`.
     pub force_braces: bool,
-    /// Braces around a one-statement `if` / `else` / `for` / `while` body: keep, add, or remove.
+    /// Braces around a one-statement `if` / `else` body (and `for` / `while`, unless
+    /// `braces_single_statement_loops` says otherwise): keep, add, or remove.
     /// `Add` is what `force_braces` always meant, and that switch still works: a style that sets it
     /// and leaves this alone behaves as it did.
     pub braces_single_statement: BodyBraces,
+    /// Braces around a one-statement `for` / `while` body, when loops follow their own rule.
+    pub braces_single_statement_loops: LoopBraces,
+    /// A lambda whose body is one statement: keep its braces, or make it an expression lambda.
+    pub lambda_single_statement: LambdaBody,
     /// Where the body of a control statement without braces sits: with the condition or below it.
     pub placement_single_statement: BodyPlacement,
     /// A method whose body is one statement: on the signature's line, or always below it.
@@ -293,6 +327,7 @@ impl Default for FormatStyle {
             blank_lines_before_member: 0,
             blank_lines_after_class_header: 0,
             blank_lines_after_static_fields: 0,
+            blank_lines_around_injected_fields: 0,
 
             brace_type: BraceStyle::Preserve,
             brace_method: BraceStyle::Preserve,
@@ -300,6 +335,8 @@ impl Default for FormatStyle {
             brace_continuation: BraceStyle::Preserve,
             force_braces: false,
             braces_single_statement: BodyBraces::Preserve,
+            braces_single_statement_loops: LoopBraces::AsIf,
+            lambda_single_statement: LambdaBody::Preserve,
             placement_single_statement: BodyPlacement::Preserve,
             method_single_statement: MethodBody::Preserve,
 
@@ -422,6 +459,22 @@ impl FormatStyle {
         }
     }
 
+    /// What the braces of a one-statement body introduced by `keyword` should be: `for` / `while`
+    /// follow `braces_single_statement_loops` when it has a rule of its own, everything else (and
+    /// loops by default) the `if` setting.
+    pub fn braces_for(&self, keyword: &str) -> BodyBraces {
+        let conditional = self.single_statement_braces();
+        if !matches!(keyword, "for" | "while") {
+            return conditional;
+        }
+        match self.braces_single_statement_loops {
+            LoopBraces::AsIf => conditional,
+            LoopBraces::Preserve => BodyBraces::Preserve,
+            LoopBraces::Add => BodyBraces::Add,
+            LoopBraces::Remove => BodyBraces::Remove,
+        }
+    }
+
     /// One indent level as text.
     pub fn indent_unit(&self) -> String {
         if self.use_tabs { "\t".to_string() } else { " ".repeat(self.indent_width.max(1)) }
@@ -463,6 +516,16 @@ mod tests {
         assert_eq!(style.indent_width, 4);
         assert_eq!(style.brace_type, BraceStyle::Preserve);
         assert!(style.use_tabs);
+    }
+
+    #[test]
+    fn loops_follow_the_if_setting_until_they_have_their_own() {
+        let style = FormatStyle { braces_single_statement: BodyBraces::Remove, ..FormatStyle::default() };
+        assert_eq!(style.braces_for("if"), BodyBraces::Remove);
+        assert_eq!(style.braces_for("for"), BodyBraces::Remove);
+        let style = FormatStyle { braces_single_statement_loops: LoopBraces::Add, ..style };
+        assert_eq!(style.braces_for("else"), BodyBraces::Remove);
+        assert_eq!(style.braces_for("while"), BodyBraces::Add);
     }
 
     #[test]

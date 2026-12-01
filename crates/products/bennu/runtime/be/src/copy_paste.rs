@@ -163,9 +163,31 @@ fn bennu_paste_files(_ctx: &BennuState, args: PasteArgs) -> Result<PasteResult, 
         .then(|| args.new_name.trim().to_string());
 
     let mut out = PasteResult::default();
+    // The Java written, to hand the index before answering — see below.
+    let mut pasted: Vec<(String, Option<String>)> = Vec::new();
+    let result = paste_each(&args, &target_dir, &package, rename.as_deref(), &mut out, &mut pasted);
+    // The index learns of the copies NOW, as it does of a delete: otherwise a pasted class is in the
+    // tree and nowhere else — no completion, no import, no usages — until the file watcher catches up,
+    // and only if it is running. What was written before a failure is indexed too: it is on disk.
+    if !pasted.is_empty() {
+        crate::index_service::IndexService::global().patch_files(&pasted);
+    }
+    result.map(|()| out)
+}
+
+/// The per-file loop of [`bennu_paste_files`]: writes each source into `target_dir`, recording what
+/// it wrote in `out` and the Java text in `pasted`. Stops at the first failure.
+fn paste_each(
+    args: &PasteArgs,
+    target_dir: &Path,
+    package: &str,
+    rename: Option<&str>,
+    out: &mut PasteResult,
+    pasted: &mut Vec<(String, Option<String>)>,
+) -> Result<(), String> {
     for source in &args.sources {
         let source = PathBuf::from(source);
-        let name = rename.clone().unwrap_or_else(|| {
+        let name = rename.map(str::to_string).unwrap_or_else(|| {
             source.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
         });
         if name.is_empty() || name.contains('/') || name.contains('\\') {
@@ -178,17 +200,18 @@ fn bennu_paste_files(_ctx: &BennuState, args: PasteArgs) -> Result<PasteResult, 
 
         let java = source.extension().is_some_and(|e| e.eq_ignore_ascii_case("java"));
         if java {
-            let (text, imports) = java_copy(&args.root, &source, &name, &package)?;
-            std::fs::write(&landing, text)
+            let (text, imports) = java_copy(&args.root, &source, &name, package)?;
+            std::fs::write(&landing, &text)
                 .map_err(|e| format!("could not write {}: {e}", slash(&landing)))?;
             out.imports_added.extend(imports);
+            pasted.push((slash(&landing), Some(text)));
         } else {
             std::fs::copy(&source, &landing)
                 .map_err(|e| format!("could not copy to {}: {e}", slash(&landing)))?;
         }
         out.written.push(slash(&landing));
     }
-    Ok(out)
+    Ok(())
 }
 
 /// The text of a copied Java file, and the imports that had to be added for it to still resolve.

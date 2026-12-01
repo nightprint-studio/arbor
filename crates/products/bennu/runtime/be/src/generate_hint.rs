@@ -70,6 +70,7 @@ fn bennu_generate_hint(
         args.offset,
         bennu_complete::prelude::MatchCase::from_flag(args.case_sensitive),
         typed,
+        &crate::templates_facts::java_style_of_file(&args.file),
     );
     // The statement-level rules (the caught exception's name, the next `case`) are the user's to
     // switch off, as one setting — Settings → Completion → Ghost text.
@@ -150,16 +151,25 @@ fn declaration_name_hint(
 }
 
 /// `name` (camelCase, as predicted) in the convention the project declared, or else in the one the
-/// file's names already follow; left as it is when neither says.
+/// file's names of the same kind follow — a field like the fields, a parameter like the parameters —
+/// or, when those do not say, the file's names as a whole; left as it is when nothing says.
+///
+/// A constant is not a variable: the file's variable names say nothing about it, and Java's own
+/// convention (`UPPER_SNAKE_CASE`) is the answer when the project declared none.
 fn spelled(name: String, context: &NameContext<'_>, declared: Option<Convention>) -> String {
-    Convention::for_variables(declared, context.declared_in_file.iter().copied())
-        .and_then(|convention| convention.render(&name))
-        .unwrap_or(name)
+    let convention = if context.kind == DeclarationKind::Constant {
+        Some(declared.filter(|c| !c.is_off()).unwrap_or(Convention::UpperSnake))
+    } else {
+        Convention::for_variables(declared, context.same_kind_in_file.iter().copied())
+            .or_else(|| Convention::prevailing(context.declared_in_file.iter().copied()))
+    };
+    convention.and_then(|convention| convention.render(&name)).unwrap_or(name)
 }
 
 fn target_of(kind: DeclarationKind) -> Target {
     match kind {
         DeclarationKind::Field => Target::Field,
+        DeclarationKind::Constant => Target::Constant,
         DeclarationKind::Local => Target::Local,
         DeclarationKind::Parameter => Target::Parameter,
     }
@@ -219,6 +229,17 @@ mod tests {
         assert_eq!(name_in(local, undeclared), "url_builder");
     }
 
+    /// Fields in snake case, parameters in camelCase (a framework's callback): a new field follows the fields.
+    #[test]
+    fn a_field_follows_the_fields_and_a_parameter_the_parameters() {
+        let src = "class A {\n    private final OrderRepository order_repository;\n    private final IdentityResolver identity_resolver;\n    \
+                   void on(String eventName, String eventType, String sourceSystem) {}\n    private final FilterConfigurator ";
+        assert_eq!(name_in(src, undeclared), "filter_configurator");
+        let param = "class A {\n    private final OrderRepository order_repository;\n    \
+                     void on(String eventName, String eventType) {}\n    void g(FilterConfigurator ";
+        assert_eq!(name_in(param, undeclared), "filterConfigurator");
+    }
+
     #[test]
     fn a_camel_case_file_or_one_that_says_nothing_keeps_camel_case() {
         assert_eq!(name_in("class A { IdentityResolver identityResolver; FilterConfigurator ", undeclared), "filterConfigurator");
@@ -230,6 +251,29 @@ mod tests {
     fn a_declared_convention_wins_over_the_files_names() {
         let src = "class A { IdentityResolver identity_resolver; FilterConfigurator ";
         assert_eq!(name_in(src, |_| Some(Convention::Camel)), "filterConfigurator");
+    }
+
+    /// `static final` is a constant: Java writes it in capitals unless the project declared otherwise,
+    /// whatever case the file's variables are in.
+    #[test]
+    fn a_constant_is_spelled_as_a_constant() {
+        assert_eq!(name_in("class A { private static final Logger ", undeclared), "LOGGER");
+        assert_eq!(name_in("class A { Order my_order; static final OrderRepository ", undeclared), "ORDER_REPOSITORY");
+        assert_eq!(name_in("interface I { RetryPolicy ", undeclared), "RETRY_POLICY");
+        let constants_camel = |target: Target| (target == Target::Constant).then_some(Convention::Camel);
+        assert_eq!(name_in("class A { static final Logger ", constants_camel), "logger");
+        // Only `static` or only `final` is still a field.
+        assert_eq!(name_in("class A { private final Logger ", undeclared), "logger");
+    }
+
+    #[test]
+    fn a_constant_s_name_can_be_typed_in_capitals() {
+        let src = "class A { private static final Logger LO";
+        let hint = declaration_name_hint(src, src.len(), false, undeclared).expect("a hint");
+        assert_eq!(hint.insert, "LOGGER");
+        assert_eq!(hint.preview, "GGER");
+        // A capital after a field's type is still a type being written.
+        assert!(declaration_name_hint("class A { private Logger Lo", 27, false, undeclared).is_none());
     }
 
     #[test]

@@ -33,6 +33,9 @@
     labelTone?: 'secondary' | 'muted';
     /** Fired with the new value on user interaction. */
     onchange?: (value: boolean) => void;
+    /** `-1` takes the box out of the Tab order — for a list driven from a field that keeps the focus (a
+     *  filter whose arrows move a cursor and whose Space ticks), where Tab should not stop on every row. */
+    tabindex?: number;
   }
 
   let {
@@ -47,6 +50,7 @@
     labelSize = 'sm',
     labelTone = 'secondary',
     onchange,
+    tabindex,
   }: Props = $props();
 
   let el = $state<HTMLInputElement | null>(null);
@@ -72,6 +76,7 @@
     type="checkbox"
     bind:checked
     {disabled}
+    {tabindex}
     aria-label={ariaLabel ?? label}
     onchange={() => onchange?.(checked)}
   />

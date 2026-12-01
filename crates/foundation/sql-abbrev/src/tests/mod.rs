@@ -10,6 +10,7 @@ mod context;
 mod expansion;
 mod fixture;
 mod parsing;
+mod querying;
 mod refusal;
 mod rendering;
 mod shaping;

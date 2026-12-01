@@ -26,7 +26,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::statement::{
-    ColumnChange, ColumnRef, InsertRow, Join, Predicate, Statement, TableRef, Value,
+    ColumnChange, ColumnRef, HavingCondition, InsertRow, Join, OrderKey, OrderTarget, Predicate, SelectExpr,
+    SelectItem, Statement, TableRef, Value,
 };
 use crate::syntax::ChangeKind;
 
@@ -147,9 +148,10 @@ impl RenderStyle {
 /// Render a statement as one line of SQL.
 pub fn render(statement: &Statement, style: &RenderStyle) -> String {
     let mut sql = match statement {
-        Statement::Select { tables, joins, columns, predicates } => {
-            select(tables, joins, columns, predicates, style)
-        }
+        Statement::Select { tables, joins, columns, predicates, group_by, having, order_by, limit } => select(
+            &SelectParts { tables, joins, columns, predicates, group_by, having, order_by, limit: *limit },
+            style,
+        ),
         Statement::Insert { table, columns, rows } => insert(table, columns, rows, style),
         Statement::Update { table, assignments, predicates } => {
             let sets = assignments
@@ -266,35 +268,113 @@ fn alter(table: &str, changes: &[ColumnChange], style: &RenderStyle) -> String {
         .join("\n")
 }
 
-fn select(
-    tables: &[TableRef],
-    joins: &[Join],
-    columns: &[ColumnRef],
-    predicates: &[Predicate],
-    style: &RenderStyle,
-) -> String {
-    let list = if columns.is_empty() {
+/// The pieces of a `SELECT`, borrowed from the statement.
+struct SelectParts<'s> {
+    tables: &'s [TableRef],
+    joins: &'s [Join],
+    columns: &'s [SelectItem],
+    predicates: &'s [Predicate],
+    group_by: &'s [ColumnRef],
+    having: &'s [HavingCondition],
+    order_by: &'s [OrderKey],
+    limit: Option<u64>,
+}
+
+impl RenderStyle {
+    /// What one entry of a select list computes — `c.nome`, `COUNT(*)`, `SUM(DISTINCT o.importo)`.
+    fn expr(&self, expr: &SelectExpr) -> String {
+        match expr {
+            SelectExpr::Column { column } => self.column(column),
+            SelectExpr::Aggregate { func, column, distinct } => {
+                let arg = column.as_ref().map_or_else(|| "*".to_string(), |c| self.column(c));
+                let distinct = if *distinct { format!("{} ", self.kw("DISTINCT")) } else { String::new() };
+                format!("{}({distinct}{arg})", self.kw(func.keyword()))
+            }
+        }
+    }
+
+    fn item(&self, item: &SelectItem) -> String {
+        match &item.alias {
+            Some(alias) => format!("{} {} {}", self.expr(&item.expr), self.kw("AS"), self.id(alias)),
+            None => self.expr(&item.expr),
+        }
+    }
+
+    fn and(&self) -> String {
+        format!(" {} ", self.kw("AND"))
+    }
+}
+
+fn select(parts: &SelectParts<'_>, style: &RenderStyle) -> String {
+    let list = if parts.columns.is_empty() {
         "*".to_string()
     } else {
-        columns.iter().map(|c| style.column(c)).collect::<Vec<_>>().join(", ")
+        parts.columns.iter().map(|c| style.item(c)).collect::<Vec<_>>().join(", ")
     };
+    let tables = parts.tables;
     let mut sql = format!("{} {} {} {}", style.kw("SELECT"), list, style.kw("FROM"), style.table(&tables[0]));
-    for join in joins {
-        let on = join
+    for join in parts.joins {
+        let mut on: Vec<String> = join
             .on
             .iter()
-            .map(|c| format!("{} = {}", style.column(&c.left), style.column(&c.right)))
-            .collect::<Vec<_>>()
-            .join(&format!(" {} ", style.kw("AND")));
+            .map(|c| format!("{} {} {}", style.column(&c.left), style.kw(c.op.sql()), style.column(&c.right)))
+            .collect();
+        if !join.filters.is_empty() {
+            on.push(style.predicates(&join.filters));
+        }
         sql.push_str(&format!(
-            " {} {} {} {on}",
-            style.kw("JOIN"),
+            " {} {} {} {}",
+            style.kw(join.kind.keyword()),
             style.table(&tables[join.table]),
-            style.kw("ON")
+            style.kw("ON"),
+            on.join(&style.and())
         ));
     }
-    if !predicates.is_empty() {
-        sql.push_str(&format!(" {} {}", style.kw("WHERE"), style.predicates(predicates)));
+    if !parts.predicates.is_empty() {
+        sql.push_str(&format!(" {} {}", style.kw("WHERE"), style.predicates(parts.predicates)));
+    }
+    if !parts.group_by.is_empty() {
+        let keys = parts.group_by.iter().map(|c| style.column(c)).collect::<Vec<_>>().join(", ");
+        sql.push_str(&format!(" {} {keys}", style.kw("GROUP BY")));
+    }
+    if !parts.having.is_empty() {
+        // The aggregate itself, not its alias: `HAVING n > 5` is refused by both engines Arbor targets.
+        let conditions = parts
+            .having
+            .iter()
+            .map(|h| {
+                let kind = h.item.kind();
+                let value = if h.value.needs_quotes(kind) {
+                    let q = style.quote;
+                    format!("{q}{}{q}", h.value.text().replace(q, &format!("{q}{q}")))
+                } else {
+                    h.value.text().to_string()
+                };
+                format!("{} {} {value}", style.expr(&h.item.expr), style.kw(h.op.sql()))
+            })
+            .collect::<Vec<_>>()
+            .join(&style.and());
+        sql.push_str(&format!(" {} {conditions}", style.kw("HAVING")));
+    }
+    if !parts.order_by.is_empty() {
+        let keys = parts
+            .order_by
+            .iter()
+            .map(|k| {
+                let target = match &k.target {
+                    OrderTarget::Column { column } => style.column(column),
+                    OrderTarget::Alias { alias } => style.id(alias),
+                };
+                if k.descending { format!("{target} {}", style.kw("DESC")) } else { target }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        sql.push_str(&format!(" {} {keys}", style.kw("ORDER BY")));
+    }
+    if let Some(n) = parts.limit {
+        // The standard spelling, which PostgreSQL and Oracle 12c+ both accept — so it needs no
+        // dialect, unlike `LIMIT` (PostgreSQL only) or `ROWNUM` (old Oracle only).
+        sql.push_str(&format!(" {} {n} {}", style.kw("FETCH FIRST"), style.kw("ROWS ONLY")));
     }
     sql
 }

@@ -58,6 +58,8 @@ mod flc_lambda;
 mod flc_ngram;
 mod flc_chain_next;
 mod commands;
+mod code_lookup;
+mod bulk_edit;
 mod commands_admin;
 mod commands_files;
 mod commands_library;
@@ -122,6 +124,7 @@ mod assistant;
 mod live;
 // What the Run console printed, kept (bounded) so the assistant can read the user's own runs.
 mod run_console;
+mod run_ready;
 // Deleting project files, and taking it back — the two halves of one operation, built on
 // the history that makes the second half possible.
 mod file_ops;
@@ -528,6 +531,9 @@ mod refactor;
 // Extract interface — the dialog's model (methods, source root, packages) and its plan. The transform
 // is `bennu-refactor`; this is the project knowledge it cannot have.
 mod extract_interface;
+// The project's Java packages, empty folders too (`bennu_project_packages`) — what every "where does
+// the generated type go" field offers.
+mod packages;
 // The Spring beans an **allowlisted** dependency declares (`bennu_library_beans`): its jar's classes
 // decoded for their annotations, grouped by artifact. Display only — a bean declared in a jar is a
 // declaration Spring may or may not act on, so nothing here feeds resolution or a diagnostic.
@@ -661,6 +667,12 @@ fn main() {
     // running out does not announce itself as "too many open files" anywhere the user looks. See
     // `fd_limit`.
     fd_limit::raise_open_file_limit();
+
+    // The inflected-form dictionaries behind short commands and questions about the manual: a few hundred
+    // milliseconds to build, on a thread of their own, so the first command typed does not wait for them.
+    bennu_commands::prelude::warm_up_lexicon();
+    // The learned classifier of what kind of request a command is: trained once, off the start-up path.
+    std::thread::spawn(bennu_commands::prelude::warm_up_intents);
 
     // Isolated copies an assistant conversation left behind (a crash, a deleted conversation, a stale one).
     assistant::sweep_worktrees_in_background();

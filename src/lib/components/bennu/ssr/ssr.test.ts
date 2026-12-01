@@ -3,7 +3,7 @@ import { diffLines, hunksOf, changeCounts } from './ssr-diff';
 import { byteToIndex, contextAround, hunkFor } from './ssr-context';
 import {
   formatElapsed, groupByFile, hasInClause, insertVariable, nextHoleName, parentOf, queryDiagnostics, relativeTo,
-  replacementDiagnostics, stepIndex, summary, withScope,
+  replacementDiagnostics, stepIndex, summary, withOpenFile, withScope,
 } from './ssr-model';
 import type { SsrExplained } from '$lib/ipc/bennu/ssr';
 
@@ -29,6 +29,13 @@ describe('scope', () => {
     expect(relativeTo('/p/app/', '/p/app')).toBe('');
     expect(parentOf('core/src/A.java')).toBe('core/src');
     expect(parentOf('A.java')).toBe('');
+  });
+
+  it("puts the open file in a command's `in @file` / `in @package`", () => {
+    expect(withOpenFile('x\nin @file', 'C:/p', 'C:/p/src/it/A.java')).toBe('x\nin src/it/A.java');
+    expect(withOpenFile('x\nin @package', 'C:/p', 'C:/p/src/it/A.java')).toBe('x\nin src/it');
+    expect(withOpenFile('x\nin @file', 'C:/p', null)).toBe('x');
+    expect(withOpenFile('x\nin *Service.java', 'C:/p', null)).toBe('x\nin *Service.java');
   });
 });
 

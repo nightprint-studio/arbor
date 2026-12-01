@@ -111,11 +111,14 @@
     onClose();
   }
 
+  /** Enter in the name field creates; Ctrl/Cmd+Enter does from anywhere. A bare Enter on a Select
+   *  is that Select's — it opens or picks — and must not submit with the value it is about to change. */
   function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      void submit();
-    }
+    if (e.key !== 'Enter') return;
+    const inField = (e.target as HTMLElement | null)?.matches('input:not([type=checkbox]):not([type=radio])') ?? false;
+    if (!(e.ctrlKey || e.metaKey) && !inField) return;
+    e.preventDefault();
+    void submit();
   }
 </script>
 

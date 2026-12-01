@@ -10,7 +10,7 @@
 
 use crate::span::{Slot, Span};
 use crate::syntax::{
-    Block, ChainLink, ChangeItem, ChangeKind, ColItem, Parsed, PredItem, RawValue, SyntaxError,
+    Block, CallItem, ChainLink, ChangeItem, ChangeKind, ColItem, OrderItem, Parsed, PredItem, RawValue, SyntaxError,
 };
 
 /// Parse an abbreviation. Always succeeds; look at [`Parsed::error`].
@@ -38,6 +38,9 @@ pub fn parse(input: &str) -> Parsed {
             changes: Vec::new(),
             cols: None,
             preds: None,
+            order: Vec::new(),
+            caret: None,
+            limit: None,
             mult: None,
             template: None,
             error,
@@ -46,7 +49,7 @@ pub fn parse(input: &str) -> Parsed {
 
     sc.skip_ws();
     let table = sc.read_name();
-    let chain = sc.read_chain();
+    let chain = sc.read_chain(&mut error);
     // Before the brackets: `+`/`~` bind to the table, and reading them here is
     // what keeps `~` unambiguous — inside `[...]` it is the LIKE operator, and the
     // two never meet because this loop has already stopped by then.
@@ -56,6 +59,11 @@ pub fn parse(input: &str) -> Parsed {
     let cols = (sc.peek() == Some('(')).then(|| sc.read_block(')', &mut error, Scanner::read_col_item));
     sc.skip_ws();
     let preds = (sc.peek() == Some('[')).then(|| sc.read_block(']', &mut error, Scanner::read_pred_item));
+    sc.skip_ws();
+    let caret = (sc.peek() == Some('^')).then_some(sc.pos);
+    let order = if caret.is_some() { sc.read_order() } else { Vec::new() };
+    sc.skip_ws();
+    let limit = sc.eat('!').then(|| sc.read_digits());
     sc.skip_ws();
     let mult = sc.eat('*').then(|| sc.read_digits());
     sc.skip_ws();
@@ -72,13 +80,38 @@ pub fn parse(input: &str) -> Parsed {
         // is *also* unclosed — and "you left a string open" is the fact that
         // explains both.
         error = unterminated_string(&preds, &cols)
+            .or_else(|| unterminated_join_string(&chain))
             .or_else(|| unterminated_template_string(&template))
+            .or_else(|| unterminated_join(&chain))
+            .or_else(|| unterminated_call(&cols))
             .or_else(|| unterminated(&cols, '('))
             .or_else(|| unterminated(&preds, '['))
             .or_else(|| unterminated(&template, '{'));
     }
 
-    Parsed { verb, hash, table, chain, changes, cols, preds, mult, template, error }
+    Parsed { verb, hash, table, chain, changes, cols, preds, order, caret, limit, mult, template, error }
+}
+
+/// A join's `@[…]` left open.
+fn unterminated_join(chain: &[ChainLink]) -> Option<SyntaxError> {
+    chain.iter().find_map(|link| unterminated(&link.on, '['))
+}
+
+/// A quoted value left open inside a join's `@[…]`.
+fn unterminated_join_string(chain: &[ChainLink]) -> Option<SyntaxError> {
+    chain
+        .iter()
+        .flat_map(|link| link.on.iter().flat_map(|b| b.items.iter()))
+        .find(|i| i.value.quoted && !i.value.terminated)
+        .map(|i| SyntaxError { at: i.value.slot.span.start, message: "a quoted value is never closed".to_string() })
+}
+
+/// An aggregate whose `)` was never typed: `count(*`.
+fn unterminated_call(cols: &Option<Block<ColItem>>) -> Option<SyntaxError> {
+    cols.iter().flat_map(|b| b.items.iter()).find_map(|item| {
+        let call = item.call.as_ref()?;
+        (!call.closed).then(|| SyntaxError { at: item.name.span.start, message: format!("`{}(` is never closed", item.name.text) })
+    })
 }
 
 fn unterminated<T>(block: &Option<Block<T>>, open: char) -> Option<SyntaxError> {
@@ -193,7 +226,7 @@ impl<'a> Scanner<'a> {
         self.slice(start)
     }
 
-    fn read_chain(&mut self) -> Vec<ChainLink> {
+    fn read_chain(&mut self, error: &mut Option<SyntaxError>) -> Vec<ChainLink> {
         let mut links = Vec::new();
         loop {
             self.skip_ws();
@@ -202,6 +235,7 @@ impl<'a> Scanner<'a> {
             }
             let arrow = self.pos;
             self.bump();
+            let left = self.eat('?');
             self.skip_ws();
             let table = self.read_name();
             self.skip_ws();
@@ -209,7 +243,38 @@ impl<'a> Scanner<'a> {
                 self.skip_ws();
                 self.read_name()
             });
-            links.push(ChainLink { arrow, table, column });
+            self.skip_ws();
+            let on = if self.eat('@') {
+                self.skip_ws();
+                if self.peek() == Some('[') {
+                    Some(self.read_block(']', error, Scanner::read_pred_item))
+                } else {
+                    if error.is_none() {
+                        *error = Some(self.unexpected("expected `[` after `@` — the join's conditions go in `@[...]`"));
+                    }
+                    None
+                }
+            } else {
+                None
+            };
+            links.push(ChainLink { arrow, left, table, column, on });
+        }
+    }
+
+    /// `^a,-b` — the order list. A `-` before a name sorts it descending.
+    fn read_order(&mut self) -> Vec<OrderItem> {
+        self.bump(); // the `^`
+        let mut items = Vec::new();
+        loop {
+            self.skip_ws();
+            let descending = self.eat('-');
+            self.skip_ws();
+            let name = self.read_qualified();
+            items.push(OrderItem { name, descending });
+            self.skip_ws();
+            if !self.eat(',') {
+                return items;
+            }
         }
     }
 
@@ -301,13 +366,46 @@ impl<'a> Scanner<'a> {
         self.skip_ws();
         let name = self.read_qualified();
         self.skip_ws();
-        if self.peek() != Some('=') {
-            return ColItem { name, eq: None, value: None };
+        // `count(` — a name directly followed by `(` is a call, never a column.
+        let call = (!name.is_blank() && self.peek() == Some('(')).then(|| self.read_call());
+        self.skip_ws();
+        let alias = self.eat(':').then(|| {
+            self.skip_ws();
+            self.read_name()
+        });
+        self.skip_ws();
+        if call.is_some() || alias.is_some() || self.peek() != Some('=') {
+            return ColItem { name, call, alias, eq: None, value: None };
         }
         let eq = self.pos;
         self.bump();
         let value = self.read_value(&[',', ')']);
-        ColItem { name, eq: Some(eq), value: Some(value) }
+        ColItem { name, call: None, alias: None, eq: Some(eq), value: Some(value) }
+    }
+
+    /// The `( … )` of an aggregate: `*`, a column, or `distinct column`.
+    fn read_call(&mut self) -> CallItem {
+        self.bump(); // the `(`
+        self.skip_ws();
+        let mut distinct = false;
+        let save = self.pos;
+        let word = self.read_name();
+        if word.text.eq_ignore_ascii_case("distinct") && matches!(self.peek(), Some(c) if c.is_whitespace()) {
+            distinct = true;
+            self.skip_ws();
+        } else {
+            self.pos = save;
+        }
+        let start = self.pos;
+        if !self.eat('*') {
+            while matches!(self.peek(), Some(c) if is_name_char(c) || c == '.') {
+                self.bump();
+            }
+        }
+        let arg = self.slice(start);
+        self.skip_ws();
+        let closed = self.eat(')');
+        CallItem { arg, distinct, closed }
     }
 
     fn read_pred_item(&mut self) -> PredItem {

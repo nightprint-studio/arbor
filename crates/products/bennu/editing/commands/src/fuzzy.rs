@@ -7,26 +7,9 @@ use std::collections::HashSet;
 use crate::decl::Decls;
 use crate::words::{self, subwords};
 
-/// Edit distance with adjacent swaps (`lsita` → `lista` is one).
+/// Edit distance with adjacent swaps (`lsita` → `lista` is one): `arbor-phrase`'s, the one every reader uses.
 pub fn distance(a: &str, b: &str) -> usize {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
-    for (i, row) in d.iter_mut().enumerate() {
-        row[0] = i;
-    }
-    for (j, cell) in d[0].iter_mut().enumerate() {
-        *cell = j;
-    }
-    for i in 1..=a.len() {
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
-            }
-        }
-    }
-    d[a.len()][b.len()]
+    arbor_phrase::prelude::distance(a, b)
 }
 
 #[derive(Debug, PartialEq)]
@@ -84,12 +67,68 @@ pub fn fuzzy(vocab: &HashSet<String>, w: &str) -> Fix {
     }
 }
 
+/// A word the project has in another form of the same word: `uomini` where a field is `uomo`, `children` where it is
+/// `child`, `fecero` where a method is `fare` — the lemmas of the dictionaries, irregular forms included, and through the
+/// real word a typo of the command's language was meant as. Asked once [`fuzzy`] has found nothing: it knows the
+/// project's words, this knows the languages'.
+pub fn by_lemma(decls: &Decls, w: &str) -> Option<String> {
+    let lx = arbor_phrase::prelude::lexicon();
+    // a word the project already has is not wrong in its form: no other form of it is the answer
+    if !lx.has_dictionary() || w.chars().count() < 3 || w.chars().any(|c| c.is_ascii_digit()) || vocabulary(decls).contains(w) {
+        return None;
+    }
+    let index = decls.caches.lemmas.get_or_init(|| lemma_index(vocabulary(decls)));
+    let said = std::iter::once(w.to_string()).chain(lx.correct(w));
+    let mut found: Vec<String> = Vec::new();
+    for word in said {
+        for lemma in lx.lemmas(&word) {
+            for v in index.get(&lemma).into_iter().flatten() {
+                if v != w && !found.contains(v) {
+                    found.push(v.clone());
+                }
+            }
+        }
+        if !found.is_empty() {
+            break;
+        }
+    }
+    // several forms of one word in the project (`uomo`, `uomini`) are one answer: the shortest, the lemma's own
+    found.sort_by_key(|v| (v.chars().count(), v.clone()));
+    found.into_iter().next()
+}
+
+fn lemma_index(vocab: &HashSet<String>) -> std::collections::HashMap<String, Vec<String>> {
+    let lx = arbor_phrase::prelude::lexicon();
+    let mut index: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    for v in vocab.iter().filter(|v| v.chars().count() >= 3 && v.chars().all(char::is_alphabetic)) {
+        for lemma in lx.lemmas(v) {
+            index.entry(lemma).or_default().push(v.clone());
+        }
+    }
+    index
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn vocab(ws: &[&str]) -> HashSet<String> {
         ws.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn another_form_of_a_project_word_is_that_word() {
+        let mut d = crate::decl::tests::sandbox();
+        d.add_source("Squadra.java", "package demo;
+public class Squadra { private String uomo; private String child; }");
+        // irregular forms, too far for an edit distance
+        assert_eq!(by_lemma(&d, "uomini").as_deref(), Some("uomo"));
+        assert_eq!(by_lemma(&d, "children").as_deref(), Some("child"));
+        // a typo of the irregular form, through the real word it was meant as
+        assert_eq!(by_lemma(&d, "uomnii").as_deref(), Some("uomo"));
+        // a word the project has, and one no form of which it has
+        assert_eq!(by_lemma(&d, "uomo"), None);
+        assert_eq!(by_lemma(&d, "cavalli"), None);
     }
 
     #[test]

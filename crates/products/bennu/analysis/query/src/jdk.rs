@@ -186,6 +186,11 @@ impl MemberIndex for JdkMemberIndex {
         guard.source.constant_value(binary_name, field)
     }
 
+    fn enum_values(&self, binary_name: &str) -> Vec<(String, Vec<String>)> {
+        let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        guard.source.enum_values(binary_name)
+    }
+
     fn package_exists(&self, package: &str) -> Option<bool> {
         if let Some(hit) = self.packages.read().unwrap_or_else(|p| p.into_inner()).get(package) {
             return *hit;

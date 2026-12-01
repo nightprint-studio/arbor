@@ -1047,7 +1047,7 @@ fn suggest_from_layers(args: FlcArgs) -> Result<Option<FlcReply>, String> {
     }
     // a block that follows from the class alone — the constructor of `public Order(`, over several lines. The editor's own closers
     // after the caret are overwritten by it, so it is asked before the rule below that turns text after the caret away
-    if let Some(d) = crate::flc_derived::suggest(&source, args.offset) {
+    if let Some(d) = crate::flc_derived::suggest(&source, args.offset, &crate::templates_facts::java_style_of_file(&args.file)) {
         return Ok(Some(FlcReply { text: d.text, confidence: d.confidence, origin: "derived".into() }));
     }
     // a method the class owes its supertypes, started by name — written out from the index, like the blocks above

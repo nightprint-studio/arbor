@@ -87,8 +87,10 @@ fn interface_getters(tokens: &[String]) -> Option<Outcome> {
     if !(getters && fields && (iface || convert)) {
         return None;
     }
-    // `getter e setter dei campi` is the generator of a class, not this
-    if has(tokens, SETTERS) {
+    // `getter e setter dei campi` is the generator of a class, not this. Asked strictly, without the
+    // one-letter tolerance: `getter` is one letter off `setter`, and read loosely every request for
+    // getters was refused as one for setters.
+    if tokens.iter().any(|w| SETTERS.iter().any(|c| *c == w || words::same(c, w))) {
         return None;
     }
     let with_default = said_not_negated(tokens, DEFAULT);

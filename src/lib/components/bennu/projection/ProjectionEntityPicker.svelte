@@ -8,12 +8,21 @@
   import Input from '$lib/components/shared/ui/Input.svelte';
   import Checkbox from '$lib/components/shared/ui/Checkbox.svelte';
   import EmptyState from '$lib/components/shared/ui/EmptyState.svelte';
+  import { listNav } from '$lib/components/shared/ui/list-nav';
   import type { ProjectionDraft } from './projection-draft.svelte';
 
   let { draft }: { draft: ProjectionDraft } = $props();
 
   const entities = $derived((draft.form?.entities ?? []).filter((e) => e.kind === 'entity'));
   const options = $derived(entities.map((e) => ({ value: e.fqcn, label: e.simple })));
+  let listEl = $state<HTMLElement | null>(null);
+  /** ↓ from the filter moves into what it filtered. */
+  function intoList(e: KeyboardEvent) {
+    if (e.key !== 'ArrowDown' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    const box = listEl?.querySelector<HTMLElement>('input[type=checkbox][tabindex="0"]');
+    if (box) { e.preventDefault(); box.focus(); }
+  }
+
   const properties = $derived.by(() => {
     const f = draft.filter.trim().toLowerCase();
     return (draft.entity?.properties ?? []).filter((p) => !f || p.path.toLowerCase().includes(f));
@@ -27,10 +36,17 @@
 
 <div class="ep-field">
   <span class="ep-label">Properties <span class="ep-dim">({draft.selected.size} selected)</span></span>
-  <Input value={draft.filter} placeholder="Filter…" clearable oninput={(v) => draft.setFilter(v)} onclear={() => draft.setFilter('')} />
+  <Input value={draft.filter} placeholder="Filter…" clearable oninput={(v) => draft.setFilter(v)} onclear={() => draft.setFilter('')} onkeydown={intoList} />
 </div>
 
-<div class="ep-list" role="group" aria-label="Entity properties">
+<!-- One Tab stop: ↑↓ walk the properties (↓ from the filter enters), Space ticks, Ctrl+A all. -->
+<div
+  class="ep-list"
+  role="group"
+  aria-label="Entity properties"
+  bind:this={listEl}
+  use:listNav={{ selector: 'input[type=checkbox]', roving: true, toggleAll: true, pageKeys: true }}
+>
   {#each properties as p (p.path)}
     <div class="ep-row" class:ep-child={p.path.includes('.')}>
       <Checkbox
