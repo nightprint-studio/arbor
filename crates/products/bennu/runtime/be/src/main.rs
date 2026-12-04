@@ -435,6 +435,7 @@ mod child;
 mod cargo_debug;
 mod debug_dap;
 mod debug_backend;
+mod debug_hotswap;
 mod debug;
 // Breakpoints in library source views (a `-sources.jar`, the JDK's `src.zip`): identified by the
 // view's top-level class, since the class index knows nothing a library file declares.

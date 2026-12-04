@@ -1652,7 +1652,7 @@ fn static_import_type(imports: &[bennu_java::prelude::Import], name: &str) -> Op
             // member is a simple name the resolver can look up. The import itself says what they are.
             .or_else(|| Self::static_import_type(&symbols.imports, name))?
         };
-        if resolver.is_project_type(&binary) {
+        if is_project_type_anywhere(resolver, &binary) {
             return None;
         }
         // Asked in this order on purpose. `is_project_type` wants the **project's** spelling of a
@@ -1840,10 +1840,9 @@ fn static_import_type(imports: &[bennu_java::prelude::Import], name: &str) -> Op
     /// Whether the project declares `binary` — the guard that keeps a *library* navigation from
     /// serving code the user wrote.
     pub fn owns_type(&self, binary: &str) -> bool {
-        use bennu_java::prelude::TypeResolver;
         self.resolver
             .as_ref()
-            .is_some_and(|r| r.is_project_type(binary))
+            .is_some_and(|r| is_project_type_anywhere(r.as_ref(), binary))
     }
 
     /// This provider's fully-resolving (project + JDK + dependency) resolver, type-erased and
@@ -4515,4 +4514,15 @@ mod proximity_tests {
         let file = "package it.acme;\nimport sun.misc.Unsafe;\nclass A {}\n";
         assert!(nearer(file, "sun.misc.Unsafe", "org.far.Unsafe"));
     }
+}
+
+/// Whether `binary` is a type of this project, in whichever module declares it.
+///
+/// Not the module-scoped answer the resolver gives while a file is being resolved: a class of a module the
+/// asking file's module does not depend on is hidden from it, and "hidden" read as "not mine" sent go-to to
+/// the library path, which serves a read-only copy of code the project owns. Asked outside any module, a
+/// project type is always the project's, so the jump lands on the real, editable file.
+fn is_project_type_anywhere(resolver: &dyn bennu_java::prelude::TypeResolver, binary: &str) -> bool {
+    let _anywhere = bennu_query::prelude::enter_module(None);
+    resolver.is_project_type(binary)
 }

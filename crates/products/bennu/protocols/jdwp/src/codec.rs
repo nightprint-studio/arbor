@@ -332,6 +332,12 @@ impl Writer {
         &self.data
     }
 
+    /// Bytes as they are, with no length in front: the caller wrote the length already.
+    pub fn raw(&mut self, v: &[u8]) -> &mut Self {
+        self.data.extend_from_slice(v);
+        self
+    }
+
     pub fn u8(&mut self, v: u8) -> &mut Self {
         self.data.push(v);
         self

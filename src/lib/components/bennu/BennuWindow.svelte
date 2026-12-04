@@ -2320,6 +2320,7 @@
       { id: 'maven',     title: 'Toggle Maven',     icon: 'Maven',       shortcut: buildToolKey === 'maven' ? 'Alt+8' : undefined, action: () => run(() => bennuUiStore.toggleRight('maven')), when: hasMaven },
       { id: 'http',      title: 'Toggle HTTP (.http requests)', icon: 'Send', action: () => run(() => bennuUiStore.toggleRight('http')), when: true },
       { id: 'http-run',  title: 'HTTP: Run the request at the cursor', icon: 'Play', shortcut: 'Ctrl+Enter', action: () => run(() => bennuHttp.requestRunAtCaret()), when: isHttpFile(projectStore.activeFilePath) },
+      { id: 'http-from-endpoint', title: 'HTTP: Write a request from a Spring endpoint', icon: 'Plus', action: () => run(() => bennuHttp.openImport()), when: isHttpFile(projectStore.activeFilePath) },
       { id: 'http-all',  title: 'HTTP: Run every request in this file', icon: 'Play', action: () => run(() => { const f = projectStore.activeFilePath; if (f) void bennuHttp.runAll(f, projectStore.sourceOf(f)); }), when: isHttpFile(projectStore.activeFilePath) },
       { id: 'http-new',  title: 'HTTP: New .http file', subtitle: 'requests.http at the project root, with a few requests to start from', icon: 'Send', action: () => run(() => void newHttpFile()), when: !!projectStore.project },
       { id: 'picus',     title: 'Toggle Database (Picus)', icon: 'Database', shortcut: 'Alt+D', action: () => run(() => bennuUiStore.toggleRight('picus')), when: javaTools && picusTools },

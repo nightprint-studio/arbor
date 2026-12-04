@@ -28,6 +28,7 @@ pub(crate) fn column(name: &str, data_type: &str) -> Column {
         primary_key: false,
         not_null: false,
         default_value: None,
+        identity: false,
     }
 }
 

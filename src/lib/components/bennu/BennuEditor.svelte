@@ -118,6 +118,12 @@
   import { bennuHttp, isHttpFile } from '$lib/stores/bennu/http.svelte';
   import { endpointsInFile, endpointToHttpText, requestLineOf } from './http/controller-calls';
   import { NEW_HTTP_FILE } from './http/http-lang';
+  import BennuEndpointPickerModal from './http/BennuEndpointPickerModal.svelte';
+  import { httpLenses, type HttpLens } from './http/http-lenses';
+  import { toCurl } from './http/http-curl';
+  import { setHttpViewOptions } from './http/http-decorations';
+  import { parseHttpBlocks } from './http/http-structure';
+  import { endpointsDetected } from '$lib/ipc/hirundo';
   import { createFileFromTemplate } from '$lib/ipc/bennu/templates';
   import type { DetectedEndpoint } from '$lib/types/hirundo';
   import { generatorsStore } from '$lib/stores/bennu/generators.svelte';
@@ -1541,7 +1547,9 @@
     // How many places use a declaration — the count above every member of a Java file. Muted,
     // because it is information you may happen to want rather than an offer: forty accented rows
     // above forty members would make the file unreadable.
-    | { kind: 'usages'; mark: UsageCount };
+    | { kind: 'usages'; mark: UsageCount }
+    // A row of a `.http` file: ▶ Run over a request, its last answer, the uses of a variable.
+    | { kind: 'http'; lens: HttpLens };
   let lenses: EditorLens[] = [];
 
   /** Push the current list, keyed by index — the key only has to identify a lens within the list the
@@ -1557,6 +1565,9 @@
             actionable: !!entry.lens.command,
             key,
           };
+        }
+        if (entry.kind === 'http') {
+          return { start: entry.lens.start, title: entry.lens.title, actionable: !!entry.lens.press, ...(entry.lens.tone ? { tone: entry.lens.tone } : {}), key };
         }
         if (entry.kind === 'script') {
           // The manager's own name, not a generic "Run": which of npm / yarn / pnpm / bun a
@@ -1614,7 +1625,8 @@
         !isPackageManifest(path) &&
         !isPomFile(path) &&
         !isJavaFileOf(path) &&
-        !isPatinaFileOf(path)
+        !isPatinaFileOf(path) &&
+        !isHttpFile(path)
       ) {
         pushLenses([]);
       }
@@ -1869,6 +1881,10 @@
       );
       return;
     }
+    if (entry.kind === 'http') {
+      pressHttpLens(entry.lens);
+      return;
+    }
     if (entry.kind === 'pom-version') {
       if (!editorComp) return;
       // The span is the text BETWEEN the tags, already trimmed — see `version_span` in the pom
@@ -2082,6 +2098,84 @@
       try { await navigator.clipboard.writeText(text); } catch { /* the toast says what to do */ }
       toastStore.show('requests.http already exists: the request is on your clipboard, paste it there.', 'info');
     }
+  }
+
+  /** The grey rows of a `.http` buffer: Run, the last answer, the uses of a variable. Rebuilt after a pause in typing and after each run. */
+  $effect(() => {
+    const path = activePath;
+    if (!path || !isHttpFile(path)) return;
+    const src = projectStore.sourceOf(path);
+    const history = bennuHttp.history;
+    void history.length; // a run adds an entry: that is what redraws the "last answer" row
+    const lastAnswer = (title: string) => {
+      const h = history.find((x) => x.file === path && x.name === title);
+      return h ? `${h.status ?? 'failed'}${h.time_ms != null ? ` · ${h.time_ms} ms` : ''}` : null;
+    };
+    const endpoints = httpEndpoints;
+    const h = bennuSettingsStore.http;
+    // The view options first: pushing the lenses is a transaction, and it is what redraws the text with them.
+    setHttpViewOptions({ tint: h.tint, urlColors: h.urlColors, resolvedUrl: h.resolvedUrl });
+    const show = { run: h.lensRun, curl: h.lensCurl, controller: h.lensController, usages: h.lensUsages, answer: h.lensAnswer };
+    const t = setTimeout(() => pushLenses(httpLenses(src, path, lastAnswer, endpoints, show).map((lens) => ({ kind: 'http' as const, lens }))), 250);
+    return () => clearTimeout(t);
+  });
+
+  /** The project's Spring endpoints, so a request can name the handler that answers it. */
+  let httpEndpoints = $state<DetectedEndpoint[]>([]);
+  $effect(() => {
+    const root = projectStore.project?.root;
+    if (!root || !httpFile) { httpEndpoints = []; return; }
+    let current = true;
+    void endpointsDetected(root).then((r) => { if (current) httpEndpoints = r; }).catch(() => { if (current) httpEndpoints = []; });
+    return () => { current = false; };
+  });
+
+  function pressHttpLens(lens: HttpLens) {
+    const press = lens.press;
+    if (!press || !activePath || !editorComp) return;
+    if (press.kind === 'endpoint') {
+      void openAt(press.file, press.line);
+      return;
+    }
+    if (press.kind === 'curl') {
+      const text = editorComp.getValue();
+      const block = parseHttpBlocks(text).find((b) => b.request === press.line);
+      if (!block) return;
+      void navigator.clipboard.writeText(toCurl(text, block)).then(
+        () => toastStore.show('Copied as cURL.', 'success'),
+        () => toastStore.show('The clipboard is not available.', 'error'),
+      );
+      return;
+    }
+    if (press.kind === 'run') {
+      void bennuHttp.run(activePath, editorComp.getValue(), press.line);
+      return;
+    }
+    // The uses of a variable: one is a jump, several fill the same popover Alt+F7 does.
+    if (press.hits.length === 1) {
+      void openAt(activePath, press.hits[0].line, press.hits[0].col);
+      return;
+    }
+    bennuRefactorStore.startUsages(editorComp.coordsAtByteOffset(press.at) ?? null, press.name);
+    bennuRefactorStore.setUsages(press.name, press.hits);
+  }
+
+  /** The picker's choice becomes a request at the end of the open `.http` file, caret on it. */
+  async function insertEndpointRequest(e: DetectedEndpoint) {
+    bennuHttp.closeImport();
+    const path = activePath;
+    if (!path || !editorComp || !httpFile) return;
+    const text = editorComp.getValue();
+    await bennuHttp.loadEnvs(path);
+    const needsBase = !bennuHttp.envs.some((env) => env.vars.includes('baseUrl')) && !/^\s*@baseUrl\s*=/m.test(text);
+    const request = endpointToHttpText(e);
+    const lead = text === '' || text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
+    const end = new TextEncoder().encode(text).length;
+    editorComp.replaceByteRange(end, end, lead + request);
+    const baseLine = '@baseUrl = http://localhost:8080\n\n';
+    if (needsBase) editorComp.replaceByteRange(0, 0, baseLine);
+    const before = (text + lead).split('\n').length - 1;
+    await openAt(path, before + requestLineOf(request) + (needsBase ? 2 : 0));
   }
 
   function showControllerMenu(call: DetectedEndpoint, event: MouseEvent) {
@@ -6144,6 +6238,24 @@
             <span class="ed-act-icon" style:color={TOOL_TINTS.preview}>{#if htmlPreviewing}<FileCode2 size={15} />{:else}<Eye size={15} />{/if}</span>
           </IconButton>
         {/if}
+        {#if httpFile}
+          <!-- A request from a Spring endpoint of the project, written into this file. On the file's own bar
+               because that is where the need comes up; the palette has the same verb. -->
+          <IconButton swell
+            tooltip="Write a request from a Spring endpoint"
+            size={26}
+            onclick={() => bennuHttp.openImport()}
+          >
+            <span class="ed-act-icon" style:color={TOOL_TINTS.wand}><FilePlus2 size={15} /></span>
+          </IconButton>
+          <IconButton swell
+            tooltip="Run the request at the caret (Ctrl+Enter)"
+            size={26}
+            onclick={() => runHttpAtCaret()}
+          >
+            <span class="ed-act-icon" style:color={TOOL_TINTS.validation}><Play size={15} /></span>
+          </IconButton>
+        {/if}
         {#if isSpringConfigTab}
           <!-- The keys, as the class that binds them. On the file itself, because that is where the
                question comes up — an entry in the right-click menu alone is one nobody finds. -->
@@ -6541,6 +6653,10 @@
       />
     </div>
   </Modal>
+{/if}
+
+{#if bennuHttp.importOpen && httpFile}
+  <BennuEndpointPickerModal onPick={(e) => void insertEndpointRequest(e)} onClose={() => { bennuHttp.closeImport(); editorComp?.focus(); }} />
 {/if}
 
 {#if htmlAsk}

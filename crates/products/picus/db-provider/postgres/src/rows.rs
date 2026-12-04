@@ -85,6 +85,7 @@ pub fn collect(
                         primary_key: false,
                         not_null: false,
                         default_value: None,
+                        identity: false,
                     })
                     .collect();
                 numeric = (0..out.columns.len())

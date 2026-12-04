@@ -7,6 +7,7 @@
 
 pub use crate::contract::{
     Breakpoint, BreakpointStatus, BuildDiagnostic, BuildResult, PatinaBuildDiagnostic, PatinaBuildReport, PatinaBuildSchema, CapabilityHit, CapabilitySet,
+    HotswapChange, HotswapFailure, HotswapResult, HotswapStatus,
     ClassEntry, CompletionItem, DebugConfig, DebugDump, DebugPause, DebugStatus, DebugValue, ReturnedValue, StopDetail, StoppedThread,
     DeclarationTarget, Diagnostic, DocFormat, EncodingIssue, EnvVar, ExceptionBreakpoint, FileContents,
     FileDiagnostics, FileStamp, FileValidationStat, FindHit, FormAnalysis, StackFrame,

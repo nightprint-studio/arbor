@@ -299,7 +299,7 @@ impl FrameworkExtension for SpringExtension {
             crate::usages::property_usages(&units, &xml_files, &config_bindings);
         let model = SpringModel {
             metadata: build_metadata(scan.descriptors),
-            endpoints: crate::endpoints::endpoints(&units),
+            endpoints: crate::endpoints::endpoints_with(&units, &sources_by_class(scan.java)),
             injections: crate::beans::injection_points(&units),
             config_bindings,
             property_usages,
@@ -851,6 +851,24 @@ fn referenced_type_names(t: &crate::scan::TypeFacts) -> Vec<String> {
                 .collect::<Vec<_>>()
         })
         .collect()
+}
+
+/// Every Java file of the project by the name of the class it is named after, read only when asked.
+fn sources_by_class(java: &[ScannedFile]) -> impl Fn(&str) -> Vec<(String, String)> + '_ {
+    let mut by_stem: std::collections::HashMap<&str, Vec<&ScannedFile>> = Default::default();
+    for f in java {
+        if let Some(stem) = f.path.file_stem().and_then(|s| s.to_str()) {
+            by_stem.entry(stem).or_default().push(f);
+        }
+    }
+    move |name| {
+        by_stem
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(|f| (f.path.to_string_lossy().replace('\\', "/"), f.text.clone()))
+            .collect()
+    }
 }
 
 /// Scan the files matching `keep` that are not already among `units`.

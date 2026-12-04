@@ -134,6 +134,11 @@ fn overlap(a: &Endpoint, b: &Endpoint) -> bool {
 }
 
 /// What a handler says about its path variables, against what its path actually has.
+/// Whether part of the template is only known by name: `${property}`, or a constant as `<Api.BASE>`.
+fn unread(path: &str) -> bool {
+    path.contains("${") || path.contains('<')
+}
+
 fn path_variables(endpoint: &Endpoint) -> Vec<EndpointIssue> {
     let mut out = Vec::new();
     let bound: Vec<&str> = endpoint
@@ -146,8 +151,9 @@ fn path_variables(endpoint: &Endpoint) -> Vec<EndpointIssue> {
     // ── the certain one: an annotation naming a variable the path does not have ───────────
     for name in &bound {
         // A path built from a property placeholder (`@GetMapping("${api.base}/{id}")`) has a
-        // template this cannot resolve, so nothing is claimed about it in either direction.
-        if endpoint.path.contains("${") {
+        // template this cannot resolve, so nothing is claimed about it in either direction. Likewise a
+        // constant nothing here could read.
+        if unread(&endpoint.path) {
             break;
         }
         if endpoint.path_vars.iter().any(|v| v == name) {
@@ -191,7 +197,7 @@ fn path_variables(endpoint: &Endpoint) -> Vec<EndpointIssue> {
     // a handler that binds some of them and misses one — that is a misspelling, and it is the only
     // shape reported, because reporting the other would fire on every `/{version}/…` prefix in the
     // project.
-    if !bound.is_empty() && !endpoint.path.contains("${") {
+    if !bound.is_empty() && !unread(&endpoint.path) {
         for variable in &endpoint.path_vars {
             if bound.contains(&variable.as_str()) {
                 continue;

@@ -1967,6 +1967,57 @@ pub struct DebugValue {
     pub object: Option<String>,
 }
 
+/// One class whose compiled file is not the one the running program has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotswapChange {
+    /// `com.acme.Order`.
+    pub class: String,
+    /// The class file, for opening the source from the panel.
+    pub file: String,
+    /// `ready` (the VM will take it) · `blocked` (it will not — see `reasons`) · `on-load` (the VM has not
+    /// loaded it yet, or it is new: it starts from the new file with nothing to swap).
+    pub state: String,
+    /// Why a `blocked` class cannot be swapped, one sentence each. Empty otherwise.
+    #[serde(default)]
+    pub reasons: Vec<String>,
+}
+
+/// What a hot swap would do right now, for the debug console.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotswapStatus {
+    /// `jdwp` (swap through the debugger) · `tomcat-reload` (Tomcat started from Bennu with `reloadable` reloads
+    /// the context by itself) · `unavailable` (this session cannot swap — a native one, or a VM that cannot redefine).
+    pub mode: String,
+    /// Why `mode` is `unavailable`, or a note the panel shows beside the button. Empty when there is none.
+    #[serde(default)]
+    pub note: String,
+    /// Whether the VM can add a method to a loaded class (a new lambda is one).
+    #[serde(default)]
+    pub can_add_method: bool,
+    /// The classes whose file differs from the running program's.
+    #[serde(default)]
+    pub changes: Vec<HotswapChange>,
+}
+
+/// One class a swap was refused for, with the VM's own sentence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotswapFailure {
+    pub class: String,
+    pub reason: String,
+}
+
+/// What a swap did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotswapResult {
+    /// The classes the VM now runs the new code of.
+    #[serde(default)]
+    pub swapped: Vec<String>,
+    #[serde(default)]
+    pub failed: Vec<HotswapFailure>,
+    /// The status after the swap: what is still different.
+    pub status: HotswapStatus,
+}
+
 /// Where a debug session is, as a whole.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DebugStatus {

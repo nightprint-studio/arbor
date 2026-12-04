@@ -75,7 +75,9 @@ async fn read_relations_where(
                pg_get_expr(d.adbin, d.adrelid),
                -- A row on the `pk` side means this column is part of the key.
                (pk.attnum IS NOT NULL),
-               COALESCE(c.reltuples, -1)::bigint
+               COALESCE(c.reltuples, -1)::bigint,
+               -- `GENERATED … AS IDENTITY` leaves no default expression behind: this flag is the only trace of it.
+               (a.attidentity <> '')
           FROM pg_class c
           JOIN pg_namespace n ON n.oid = c.relnamespace
           JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
@@ -178,6 +180,7 @@ async fn read_relations_where(
             not_null: row.get(5),
             default_value: row.get(6),
             primary_key: row.get(7),
+            identity: row.get(9),
         };
 
         collected

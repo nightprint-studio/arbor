@@ -861,6 +861,7 @@ mod tests {
             primary_key: false,
             not_null: false,
             default_value: None,
+            identity: false,
         };
         let model = DmlModel {
             table: "CATALOGO_WIDGET".into(),
@@ -902,6 +903,7 @@ mod tests {
                 primary_key: true,
                 not_null: true,
                 default_value: None,
+                identity: false,
             }],
             rows: vec![],
             where_clause: None,

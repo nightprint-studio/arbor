@@ -110,6 +110,8 @@ import { withInnerLanguages } from './inner-lang/plugin';
 import { withCommentMarkers } from './comment-markers/plugin';
 import { httpParser } from './http/http-lang';
 import { httpCompletion } from './http/http-completion';
+import { httpEditing } from './http/http-decorations';
+import { httpHoverSource } from './http/http-hover';
 
 /** A CM-language descriptor: no tree-sitter parser, highlight from `cmExtension`.
  *  `fold` opts into the Lezer fold gutter (only for languages whose grammar carries
@@ -469,7 +471,11 @@ const javaWithSql: LanguageDescriptor = {
 };
 
 /** `.http` / `.rest`: the requests of IntelliJ's HTTP Client format, run through Hirundo's engine. */
-const httpLang: LanguageDescriptor = { ...streamLang('http', httpParser), intel: { completion: httpCompletion } };
+const httpLang: LanguageDescriptor = {
+  // Fold gutter on: the ranges come from `httpEditing`'s fold service (requests, headers, bodies), not from a grammar.
+  ...cmLang('http', [StreamLanguage.define(httpParser), httpEditing], true),
+  intel: { completion: httpCompletion, hover: httpHoverSource },
+};
 
 /** Resolve the editor language for a file path. Falls back to a plain (no-highlight,
  *  still editable) descriptor for unknown types.

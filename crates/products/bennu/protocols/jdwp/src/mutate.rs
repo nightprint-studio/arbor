@@ -30,6 +30,12 @@ pub struct Capabilities {
     pub can_pop_frames: bool,
     pub can_force_early_return: bool,
     pub can_get_instance_info: bool,
+    /// `RedefineClasses` exists: the body of a method can be swapped.
+    pub can_redefine_classes: bool,
+    /// A redefined class may gain a method (a stock HotSpot says no; a lambda is a method).
+    pub can_add_method: bool,
+    /// A redefined class may change in any other way too (fields, hierarchy) — only an enhanced VM says yes.
+    pub can_unrestrictedly_redefine: bool,
 }
 
 /// Decode the reply of `VirtualMachine.CapabilitiesNew`: up to 32 booleans, in the order the
@@ -41,7 +47,14 @@ pub fn decode_capabilities(data: &[u8]) -> Result<Capabilities> {
         flags.push(r.bool()?);
     }
     let at = |i: usize| flags.get(i).copied().unwrap_or(false);
-    Ok(Capabilities { can_pop_frames: at(10), can_force_early_return: at(20), can_get_instance_info: at(15) })
+    Ok(Capabilities {
+        can_pop_frames: at(10),
+        can_force_early_return: at(20),
+        can_get_instance_info: at(15),
+        can_redefine_classes: at(7),
+        can_add_method: at(8),
+        can_unrestrictedly_redefine: at(9),
+    })
 }
 
 /// `VirtualMachine.CapabilitiesNew`. A VM that does not implement it is treated as having none.
@@ -54,6 +67,15 @@ pub fn capabilities(client: &Client) -> Result<Capabilities> {
 }
 
 // ── commands ────────────────────────────────────────────────────────────────────
+
+/// `VirtualMachine.RedefineClasses` for one class: the VM replaces the class's code with `bytes`, a class file, in
+/// place — running frames keep the old code, new calls run the new. The VM accepts only what its capabilities
+/// allow (see [`Capabilities`]); anything else is refused whole, with a code [`crate::error::error_name`] names.
+pub fn redefine_class(client: &Client, class: Id, bytes: &[u8]) -> Result<()> {
+    let mut w = Writer::new(client.sizes());
+    w.i32(1).reference_type_id(class).i32(bytes.len() as i32).raw(bytes);
+    client.send(VIRTUAL_MACHINE, 18, w.into_bytes(), "VirtualMachine.RedefineClasses").map(|_| ())
+}
 
 /// `VirtualMachine.CreateString` — a `java.lang.String` in the VM, to pass as an argument.
 pub fn create_string(client: &Client, text: &str) -> Result<Id> {
@@ -265,6 +287,18 @@ pub fn typed_value(descriptor: &str, literal: &Literal) -> std::result::Result<T
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redefinition_capabilities_are_read_by_position() {
+        let mut flags = vec![0u8; 32];
+        flags[7] = 1; // canRedefineClasses
+        let caps = decode_capabilities(&flags).unwrap();
+        assert!(caps.can_redefine_classes && !caps.can_add_method && !caps.can_unrestrictedly_redefine);
+        flags[8] = 1;
+        flags[9] = 1;
+        let caps = decode_capabilities(&flags).unwrap();
+        assert!(caps.can_add_method && caps.can_unrestrictedly_redefine);
+    }
 
     #[test]
     fn capabilities_are_read_by_position_and_a_short_reply_means_no() {

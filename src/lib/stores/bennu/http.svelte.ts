@@ -67,6 +67,7 @@ function createBennuHttp() {
   let ready: Promise<void> | null = null;
   /** Bumped by the palette: the editor runs the request at its caret. */
   let runAtCaretTick = $state(0);
+  let importOpen = $state(false);
 
   const protectedEnv = $derived(envs.find((e) => e.name === env)?.protected ?? false);
 
@@ -151,6 +152,10 @@ function createBennuHttp() {
     get protectedEnv() { return protectedEnv; },
     get runAtCaretTick() { return runAtCaretTick; },
     requestRunAtCaret() { runAtCaretTick += 1; },
+    /** The "request from endpoint" picker, shown by the editor of the open `.http` file. */
+    get importOpen() { return importOpen; },
+    openImport() { importOpen = true; },
+    closeImport() { importOpen = false; },
     loadEnvs, refresh, run, runAll,
     selectEnv(next: string | null) {
       env = next;

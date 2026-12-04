@@ -13,6 +13,7 @@
   import { tooltip } from '$lib/actions/tooltip';
   import { bennuDebugStore } from '$lib/stores/bennu/debug.svelte';
   import { bennuUiStore } from '$lib/stores/bennu/ui.svelte';
+  import BennuHotswapButton from './BennuHotswapButton.svelte';
 
   const paused = $derived(bennuDebugStore.paused);
   const muted = $derived(bennuDebugStore.muted);
@@ -83,6 +84,8 @@
     <CircleDot size={13} />
   </button>
   <span class="dc-sep"></span>
+  <!-- Optional, and manual: the recompiled classes the VM will take, swapped on press. -->
+  {#if bennuDebugStore.engine === 'jvm'}<BennuHotswapButton />{/if}
   <!-- Detach, not stop. The program keeps running: a server you attached to in order to look
        at one request should not die because you finished looking. Stopping it is the ⏹ above. -->
   <button

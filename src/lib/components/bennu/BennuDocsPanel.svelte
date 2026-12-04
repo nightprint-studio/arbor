@@ -96,6 +96,7 @@
       { id: 'spring',           label: 'Beans & injection',         icon: Layers            },
       { id: 'spring-config',    label: 'Configuration',             icon: SlidersHorizontal },
       { id: 'spring-web',       label: 'Web & endpoints',           icon: Network           },
+      { id: 'http-files',       label: 'HTTP files',                icon: Network           },
       { id: 'spring-proxies',   label: 'Proxies & declarations',    icon: ShieldCheck       },
     ] },
     { id: 'mybatis-docs', label: 'MyBatis', icon: Database, items: [
@@ -226,6 +227,7 @@
   import Spring            from './docs/Spring.svelte';
   import SpringConfiguration from './docs/SpringConfiguration.svelte';
   import SpringWeb         from './docs/SpringWeb.svelte';
+  import HttpFiles         from './docs/HttpFiles.svelte';
   import SpringProxies     from './docs/SpringProxies.svelte';
   import Jpa               from './docs/Jpa.svelte';
   import FormAnalysis      from './docs/FormAnalysis.svelte';
@@ -333,6 +335,7 @@
     'spring':            Spring,
     'spring-config':     SpringConfiguration,
     'spring-web':        SpringWeb,
+    'http-files':        HttpFiles,
     'spring-proxies':    SpringProxies,
     'jpa':               Jpa,
     'forms':             FormAnalysis,

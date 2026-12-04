@@ -8,8 +8,8 @@ import type { DetectedEndpoint } from '$lib/types/hirundo';
 
 export const endpointsInFile = (root: string, file: string) => bennu<DetectedEndpoint[]>('endpoints_in_file', { root, file });
 
-/** `/orders/{id}` → `/orders/{{id}}`. */
-const template = (path: string) => path.replace(/\{([^}/]+)\}/g, '{{$1}}');
+/** `/orders/{id}` → `/orders/{{id}}`; a constant the index could not read, `<Api.BASE>`, becomes a variable too. */
+const template = (path: string) => path.replace(/\{([^}/]+)\}/g, '{{$1}}').replace(/<([\w$.]+)>/g, '{{$1}}');
 
 /**
  * The request as `.http` text. `baseUrl` is the address to start from when no environment gives one: it goes in

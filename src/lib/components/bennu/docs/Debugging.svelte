@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Debugging: starting a session and setting breakpoints, several sessions at once, Rust through a debug adapter and its
-   * formatters, where a breakpoint can go (library sources included) and what its dot says, the list, muting, and conditions with pass counts.
+   * formatters, where a breakpoint can go (library sources included) and what its dot says, the list, muting, and conditions with pass counts, and swapping recompiled classes into the running program.
    */
   import Callout from '$lib/components/shared/ui/Callout.svelte';
 </script>
@@ -177,6 +177,23 @@
 <h3>Stepping</h3>
 <p>
   <em>Step into</em> does not stop in a record's accessor (<code>id() {'{'} return id; {'}'}</code>): it steps out and goes on, the way it already passes through library code. A step can also read <strong>what the method it leaves returned</strong> — the last method that returned during the step — shown with the stop; it costs time on a step over heavy code, so it is asked for, not on by default, and needs a VM that supports it.
+</p>
+
+<h2>Swapping recompiled classes</h2>
+<p>
+  Edit a method, build, and the running program can take the new code without a restart. The <strong>⚡ hot swap</strong> button in the debug controls shows how many classes were recompiled since the session began; its menu lists them one by one, and a click on <em>Swap N classes now</em> hands the new bytes to the VM. Nothing happens until you press it.
+</p>
+<ul>
+  <li><strong>swap</strong> — only method bodies changed: the VM takes it. Calls already running finish on the old code; the next call runs the new.</li>
+  <li><strong>restart</strong> — the VM cannot take it, and the row says why: a method or field added or removed, a changed signature, modifier, superclass or interface. A new lambda counts as a new method. A stock JDK refuses all of these; the menu names the limit before you press anything.</li>
+  <li><strong>on load</strong> — a new class, or one the program has not loaded yet: it starts from the new file, there is nothing to swap.</li>
+</ul>
+<p>
+  The comparison is of the class files in the project's build folders (<code>target/classes</code>, <code>build/classes</code>) against what they held when the session started, moved forward by each swap. A rebuild that writes identical bytes changes nothing.
+</p>
+<h3>Tomcat, a jar, a JVM you attached to</h3>
+<p>
+  A <strong>Tomcat started by Bennu with reloading on</strong> reloads the application by itself when a class changes, so the button only reports and does not swap. Everything else — a jar launched from Bennu, a JVM you attached to — is treated as a plain remote JVM: swapping goes through the debugger. A session on a native program has nothing to swap.
 </p>
 
 <h2>Conditions, and stopping every Nth time</h2>

@@ -78,6 +78,7 @@ pub mod event;
 pub mod mutate;
 pub mod packet;
 pub mod prelude;
+pub mod redefine;
 
 #[doc(inline)]
 pub use crate::client::Client;

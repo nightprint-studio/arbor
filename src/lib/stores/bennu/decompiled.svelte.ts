@@ -25,6 +25,15 @@ function createDecompiledStore() {
   return {
     /** Record that `decompiledPath` is a decompiled view produced from `ctx`'s origin file. */
     register(decompiledPath: string, ctx: DecompiledCtx) {
+      // A go-to can resolve a class to a source the project itself owns (a sibling module, a class the
+      // index did not know yet). Registering it would make the editor treat it as a library view — read-only
+      // for as long as the window lives — so only paths outside the project, or the backend's own
+      // `/decompiled/` output, are tracked.
+      const p = decompiledPath.replace(/\\/g, '/');
+      if (!p.includes('/decompiled/') && !projectStore.isForeign(p)) {
+        tabs.delete(decompiledPath);
+        return;
+      }
       tabs.set(decompiledPath, ctx);
     },
     /** The download context for the tab at `path`, if it's a tracked decompiled view. */

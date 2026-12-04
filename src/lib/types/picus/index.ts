@@ -291,6 +291,8 @@ export interface Column {
   notNull?: boolean;
   /** Server-side default expression, when the column has one. */
   defaultValue?: string;
+  /** The server fills the column in itself and shows no default expression for it (`GENERATED … AS IDENTITY`). */
+  identity?: boolean;
 }
 
 /** A referential constraint, with what happens to the child rows on delete. */

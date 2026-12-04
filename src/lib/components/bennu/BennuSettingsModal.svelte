@@ -30,7 +30,7 @@
   import {
     Settings, Coffee, TextCursorInput, ListTree, Bug, FoldVertical, Braces, RotateCcw, Wand2,
     ServerCog, Monitor, Sparkles, Command, Terminal, Beaker, FileCode2, Save, Boxes, Workflow,
-    FileStack, CaseSensitive, SpellCheck, Mic, Brain, Ghost, MessageSquare, ShieldCheck, Wrench, Wallet, Ruler, Eye,
+    FileStack, CaseSensitive, SpellCheck, Mic, Brain, Ghost, MessageSquare, ShieldCheck, Wrench, Wallet, Ruler, Eye, Globe,
   } from 'lucide-svelte';
   // The marks of the languages and frameworks the tree names: their logos, drawn offline from objects.
   import javaIcon from '@iconify-icons/vscode-icons/file-type-java';
@@ -73,6 +73,7 @@
   import BennuSpellingSettings from './settings/BennuSpellingSettings.svelte';
   import BennuRustDebuggerSettings from './settings/BennuRustDebuggerSettings.svelte';
   import BennuSpringSettings from './settings/BennuSpringSettings.svelte';
+  import BennuHttpSettings from './settings/BennuHttpSettings.svelte';
   import BennuStrutsSettings from './settings/BennuStrutsSettings.svelte';
   import { projectStore } from '$lib/stores/bennu/project.svelte';
   import { bennuConfigStore } from '$lib/stores/bennu/config.svelte';
@@ -224,6 +225,7 @@
       // Always present, on every project kind: it is where a *missing* server is explained, and
       // hiding it on a Java project would hide the answer to "why does my `.rs` file have no go-to"
       // from exactly the polyglot repo that has one.
+      { id: 'http', label: 'HTTP files', icon: Globe },
       { id: 'languages', label: 'Language Servers', icon: ServerCog },
     ] },
   ]);
@@ -327,6 +329,8 @@
         <BennuRustDebuggerSettings />
       {:else if active === 'spring'}
         <BennuSpringSettings />
+      {:else if active === 'http'}
+        <BennuHttpSettings />
       {:else if active === 'struts'}
         <BennuStrutsSettings />
       {/if}

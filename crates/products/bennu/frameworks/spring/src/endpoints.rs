@@ -28,8 +28,17 @@ const MAPPINGS: &[(&str, &str)] = &[
     ("PatchMapping", "PATCH"),
 ];
 
-/// Every endpoint declared by the scan.
+/// The project's sources declaring a class of this simple name, as `(path, text)` — including the ones the
+/// Spring scan has no reason to parse, a constants class being the usual one.
+pub type ClassSources<'a> = dyn Fn(&str) -> Vec<(String, String)> + 'a;
+
+/// Every endpoint declared by the scan, constants read from the scanned units only.
 pub fn endpoints(units: &[JavaUnit]) -> Vec<Endpoint> {
+    endpoints_with(units, &|_| Vec::new())
+}
+
+/// [`endpoints`], the constants a path is written with read from anywhere in the project.
+pub fn endpoints_with(units: &[JavaUnit], sources: &ClassSources) -> Vec<Endpoint> {
     let mut out = Vec::new();
     for u in units {
         for t in &u.facts.types {
@@ -37,7 +46,7 @@ pub fn endpoints(units: &[JavaUnit]) -> Vec<Endpoint> {
                 continue;
             }
             let class_paths = mapping_of(t.annotations.as_slice(), &u.facts)
-                .map(|(a, _)| paths_of(a))
+                .map(|(a, _)| paths_of(a, u, units, sources))
                 .unwrap_or_default();
             let class_path = class_paths.first().cloned().unwrap_or_default();
 
@@ -51,7 +60,7 @@ pub fn endpoints(units: &[JavaUnit]) -> Vec<Endpoint> {
                 let consumes_raw = ann.pair("consumes").unwrap_or_default().to_string();
                 let produces = crate::media_types::resolve_known(&produces_raw);
                 let consumes = crate::media_types::resolve_known(&consumes_raw);
-                let mut paths = paths_of(ann);
+                let mut paths = paths_of(ann, u, units, sources);
                 if paths.is_empty() {
                     // A bare `@GetMapping` maps the class path itself.
                     paths.push(String::new());
@@ -156,16 +165,61 @@ fn params_of(m: &crate::scan::MethodFacts, facts: &JavaFacts) -> Vec<EndpointPar
 }
 
 /// The paths a mapping declares — `value` and `path` are aliases, and either may be an
-/// array.
-fn paths_of(ann: &AnnFacts) -> Vec<String> {
-    let mut out: Vec<String> = ann
-        .strings
-        .iter()
-        .filter(|s| s.element.is_empty() || s.element == "value" || s.element == "path")
-        .map(|s| s.value.clone())
-        .collect();
+/// array. Written as an expression (`BASE_PATH + "authorization"`), they are evaluated: the
+/// constants come from the unit itself or from another class of the project.
+fn paths_of(ann: &AnnFacts, unit: &JavaUnit, units: &[JavaUnit], sources: &ClassSources) -> Vec<String> {
+    let read = |class: Option<&str>| match class {
+        None => Some(unit.text.clone()),
+        Some(name) => {
+            let mut found: Vec<(String, String)> = units
+                .iter()
+                .filter(|u| u.facts.types.iter().any(|t| t.fqcn.rsplit('.').next() == Some(name)))
+                .map(|u| (u.facts.file.clone(), u.text.clone()))
+                .collect();
+            found.extend(sources(name));
+            the_one_meant(found, name, unit)
+        }
+    };
+    let mut out = mapping_expression(ann, &unit.text)
+        .map(|raw| crate::media_types::resolve_paths_with_sources(&raw, &read))
+        .unwrap_or_default();
+    if out.is_empty() {
+        // Nothing evaluable: what is written as plain literals is still a path.
+        out = ann
+            .strings
+            .iter()
+            .filter(|s| !s.fragment && (s.element.is_empty() || s.element == "value" || s.element == "path"))
+            .map(|s| s.value.clone())
+            .collect();
+    }
     out.retain(|p| !p.is_empty());
     out
+}
+
+/// Of the classes sharing a simple name, the one `unit` means: what it imports, else its neighbour, else any.
+fn the_one_meant(mut found: Vec<(String, String)>, name: &str, unit: &JavaUnit) -> Option<String> {
+    let imported = unit.facts.imports.iter().find_map(|i| {
+        let segments: Vec<&str> = i.split('.').collect();
+        let at = segments.iter().position(|s| *s == name)?;
+        Some(format!("/{}.java", segments[..=at].join("/")))
+    });
+    let folder = unit.facts.file.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let best = found
+        .iter()
+        .position(|(path, _)| imported.as_deref().is_some_and(|suffix| path.ends_with(suffix)))
+        .or_else(|| found.iter().position(|(path, _)| path.rsplit_once('/').map_or("", |(dir, _)| dir) == folder))
+        .unwrap_or(0);
+    (best < found.len()).then(|| found.swap_remove(best).1)
+}
+
+/// The source of the `value` / `path` element of a mapping: a named pair, else the first positional argument.
+fn mapping_expression(ann: &AnnFacts, text: &str) -> Option<String> {
+    if let Some(raw) = ann.pair("value").or_else(|| ann.pair("path")) {
+        return Some(raw.to_string());
+    }
+    let source = text.get(ann.start..ann.end)?;
+    let inner = &source[source.find('(')? + 1..source.rfind(')')?];
+    crate::media_types::first_positional_argument(inner).map(str::to_string)
 }
 
 /// The HTTP methods a mapping accepts: the one its name implies, else the
@@ -290,6 +344,35 @@ mod tests {
         assert!(p[0].required && p[2].required);
         assert_eq!(p[3].type_text, "HttpServletRequest");
         assert_eq!(p[0].effective_name(), "id", "no rename → the parameter's own name");
+    }
+
+    #[test]
+    fn a_path_written_with_constants_is_evaluated() {
+        let e = endpoints(&[unit(
+            "package p;\n@RestController @RequestMapping(BASE_PATH + \"authorization\")\nclass C {\n  static final String BASE_PATH = \"/api/\";\n  static final String ME = \"me\";\n  @GetMapping(path = {\"/x\", \"/\" + ME}) void m() {}\n  @PostMapping(ME) void n() {}\n}\n",
+        )]);
+        let paths: Vec<_> = e.iter().map(|x| x.path.as_str()).collect();
+        assert_eq!(paths, ["/api/authorization/x", "/api/authorization/me", "/api/authorization/me"]);
+    }
+
+    #[test]
+    fn a_constant_of_another_class_is_followed() {
+        let api = unit("package p;\nclass Api { public static final String ROOT = \"/v1\"; }\n");
+        let c = unit("package p;\n@RestController @RequestMapping(Api.ROOT + \"/orders\") class C { @GetMapping void m() {} }\n");
+        let e = endpoints(&[c, api]);
+        assert_eq!(e[0].path, "/v1/orders");
+    }
+
+    #[test]
+    fn a_constant_of_a_class_the_scan_left_out_is_read_from_the_project() {
+        let c = unit("package p;\n@RestController @RequestMapping(Api.ROOT + \"/orders\") class C { @GetMapping void m() {} }\n");
+        let api = "package p;\nclass Api { public static final String ROOT = \"/v1\"; }\n";
+        let e = endpoints_with(std::slice::from_ref(&c), &|name| match name {
+            "Api" => vec![("/p/Api.java".to_string(), api.to_string())],
+            _ => Vec::new(),
+        });
+        assert_eq!(e[0].path, "/v1/orders");
+        assert_eq!(endpoints(&[c])[0].path, "<Api.ROOT>/orders");
     }
 
     #[test]

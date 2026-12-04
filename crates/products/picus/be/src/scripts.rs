@@ -670,6 +670,7 @@ mod tests {
             primary_key: false,
             not_null: false,
             default_value: None,
+            identity: false,
         };
         let mut row = std::collections::BTreeMap::new();
         row.insert("COD".to_string(), "SOGLIA_SCONTO".to_string());
@@ -1167,6 +1168,7 @@ mod tests {
             primary_key: false,
             not_null: false,
             default_value: None,
+            identity: false,
         };
         let mut row = std::collections::BTreeMap::new();
         row.insert("COD".to_string(), "SOGLIA".to_string());
@@ -1209,6 +1211,7 @@ mod tests {
             primary_key: false,
             not_null: false,
             default_value: None,
+            identity: false,
         };
         let mut row = std::collections::BTreeMap::new();
         row.insert("COD".to_string(), "SOGLIA".to_string());

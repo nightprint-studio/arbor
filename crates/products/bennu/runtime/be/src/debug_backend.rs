@@ -143,6 +143,12 @@ pub trait DebugBackend: Send + Sync {
         0
     }
 
+    /// The JDWP connection, for the one operation that is not on this trait because only a JVM has it:
+    /// swapping recompiled classes in ([`crate::debug_hotswap`]). A native session answers `None`.
+    fn jvm_client(&self) -> Option<&bennu_jdwp::prelude::Client> {
+        None
+    }
+
     /// Change the stopped program (throw, return early, drop a frame, write a value). Only the JVM backend can; the
     /// caller is the AI assistant, behind its own switch and approval.
     fn mutate(&self, _op: &crate::debug::mutate::Mutation) -> Result<crate::debug::mutate::Mutated, String> {

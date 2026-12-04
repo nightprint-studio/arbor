@@ -243,8 +243,39 @@ fn leading_annotations(text: &str) -> (Vec<(String, String)>, &str) {
     (out, rest)
 }
 
+/// The terms of a `+` concatenation, a `+` inside a string literal being text.
+fn concatenation(arg: &str) -> Vec<&str> {
+    let (mut terms, mut quoted, mut escaped, mut from) = (Vec::new(), false, false, 0);
+    for (i, c) in arg.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '+' if !quoted => {
+                terms.push(arg[from..i].trim());
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    terms.push(arg[from..].trim());
+    terms
+}
+
 /// The text of an annotation argument: its first string literal, or the media type a `MediaType.X` constant means.
+/// A concatenation keeps every term, a constant by name (`<Api.BASE>/x`): only the pasted source is at hand.
 fn string_arg(arg: &str) -> String {
+    let terms = concatenation(arg);
+    if terms.len() > 1 {
+        let arg_only = arg.split_once("value").filter(|(head, _)| head.trim().is_empty()).and_then(|(_, rest)| rest.trim_start().strip_prefix('='));
+        return concatenation(arg_only.unwrap_or(arg))
+            .into_iter()
+            .map(|t| match t.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
+                Some(text) => text.to_string(),
+                None => format!("<{t}>"),
+            })
+            .collect();
+    }
     if let Some(start) = arg.find('"') {
         if let Some(len) = arg[start + 1..].find('"') {
             return arg[start + 1..start + 1 + len].to_string();
@@ -583,6 +614,13 @@ mod tests {
         assert!(api.notes.iter().any(|n| n.contains("FormParam")));
         assert!(api.notes.iter().any(|n| n.contains("Response")));
         assert!(parse_cxf("class Nothing {}").is_err());
+    }
+
+    #[test]
+    fn a_concatenated_path_keeps_its_constant() {
+        assert_eq!(string_arg("Api.BASE + \"orders\""), "<Api.BASE>orders");
+        assert_eq!(string_arg("value = Api.BASE + \"orders\""), "<Api.BASE>orders");
+        assert_eq!(string_arg("\"application/atom+xml\""), "application/atom+xml");
     }
 
     #[test]

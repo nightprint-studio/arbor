@@ -185,6 +185,7 @@ fn describe(statement: &Statement) -> Vec<Column> {
             primary_key: false,
             not_null: false,
             default_value: None,
+            identity: false,
         })
         .collect()
 }

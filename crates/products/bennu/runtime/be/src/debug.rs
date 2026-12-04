@@ -297,6 +297,7 @@ fn serve(
 ) {
     let vm = version(&client).unwrap_or_default();
     let config: DebugConfig = crate::repo_config::load(&root, "debug");
+    crate::debug_hotswap::begin(&session_id, &root);
     let session = Arc::new(Session::new(session_id.clone(), root, client, sink.clone(), config));
     registry().lock().unwrap_or_else(|p| p.into_inner()).insert(session_id.clone(), session.clone());
     // …and in the shared dispatch table the handlers read, which is what makes them protocol-blind.
@@ -321,6 +322,7 @@ fn serve(
     // The channel closed, which means the reader thread ended, which means the socket did.
     registry().lock().unwrap_or_else(|p| p.into_inner()).remove(&session_id);
     crate::debug_backend::remove(&session_id);
+    crate::debug_hotswap::end(&session_id);
     emit_status(&sink, &session_id, "terminated", &vm, "");
 }
 
@@ -409,6 +411,10 @@ impl crate::debug_backend::DebugBackend for Session {
 
     fn mutate(&self, op: &mutate::Mutation) -> Result<mutate::Mutated, String> {
         Session::mutate(self, op)
+    }
+
+    fn jvm_client(&self) -> Option<&Client> {
+        Some(&self.client)
     }
 }
 

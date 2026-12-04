@@ -337,6 +337,8 @@ fn has_child_of_kind(node: Node, kind: &str) -> bool {
 struct NestedNames {
     /// Its declared fields, its enum constants, and the fields of every supertype.
     names: HashSet<String>,
+    /// The binaries of its supertypes: a member type INHERITED from one (`Inner` of `Base.Inner`) is in scope bare (JLS §8.1.5).
+    supertypes: Vec<String>,
     /// What Lombok generates on it, for a logger the names cannot list.
     generated: GeneratedNames,
 }
@@ -356,6 +358,7 @@ fn nested_scopes_bind(
         match entry {
             None => return true,
             Some(nested) if nested.names.contains(name) || nested.generated.is_logger_name(name) => return true,
+            Some(nested) if nested.supertypes.iter().any(|s| crate::support::resolve::inherited_member_type(s, name, resolver).is_some()) => return true,
             Some(_) => {}
         }
     }
@@ -386,18 +389,20 @@ fn nested_scope_names(scope: Node, bytes: &[u8], symbols: &FileSymbols, resolver
         }
         declared_supertypes(scope, bytes)?
     };
+    let mut supertype_binaries = Vec::new();
     for simple in supertypes {
         let binary = type_binary_in_file_scope(simple, symbols, resolver)?;
         if !hierarchy_fully_known(resolver, &binary) {
             return None;
         }
+        supertype_binaries.push(binary.clone());
         for_each_supertype(resolver, &binary, &mut |_bn, cm| {
             for field in &cm.fields {
                 names.insert(field.name.clone());
             }
         });
     }
-    Some(NestedNames { names, generated })
+    Some(NestedNames { names, supertypes: supertype_binaries, generated })
 }
 
 /// The simple name a supertype is written with: `Base`, or `Base<T>`. `None` for a qualified or array form.
@@ -572,6 +577,18 @@ mod tests {
                 flags: Default::default(),
             },
         );
+        // `Helper.Item`: a member type, which a subclass (or an anonymous class of one) writes bare.
+        members.insert(
+            "com/acme/Helper/Item".to_string(),
+            ClassMembers {
+                type_params: Vec::new(),
+                superclass: Some(TypeRef::simple("java/lang/Object")),
+                interfaces: Vec::new(),
+                methods: Vec::new(),
+                fields: Vec::new(),
+                flags: Default::default(),
+            },
+        );
         // `java.lang.Math` — a static-import owner with a static field `PI` and method `sqrt`, so the
         // wildcard `import static java.lang.Math.*;` can be modelled precisely (Math + Object known).
         members.insert(
@@ -669,6 +686,26 @@ mod tests {
     fn a_name_inside_an_anonymous_class_is_judged_against_its_supertype() {
         assert!(diags("Object o = new Helper() { int f() { return CONST; } };").is_empty());
         flags_only("Object o = new Helper() { int f() { return ghost; } };", "ghost");
+    }
+
+    /// [`diags`] on a complete classpath, where a type name heading a call (`Item.of(1)`) is judged too.
+    fn diags_complete(body: &str) -> Vec<String> {
+        let source = in_method(body);
+        let r = resolver();
+        let tree = bennu_java::prelude::parse_java(&source).expect("parses");
+        let symbols = extract_symbols(&source);
+        let nodes = crate::engine::check::collect_nodes(tree.root_node());
+        undefined_var_errors_in(tree.root_node(), &nodes, &source, &symbols, &r, true).into_iter().map(|d| d.message).collect()
+    }
+
+    /// A member type inherited by a nested or anonymous class is in scope bare — `new Inventory() { … Item.of(…) }` —
+    /// while the same name in a class with no such supertype is flagged.
+    #[test]
+    fn a_member_type_inherited_by_a_nested_class_heads_a_call() {
+        assert!(diags_complete("Object o = new Helper() { Object f() { return Item.of(1); } };").is_empty());
+        assert!(diags_complete("class Inner extends Helper { Object f() { return Item.of(1); } }").is_empty());
+        assert_eq!(diags_complete("class Inner { Object f() { return Item.of(1); } }").len(), 1);
+        assert_eq!(diags_complete("Object o = new Base() { Object f() { return Item.of(1); } };").len(), 1);
     }
 
     /// A supertype nobody indexed may declare any field: nothing is said about the class's names.

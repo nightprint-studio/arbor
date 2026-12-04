@@ -85,12 +85,6 @@ use crate::index_service::IndexService;
 use crate::reactor::{self, ReactorModule};
 use crate::log::{class_map, ClassMap, LogAnnotator};
 
-/// The JDK level to resolve `JAVA_HOME` against as a LAST resort — when the project isn't open
-/// and has no override, so nothing has read its pom (the target stack is JDK 8 —
-/// Struts2/Entando). A project that declares its level gets that level; see
-/// [`project_jdk_level`].
-const DEFAULT_JDK: &str = "1.8";
-
 // ── event topics (the wire contract for the FE) ────────────────────────────────
 
 /// A line of build (mvn/javac) output.
@@ -1844,15 +1838,16 @@ pub(crate) fn resolve_java_home(root: &str) -> Option<PathBuf> {
 
 /// The Java language level the project at `root` targets, from the open project's slot — the
 /// same answer the index was built with and the titlebar badge shows (override → pom
-/// `maven.compiler.release`/`source`/`target` → `java.version` → the compiler plugin). Falls
-/// back to the config override, then to the target stack's JDK 8, for the window where no slot
-/// exists yet.
+/// `maven.compiler.release`/`source`/`target` → `java.version` → the compiler plugin).
+///
+/// A project with no slot — closed after the window moved to another one, while its run tab is
+/// still there to be rerun — is read again off its own build files, never answered with a default:
+/// a rerun must start the same JVM the run it repeats did.
 fn project_jdk_level(root: &str) -> String {
     if let Some(v) = IndexService::global().jdk_version_of(root).filter(|v| !v.is_empty()) {
         return v;
     }
-    let cfg = bennu_core::config::load();
-    cfg.jdk_overrides.get(root).cloned().unwrap_or_else(|| DEFAULT_JDK.to_string())
+    crate::project::detect_index_jdk(root)
 }
 
 /// The `mvn` launcher for `root` — the SAME resolution the dependency tier uses

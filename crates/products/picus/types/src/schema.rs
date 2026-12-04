@@ -21,6 +21,9 @@ pub struct Column {
     pub not_null: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_value: Option<String>,
+    /// A key the server fills in by itself with no default expression to show for it (`GENERATED … AS IDENTITY`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub identity: bool,
 }
 
 /// A referential constraint, with what happens to the child rows on delete.
@@ -159,6 +162,7 @@ mod tests {
             primary_key: true,
             not_null: true,
             default_value: Some("nextval('s')".into()),
+            identity: false,
         };
         let v = serde_json::to_value(&c).unwrap();
         // The frontend's `Column` reads exactly these keys.
@@ -177,6 +181,7 @@ mod tests {
             primary_key: false,
             not_null: false,
             default_value: None,
+            identity: false,
         };
         let v = serde_json::to_value(&c).unwrap();
         assert!(v.get("primaryKey").is_none());

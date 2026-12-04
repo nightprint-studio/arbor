@@ -206,6 +206,30 @@ pub struct BennuConfig {
     /// Short commands: the window's tour was seen (or skipped), so it no longer opens by itself. `false` by default.
     #[serde(default)]
     pub cmd_tour_seen: bool,
+    /// `.http` files: colour a request block by its verb. `true` by default.
+    #[serde(default = "yes")]
+    pub http_tint: bool,
+    /// `.http` files: colour the URL part by part, and the `{{variables}}`. `true` by default.
+    #[serde(default = "yes")]
+    pub http_url_colors: bool,
+    /// `.http` files: show the URL a request resolves to after its line. `true` by default.
+    #[serde(default = "yes")]
+    pub http_resolved_url: bool,
+    /// `.http` files: the `▶ Run` row over a request. `true` by default.
+    #[serde(default = "yes")]
+    pub http_lens_run: bool,
+    /// `.http` files: the `cURL` row over a request. `true` by default.
+    #[serde(default = "yes")]
+    pub http_lens_curl: bool,
+    /// `.http` files: the `⇢ Controller.handler` row over a request. `true` by default.
+    #[serde(default = "yes")]
+    pub http_lens_controller: bool,
+    /// `.http` files: the `N usages` row over a variable or a named request. `true` by default.
+    #[serde(default = "yes")]
+    pub http_lens_usages: bool,
+    /// `.http` files: the last answer over a request. `true` by default.
+    #[serde(default = "yes")]
+    pub http_lens_answer: bool,
     /// **Ignore commented-out code**: leave blocks of `//` lines that are code out of what the model reads, so it does
     /// not copy a version that was commented out. Prose comments stay. `false` by default.
     #[serde(default)]
@@ -1055,6 +1079,14 @@ impl Default for BennuConfig {
             cmd_format: true,
             cmd_debounce_ms: 200,
             cmd_tour_seen: false,
+            http_tint: true,
+            http_url_colors: true,
+            http_resolved_url: true,
+            http_lens_run: true,
+            http_lens_curl: true,
+            http_lens_controller: true,
+            http_lens_usages: true,
+            http_lens_answer: true,
             flc_ignore_commented_code: false,
             flc_learn_keep_text: false,
             flc_learn_notify: false,

@@ -4,7 +4,7 @@
    * (Pretty · Raw · Headers · Tests, with status, time and size at the right of the tabs), the environment picked
    * here from the file's `http-client.env.json`, "run all", and what was sent. The sending is Hirundo's engine.
    */
-  import { History, Play } from 'lucide-svelte';
+  import { History, Play, Plus } from 'lucide-svelte';
   import Badge from '$lib/components/shared/ui/Badge.svelte';
   import Button from '$lib/components/shared/ui/Button.svelte';
   import Collapsible from '$lib/components/shared/ui/Collapsible.svelte';
@@ -52,6 +52,7 @@
       />
     </div>
     {#if bennuHttp.protectedEnv}<Badge variant="tone" tone="warning" size="sm" tooltip="Asks before POST, PUT, PATCH and DELETE" label="protected" />{/if}
+    <Button size="sm" variant="ghost" disabled={!isHttpFile(file)} tooltip={{ content: 'Write a request from a Spring endpoint of the project' }} onclick={() => bennuHttp.openImport()}>{#snippet iconStart()}<Plus size={12} />{/snippet}From endpoint</Button>
     <Button size="sm" variant="primary" disabled={!canRun} tooltip={{ content: 'Run every request of the file' }} onclick={runAll}>{#snippet iconStart()}<Play size={12} />{/snippet}Run all</Button>
   </div>
   {#if bennuHttp.name}<p class="bh-title">{bennuHttp.name} · {shortName(bennuHttp.file)}</p>{/if}

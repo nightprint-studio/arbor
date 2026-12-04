@@ -243,6 +243,22 @@ export interface BennuConfig {
   cmd_debounce_ms: number;
   /** Short commands: the window's tour was seen or skipped; it no longer opens by itself. */
   cmd_tour_seen: boolean;
+  /** `.http` files: a request block tinted by its verb. */
+  http_tint: boolean;
+  /** `.http` files: the URL coloured part by part, and the variables. */
+  http_url_colors: boolean;
+  /** `.http` files: the URL a request resolves to, after its line. */
+  http_resolved_url: boolean;
+  /** `.http` files: the ▶ Run row over a request. */
+  http_lens_run: boolean;
+  /** `.http` files: the cURL row over a request. */
+  http_lens_curl: boolean;
+  /** `.http` files: the ⇢ controller row over a request. */
+  http_lens_controller: boolean;
+  /** `.http` files: the N usages row over a variable or a named request. */
+  http_lens_usages: boolean;
+  /** `.http` files: the last answer over a request. */
+  http_lens_answer: boolean;
   /** Also keep the ghost text and what it became, as written, in a capped local log. */
   flc_learn_keep_text: boolean;
   /** Debugging: a notification each time a correction is counted. */

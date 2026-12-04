@@ -204,3 +204,32 @@ export interface DebugBreakpointsEvent {
 
 /** How far a step goes. */
 export type StepDepth = 'into' | 'over' | 'out';
+
+/** One class whose compiled file is not the one the running program has. */
+export interface HotswapChangeDto {
+  /** `com.acme.Order`. */
+  class: string;
+  /** The class file. */
+  file: string;
+  /** `ready` (the VM will take it) · `blocked` (it will not — see `reasons`) · `on-load` (not loaded yet,
+   *  or new: it starts from the new file, nothing to swap). */
+  state: 'ready' | 'blocked' | 'on-load';
+  reasons: string[];
+}
+
+/** What a hot swap would do right now. */
+export interface HotswapStatusDto {
+  /** `jdwp` (swap through the debugger) · `tomcat-reload` (Tomcat reloads by itself) · `unavailable`. */
+  mode: 'jdwp' | 'tomcat-reload' | 'unavailable';
+  /** Why the mode is `unavailable`, or a note to show beside the button. */
+  note: string;
+  can_add_method: boolean;
+  changes: HotswapChangeDto[];
+}
+
+/** What a swap did: the classes now running new code, the ones the VM refused, and what is still different. */
+export interface HotswapResultDto {
+  swapped: string[];
+  failed: { class: string; reason: string }[];
+  status: HotswapStatusDto;
+}

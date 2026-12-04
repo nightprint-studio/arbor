@@ -200,13 +200,13 @@ type Generation =
   | { kind: 'sequence'; sequence: string };
 
 /**
- * Whether the database fills `column` in itself — a `serial`, or a default drawn from a sequence.
+ * Whether the database fills `column` in itself — a `serial`, an identity column, or a default drawn from a sequence.
  * Only for a single-column key: a composite key is assigned by the application, never generated.
  * A default that is anything else (an expression, a constant) says nothing about generation.
  */
 export function generationOf(table: TableInfo, column: Column): Generation | null {
   if (!column.primaryKey || table.columns.filter((c) => c.primaryKey).length !== 1) return null;
-  if (/serial/i.test(column.type)) return { kind: 'identity' };
+  if (column.identity || /serial/i.test(column.type)) return { kind: 'identity' };
   const next = /nextval\(\s*'?"?([\w.$]+)/i.exec(column.defaultValue ?? '');
   if (!next) return null;
   const sequence = next[1].replace(/^.*\./, '');

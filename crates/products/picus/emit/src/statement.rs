@@ -306,6 +306,7 @@ pub fn predicate_sql(
                         primary_key: false,
                         not_null: false,
                         default_value: None,
+                        identity: false,
                     };
                     &unknown
                 }

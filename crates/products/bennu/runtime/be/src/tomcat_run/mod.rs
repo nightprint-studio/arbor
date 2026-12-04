@@ -685,6 +685,7 @@ fn bennu_run_tomcat(ctx: &BennuState, args: RunTomcatArgs) -> Result<RunHandle, 
     cmd.no_window();
 
     let (sink, root_for_debug) = (ctx.event_sink(), args.root.clone());
+    let reloads_itself = t.reloadable;
     spawn_streamed(
         cmd,
         cfg.name.clone(),
@@ -697,6 +698,9 @@ fn bennu_run_tomcat(ctx: &BennuState, args: RunTomcatArgs) -> Result<RunHandle, 
                 sink.emit(EVT_RUN_OUTPUT, json!({ "run_id": run_id, "stream": "stderr", "text": text }));
             }
             if let Some(launch) = launch {
+                if reloads_itself {
+                    crate::debug_hotswap::set_tomcat_reload(run_id);
+                }
                 crate::debug::start(run_id.to_string(), root_for_debug, launch, sink.clone());
             }
         },

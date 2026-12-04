@@ -106,6 +106,7 @@ fn picus_script_columns(
                     primary_key: false,
                     not_null: false,
                     default_value: None,
+                    identity: false,
                 },
             )
         })
@@ -190,6 +191,7 @@ mod tests {
                         primary_key: false,
                         not_null: false,
                         default_value: None,
+                        identity: false,
                     },
                 )
             })

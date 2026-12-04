@@ -86,4 +86,15 @@ describe('the constructors and equality of a generated entity', () => {
     expect(c.key_class).toEqual({ name: 'CustomerKey', fields: [{ name: 'a', type_name: 'Long' }, { name: 'b', type_name: 'Integer' }] });
     expect(c.annotations).toContain('@IdClass(Customer.CustomerKey.class)');
   });
+
+  it('generates a key the database fills in by itself — serial, sequence default or identity column', () => {
+    const keyed = (column: object) =>
+      ({ ...table, columns: [{ name: 'id', type: 'bigint', primaryKey: true, notNull: true, ...column }] }) as unknown as TableInfo;
+    const idAnnotations = (column: object) => entityContext(keyed(column), options({ generatedIds: true })).fields[0].annotations;
+    expect(idAnnotations({ identity: true })).toContain('@GeneratedValue(strategy = GenerationType.IDENTITY)');
+    expect(idAnnotations({ type: 'bigserial' })).toContain('@GeneratedValue(strategy = GenerationType.IDENTITY)');
+    expect(idAnnotations({ defaultValue: "nextval('customer_id_seq'::regclass)" })).toContain('@GeneratedValue(strategy = GenerationType.IDENTITY)');
+    expect(idAnnotations({ defaultValue: "nextval('seq_customer'::regclass)" })).toContain('@GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "seq_customer")');
+    expect(idAnnotations({})).not.toContain('@GeneratedValue(strategy = GenerationType.IDENTITY)');
+  });
 });

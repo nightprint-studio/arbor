@@ -21,6 +21,7 @@ fn col(name: &str, ty: &str) -> Column {
         primary_key: false,
         not_null: false,
         default_value: None,
+        identity: false,
     }
 }
 

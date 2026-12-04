@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bennu · Editor .http — mock UI</title>
+<style>
+  :root {
+    --canvas:#0d1117; --elev:#161b22; --overlay:#1c2128; --border:#30363d; --border-muted:#21262d;
+    --fg:#e6edf3; --fg-muted:#8b949e; --fg-faint:#6e7681;
+    --accent:#2f81f7; --accent-subtle:rgba(56,139,253,.15);
+    --success:#3fb950; --danger:#f85149; --warning:#d29922; --purple:#a371f7; --cyan:#39c5cf; --orange:#ffa657;
+    --m-get:#3fb950; --m-post:#2f81f7; --m-put:#d29922; --m-patch:#a371f7; --m-delete:#f85149;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --radius:8px;
+  }
+  * { box-sizing:border-box; }
+  html,body { height:100%; }
+  body { margin:0; background:#010409; color:var(--fg); font:13px/1.45 -apple-system,"Segoe UI",system-ui,sans-serif; display:flex; flex-direction:column; }
+  button,select { font:inherit; color:inherit; }
+  kbd { font:11px var(--mono); padding:1px 5px; border:1px solid var(--border); border-bottom-width:2px; border-radius:4px; color:var(--fg-muted); background:var(--elev); }
+  code { font:11.5px var(--mono); }
+
+  .demo { display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding:8px 14px; border-bottom:1px solid var(--border-muted); font-size:12px; color:var(--fg-muted); }
+  .demo b { color:var(--fg); }
+  .demo label { display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+  .demo select, .demo button { background:var(--elev); border:1px solid var(--border); border-radius:6px; padding:3px 8px; cursor:pointer; }
+
+  .app { flex:1; min-height:780px; display:flex; flex-direction:column; background:var(--elev); }
+  .main { flex:1; display:flex; gap:6px; padding:0 6px 6px; min-height:0; }
+  .panel { background:var(--canvas); border-radius:var(--radius); overflow:hidden; display:flex; flex-direction:column; min-width:0; min-height:0; }
+  .editor { flex:1; position:relative; }
+  .side { width:240px; flex:none; }
+  .tabs { display:flex; align-items:flex-end; gap:2px; height:34px; padding:0 8px; border-bottom:1px solid var(--border-muted); flex:none; }
+  .t { padding:7px 12px 6px; font-size:12px; color:var(--fg-muted); border-bottom:2px solid transparent; }
+  .t.on { color:var(--fg); border-bottom-color:var(--accent); }
+  .crumbs { display:flex; align-items:center; gap:6px; height:26px; padding:0 14px; font-size:11.5px; color:var(--fg-faint); border-bottom:1px solid var(--border-muted); flex:none; }
+  .crumbs b { color:var(--fg-muted); font-weight:normal; }
+  .sp { flex:1; }
+  .status { display:flex; align-items:center; gap:14px; height:24px; padding:0 12px; font-size:11.5px; color:var(--fg-muted); flex:none; }
+  .status .env { color:var(--fg); padding:0 6px; border-radius:4px; }
+  .status .prot { color:var(--warning); display:none; }
+
+  .wrap { flex:1; display:flex; min-height:0; position:relative; }
+  .code { flex:1; overflow:auto; font:12.5px/1.75 var(--mono); padding:6px 0 80px; position:relative; counter-reset:ln; }
+  .l { display:flex; white-space:pre; align-items:baseline; position:relative; counter-increment:ln; min-height:22px; }
+  .g { width:78px; flex:none; display:flex; align-items:baseline; user-select:none; }
+  .g .run { width:20px; text-align:center; color:var(--success); font-size:10px; cursor:pointer; }
+  .g .st { width:3px; align-self:stretch; background:var(--rail, transparent); opacity:.65; margin:0 6px 0 2px; }
+  .g .n { width:28px; text-align:right; color:var(--fg-faint); font-size:12px; }
+  .g .n::before { content:counter(ln); }
+  .g .fo { width:16px; text-align:center; color:var(--fg-faint); font-size:10px; cursor:pointer; opacity:0; }
+  .l:hover .fo, .l.sep .fo { opacity:1; } .fo:hover { color:var(--fg); }
+  .l.caret { background:rgba(56,139,253,.07); }
+  .blk[data-m=get] { --rail:var(--m-get); } .blk[data-m=post] { --rail:var(--m-post); } .blk[data-m=put] { --rail:var(--m-put); }
+  .blk[data-m=patch] { --rail:var(--m-patch); } .blk[data-m=delete] { --rail:var(--m-delete); }
+
+  .blk { margin-top:10px; background:color-mix(in srgb, var(--rail) 5.5%, transparent); }
+  .l.sep { background:linear-gradient(90deg, color-mix(in srgb, var(--rail) 16%, transparent), color-mix(in srgb, var(--rail) 4%, transparent) 75%); border-top:1px solid color-mix(in srgb, var(--rail) 28%, var(--border-muted)); }
+  .l.sep .h { color:var(--fg-faint); } .l.sep .ttl { color:var(--fg); font-weight:700; } .l.sep .nm { color:var(--fg-faint); font-weight:400; margin-left:8px; }
+  .fold-ph { margin-left:10px; padding:0 8px; border-radius:99px; background:var(--overlay); border:1px solid var(--border); color:var(--fg-muted); font-size:11.5px; cursor:pointer; display:none; }
+  .blk.folded .fold-ph { display:inline; }
+  .blk.folded .l:not(.sep) { display:none; } .blk.folded .doc, .blk.folded .lens { display:none; }
+  .blk.folded .fo .ic { display:inline-block; transform:rotate(-90deg); }
+
+  .lens { display:flex; align-items:center; gap:2px; padding-left:90px; height:20px; font:11.5px -apple-system,"Segoe UI",system-ui,sans-serif; color:var(--fg-faint); white-space:nowrap; }
+  .lens a { color:var(--fg-faint); cursor:pointer; padding:0 5px; border-radius:4px; } .lens a:hover { color:var(--fg); background:var(--overlay); }
+  .lens .sep2 { color:var(--border); }
+  .lens .res { margin-left:8px; cursor:pointer; padding:0 5px; border-radius:4px; font-family:var(--mono); font-size:11px; } .lens .res:hover { background:var(--overlay); }
+  .res.ok { color:var(--success); } .res.err { color:var(--danger); } .res.warn { color:var(--warning); }
+
+  .cm { color:var(--fg-faint); }
+  .def { color:var(--cyan); } .eq { color:var(--fg-faint); }
+  .var { color:var(--orange); border-radius:3px; position:relative; cursor:default; } .var:hover { background:rgba(255,166,87,.15); }
+  .var.dyn { color:var(--purple); }
+  .m { font-weight:700; } .blk[data-m=get] .m { color:var(--m-get); } .blk[data-m=post] .m { color:var(--m-post); } .blk[data-m=put] .m { color:var(--m-put); }
+  .blk[data-m=patch] .m { color:var(--m-patch); } .blk[data-m=delete] .m { color:var(--m-delete); }
+  .sch { color:var(--fg-faint); } .seg { color:var(--fg); } .sl { color:var(--fg-faint); }
+  .pv { color:var(--purple); background:rgba(163,113,247,.15); border-radius:3px; }
+  .qm { color:var(--warning); font-weight:700; } .qk { color:var(--cyan); } .qv { color:#a5d6ff; } .amp { color:var(--warning); } .ver { color:var(--fg-faint); }
+  .hk { color:#79c0ff; } .hc { color:var(--fg-faint); } .hv { color:var(--fg); } .mime { color:var(--orange); }
+  .jk { color:#79c0ff; } .js { color:#a5d6ff; } .jn { color:#d2a8ff; } .jb { color:#ff7b72; } .jp { color:var(--fg-muted); } .hand { color:var(--fg-muted); }
+  .inl { color:var(--fg-faint); font-style:italic; margin-left:14px; } .hints-off .inl { display:none; }
+  .inl b { font-weight:400; color:var(--fg-muted); }
+
+  .l.lab .tx { color:var(--fg-faint); font:10.5px -apple-system,"Segoe UI",system-ui,sans-serif; text-transform:uppercase; letter-spacing:.8px; display:flex; align-items:center; gap:8px; width:70%; }
+  .l.lab .tx::after { content:""; flex:1; border-top:1px dashed var(--border-muted); }
+  .l.lab { min-height:16px; line-height:1.2; }
+  .nolab .l.lab:not(.hl) { display:none; }
+  .l.lab .fo { opacity:1; }
+  .l.lab.hl { cursor:pointer; } .l.lab.hl:hover .tx { color:var(--fg-muted); }
+  .l.lab.hl.closed .fo .ic { display:inline-block; transform:rotate(-90deg); }
+  .ph2 { display:none; margin-left:10px; padding:0 8px; border-radius:99px; background:var(--overlay); border:1px solid var(--border); color:var(--fg-muted); font:11px var(--mono); }
+  .l.lab.hl.closed .ph2 { display:inline; } .l.lab.hl.closed .tx { width:auto; } .l.lab.hl.closed .tx::after { display:none; }
+  .l.lab.hl.closed + .grp { display:none; }
+
+  .doc { margin:2px 24px 4px 90px; padding:2px 0 2px 12px; border-left:2px solid var(--accent); font:12.5px/1.55 -apple-system,"Segoe UI",system-ui,sans-serif; color:var(--fg-muted); }
+  .doc h4 { margin:0; font-size:12.5px; color:var(--fg); } .doc p { margin:1px 0; } .doc code { background:rgba(110,118,129,.25); padding:0 4px; border-radius:4px; color:var(--fg); }
+  .doc .tg { margin-top:2px; font-size:11.5px; color:var(--fg-faint); } .doc .tg b { color:var(--fg-muted); font-weight:600; }
+  .docraw { display:none; } .docs-off .doc { display:none; } .docs-off .docraw { display:flex; }
+
+  .stripe { width:12px; flex:none; background:var(--canvas); position:relative; border-left:1px solid var(--border-muted); }
+  .stripe i { position:absolute; left:3px; width:6px; height:4px; border-radius:1px; cursor:pointer; }
+
+  .pop { display:none; position:absolute; left:0; top:calc(100% + 3px); z-index:20; min-width:300px; background:var(--overlay); border:1px solid var(--border); border-radius:9px; box-shadow:0 12px 36px rgba(0,0,0,.55); padding:9px 11px; font:12px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif; color:var(--fg); white-space:normal; font-style:normal; text-align:left; }
+  .var:hover > .pop { display:block; }
+  .pop h5 { margin:0 0 5px; font-size:12px; font-weight:600; }
+  .pop table { border-collapse:collapse; width:100%; font:11.5px var(--mono); } .pop td { padding:2px 0; } .pop td:first-child { color:var(--fg-muted); padding-right:14px; }
+  .pop tr.cur td { color:var(--fg); font-weight:700; } .pop .sec { color:var(--warning); } .pop small { color:var(--fg-faint); display:block; margin-top:5px; }
+  .peek { display:none; position:absolute; z-index:30; right:30px; width:430px; background:var(--overlay); border:1px solid var(--border); border-radius:10px; box-shadow:0 14px 40px rgba(0,0,0,.6); font:12px/1.5 var(--mono); }
+  .peek.open { display:block; }
+  .peek header { display:flex; align-items:center; gap:8px; padding:7px 10px; border-bottom:1px solid var(--border-muted); font-family:-apple-system,"Segoe UI",system-ui,sans-serif; }
+  .peek pre { margin:0; padding:9px 12px; max-height:200px; overflow:auto; color:var(--fg); }
+  .peek footer { padding:6px 10px; border-top:1px solid var(--border-muted); color:var(--fg-faint); font:11px -apple-system,"Segoe UI",system-ui,sans-serif; display:flex; gap:12px; }
+  .peek footer a { color:var(--accent); cursor:pointer; }
+  .usages { display:none; position:absolute; z-index:31; left:96px; width:520px; background:var(--overlay); border:1px solid var(--border); border-radius:10px; box-shadow:0 14px 40px rgba(0,0,0,.6); font:12px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  .usages.open { display:block; } .usages header { display:flex; align-items:center; gap:8px; padding:7px 10px; border-bottom:1px solid var(--border-muted); }
+  .usages .grp2 { padding:5px 10px 2px; color:var(--fg-faint); font-size:10.5px; text-transform:uppercase; letter-spacing:.8px; }
+  .usages .u { display:flex; gap:10px; padding:3px 10px; font:12px var(--mono); cursor:pointer; white-space:pre; } .usages .u:hover, .usages .u.sel { background:var(--accent-subtle); }
+  .usages .u i { font-style:normal; color:var(--fg-faint); width:26px; text-align:right; flex:none; } .usages .u em { font-style:normal; color:var(--fg-faint); font-family:-apple-system,"Segoe UI",system-ui,sans-serif; margin-left:auto; }
+  .usages footer { padding:6px 10px; border-top:1px solid var(--border-muted); color:var(--fg-faint); font-size:11px; }
+  .lens a.us { color:var(--fg-muted); }
+  .iconbtn { border:0; background:transparent; color:var(--fg-muted); cursor:pointer; padding:2px 7px; border-radius:6px; }
+  .iconbtn:hover { background:var(--elev); color:var(--fg); }
+  .complete { position:absolute; z-index:25; width:340px; background:var(--overlay); border:1px solid var(--border); border-radius:9px; box-shadow:0 12px 36px rgba(0,0,0,.55); font:12px -apple-system,"Segoe UI",system-ui,sans-serif; display:none; left:210px; }
+  .complete.open { display:block; }
+  .complete .it { display:flex; align-items:center; gap:8px; padding:4px 10px; } .complete .it.sel { background:var(--accent-subtle); }
+  .complete .it i { font:700 10px var(--mono); font-style:normal; width:18px; height:18px; display:grid; place-items:center; border-radius:4px; background:var(--cyan); color:#0d1117; }
+  .complete .it span { color:var(--fg-faint); margin-left:auto; font:11px var(--mono); }
+  .complete .ft { padding:6px 10px; border-top:1px solid var(--border-muted); color:var(--fg-muted); font-size:11.5px; }
+  .squig { text-decoration:underline wavy var(--warning); text-underline-offset:3px; position:relative; }
+  .quick { display:none; position:absolute; left:0; top:calc(100% + 3px); z-index:22; background:var(--overlay); border:1px solid var(--border); border-radius:9px; box-shadow:0 12px 36px rgba(0,0,0,.55); padding:8px 10px; font:12px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif; width:330px; white-space:normal; color:var(--fg); text-decoration:none; }
+  .squig:hover .quick { display:block; } .quick b { color:var(--warning); } .quick .fix { margin-top:6px; color:var(--accent); }
+
+
+  .olist { overflow:auto; padding:6px; flex:1; font-size:12px; }
+  .og { padding:7px 6px 3px; color:var(--fg-faint); font-size:10.5px; text-transform:uppercase; letter-spacing:.8px; }
+  .oi { display:flex; align-items:center; gap:7px; padding:3px 6px; border-radius:5px; cursor:pointer; }
+  .oi:hover { background:var(--overlay); } .oi .b { font:700 10px var(--mono); width:42px; flex:none; }
+  .oi .t { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .oi .d { font:11px var(--mono); }
+  .ofoot { border-top:1px solid var(--border-muted); padding:8px 10px; color:var(--fg-faint); font-size:11.5px; }
+  .bar { display:flex; align-items:center; gap:8px; height:34px; padding:0 10px; border-bottom:1px solid var(--border-muted); font-weight:600; font-size:12px; flex:none; }
+
+  .notes { padding:18px 18px 40px; max-width:1100px; margin:0 auto; width:100%; }
+  .notes h2 { font-size:15px; margin:0 0 4px; } .notes > p { color:var(--fg-muted); margin:0 0 12px; max-width:80ch; }
+  .rows { display:flex; flex-direction:column; border:1px solid var(--border-muted); border-radius:10px; overflow:hidden; }
+  .row { display:flex; gap:12px; padding:9px 13px; border-top:1px solid var(--border-muted); background:var(--elev); } .row:first-child { border-top:0; }
+  .row h3 { margin:0; font-size:12.5px; width:250px; flex:none; display:flex; align-items:center; } .row p { margin:0; color:var(--fg-muted); font-size:12.5px; flex:1; } .row .eff { font:11px var(--mono); color:var(--fg-faint); width:34px; text-align:right; }
+</style>
+</head>
+<body>
+
+<div class="demo">
+  <b>Bennu · file .http</b>
+  <label>Ambiente <select id="env"><option>dev</option><option>staging</option><option>prod</option></select></label>
+  <label><input type="checkbox" id="optHints" checked> Hint in linea</label>
+  <label><input type="checkbox" id="optDocs" checked> Commenti resi</label>
+  <label><input type="checkbox" id="optLab" checked> Etichette di sezione</label>
+  <button id="foldAll">Comprimi tutto</button><button id="unfoldAll">Espandi tutto</button><button id="showComplete">Completamento</button>
+  <span>È testo: si comprime dal gutter. Passa su <span class="var" style="padding:0 3px">{{host}}</span>, clicca un <span class="res ok" style="font-family:var(--mono)">✓ 200</span>.</span>
+</div>
+
+<div class="app" id="app">
+  <div class="main">
+    <div class="panel editor">
+      <div class="tabs"><span class="t">OrderController.java</span><span class="t on">ordini.http</span><span class="t">http-client.env.json</span></div>
+      <div class="crumbs">src/test/http <span>›</span> <b>ordini.http</b> <span>›</span> <b id="crumb">Login</b></div>
+      <div class="wrap">
+        <div class="code" id="code">
+
+          <div class="l docraw"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="cm"># Ordini — API di gestione ordini</span></div>
+          <div class="doc"><h4>Ordini · collezione di richieste</h4><p>Si esegue con <code>Ctrl+Enter</code> sulla richiesta. Prima <code>login</code>: il token finisce in <code>{{login.response.body.token}}</code>.</p></div>
+          <div class="l docraw"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="cm"># Si esegue con Ctrl+Enter sulla richiesta. Prima login: il token finisce in {{login.response.body.token}}.</span></div>
+          <div class="lens"><a class="us" data-u="baseUrl">1 usage</a></div>
+          <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="def">@host</span> <span class="eq">=</span> <span class="var">{{baseUrl}}<span class="pop"><h5>baseUrl</h5><table><tr data-env="dev"><td>dev</td><td>http://localhost:8080</td></tr><tr data-env="staging"><td>staging</td><td>https://staging.acme.it</td></tr><tr data-env="prod"><td>prod</td><td>https://api.acme.it</td></tr></table><small>http-client.env.json · ⌃Click per aprirlo</small></span></span></div>
+          <div class="lens"><a class="us" data-u="orderId">3 usages</a></div>
+          <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="def">@orderId</span> <span class="eq">=</span> <span class="qv">1042</span></div>
+
+          <div class="blk" data-m="post" id="r-login" data-t="Login">
+            <div class="lens"><a class="us" data-u="login">5 usages</a><span class="sep2">|</span><a>▶ Esegui</a><span class="sep2">|</span><a>cURL</a><span class="sep2">|</span><a>Client Java</a><span class="sep2">|</span><a>⇢ AuthController.login</a><span class="res ok" data-peek="login">✓ 200 · 96 ms</span></div>
+            <div class="l sep"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo" title="Comprimi"><span class="ic">▾</span></span></div><span class="h">### </span><span class="ttl">Login</span><span class="nm">@name login</span><span class="fold-ph">POST /api/auth/login · 200 · token → global</span></div>
+            <div class="l caret"><div class="g"><span class="run">▶</span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="m">POST</span> <span class="sch">https://</span><span class="var">{{host}}<span class="pop"><h5>host</h5><table><tr data-env="dev"><td>dev</td><td>http://localhost:8080</td></tr><tr data-env="staging"><td>staging</td><td>https://staging.acme.it</td></tr><tr data-env="prod"><td>prod</td><td>https://api.acme.it</td></tr></table><small>= {{baseUrl}} · definita alla riga 4</small></span></span><span class="sl">/</span><span class="seg">api</span><span class="sl">/</span><span class="seg">auth</span><span class="sl">/</span><span class="seg">login</span> <span class="ver">HTTP/1.1</span><span class="inl">→ <b class="resolved"></b>/api/auth/login</span></div>
+            <div class="l lab hl"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="tx">headers · 1</span><span class="ph2">Content-Type</span></div>
+            <div class="grp">
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="hk">Content-Type</span><span class="hc">:</span> <span class="mime">application/json</span></div>
+            </div>
+            <div class="l lab"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="tx">body · json</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="jp">{</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div>  <span class="jk">"user"</span><span class="jp">:</span> <span class="js">"mario"</span><span class="jp">,</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div>  <span class="jk">"password"</span><span class="jp">:</span> <span class="js">"<span class="var">{{password}}<span class="pop"><h5>password · segreto</h5><table><tr><td>dev</td><td class="sec">•••••••• (keyring)</td></tr></table><small>Il valore non è mai scritto nel file.</small></span></span>"</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="jp">}</span></div>
+            <div class="l lab"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="tx">dopo la risposta</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="hand">&gt; {%</span> <span class="cm">client.global.set(</span><span class="js">"token"</span><span class="cm">, response.body.token)</span> <span class="hand">%}</span></div>
+          </div>
+
+          <div class="blk" data-m="get" id="r-list" data-t="Elenco ordini">
+            <div class="lens"><a>▶ Esegui</a><span class="sep2">|</span><a>cURL</a><span class="sep2">|</span><a>Client Java</a><span class="sep2">|</span><a>⇢ OrderController.list</a><span class="res ok" data-peek="list">✓ 200 · 143 ms · 8,1 KB</span></div>
+            <div class="l sep"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="h">### </span><span class="ttl">Elenco ordini</span><span class="fold-ph">GET /api/orders ?status=OPEN&amp;page=0&amp;size=20 · 200 · 20 elementi</span></div>
+            <div class="doc"><p>Restituisce gli ordini <code>paginati</code>, dal più recente. <code>status</code> filtra per stato (<code>OPEN</code>, <code>PAID</code>, <code>CANCELLED</code>).</p><div class="tg"><b>@returns</b> Page&lt;OrderDto&gt; · <b>@auth</b> Bearer · <b>@since</b> 2.1</div></div>
+            <div class="l docraw"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="cm"># Restituisce gli ordini paginati, dal più recente. status filtra per stato.</span></div>
+            <div class="l docraw"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="cm"># @returns Page&lt;OrderDto&gt; @auth Bearer @since 2.1</span></div>
+            <div class="l"><div class="g"><span class="run">▶</span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="m">GET</span> <span class="sch">https://</span><span class="var">{{host}}</span><span class="sl">/</span><span class="seg">api</span><span class="sl">/</span><span class="seg">orders</span><span class="qm">?</span><span class="qk">status</span><span class="eq">=</span><span class="qv">OPEN</span><span class="amp">&amp;</span><span class="qk">page</span><span class="eq">=</span><span class="qv">0</span><span class="amp">&amp;</span><span class="qk">size</span><span class="eq">=</span><span class="qv">20</span><span class="inl">→ <b class="resolved"></b>/api/orders</span></div>
+            <div class="l lab hl"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="tx">headers · 2</span><span class="ph2">Authorization, Accept</span></div>
+            <div class="grp">
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="hk">Authorization</span><span class="hc">:</span> <span class="hv">Bearer</span> <span class="var">{{login.response.body.token}}<span class="pop"><h5>login → response.body.token</h5><table><tr><td>valore</td><td class="sec">eyJhbGciOi… (mascherato)</td></tr><tr><td>da</td><td>#Login · 2 min fa</td></tr></table><small>⌃Click: vai alla richiesta · scade tra 58 min</small></span></span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="hk">Accept</span><span class="hc">:</span> <span class="mime">application/json</span></div>
+            </div>
+          </div>
+
+          <div class="blk" data-m="get" id="r-detail" data-t="Dettaglio ordine">
+            <div class="lens"><a>▶ Esegui</a><span class="sep2">|</span><a>cURL</a><span class="sep2">|</span><a>⇢ OrderController.get</a><span class="res err" data-peek="detail">✗ 404 · 61 ms</span></div>
+            <div class="l sep"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="h">### </span><span class="ttl">Dettaglio ordine</span><span class="fold-ph">GET /api/orders/1042/items?expand=… · 404</span></div>
+            <div class="l"><div class="g"><span class="run">▶</span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="m">GET</span> <span class="sch">https://</span><span class="var">{{host}}</span><span class="sl">/</span><span class="seg">api</span><span class="sl">/</span><span class="seg">orders</span><span class="sl">/</span><span class="pv"><span class="var" style="color:inherit">{{orderId}}<span class="pop"><h5>orderId</h5><table><tr class="cur"><td>valore</td><td>1042</td></tr></table><small>parametro del percorso · <code>{id}</code> in OrderController.get</small></span></span></span><span class="sl">/</span><span class="seg">items</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div>    <span class="qm">?</span><span class="qk">expand</span><span class="eq">=</span><span class="qv">product,customer</span><span class="amp">&amp;</span><span class="qk">lang</span><span class="eq">=</span><span class="qv">it</span><span class="inl">continua l’URL</span></div>
+            <div class="l lab hl"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="tx">headers · 1</span><span class="ph2">Authorization</span></div>
+            <div class="grp">
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="hk">Authorization</span><span class="hc">:</span> <span class="hv">Bearer</span> <span class="var">{{login.response.body.token}}</span></div>
+            </div>
+          </div>
+
+          <div class="blk" data-m="post" id="r-create" data-t="Crea ordine" style="position:relative">
+            <div class="lens"><a>▶ Esegui</a><span class="sep2">|</span><a>cURL</a><span class="sep2">|</span><a>Client Java</a><span class="sep2">|</span><a>⇢ OrderController.create</a><span class="res ok" data-peek="create">✓ 201 · 212 ms</span></div>
+            <div class="l sep"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="h">### </span><span class="ttl">Crea ordine</span><span class="fold-ph">POST /api/orders · 201 · Location /api/orders/1043</span></div>
+            <div class="l"><div class="g"><span class="run">▶</span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="m">POST</span> <span class="sch">https://</span><span class="var">{{host}}</span><span class="sl">/</span><span class="seg">api</span><span class="sl">/</span><span class="seg">orders</span><span class="inl">→ <b class="resolved"></b>/api/orders</span></div>
+            <div class="l lab hl"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="tx">headers · 2</span><span class="ph2">Content-Type, Authorization</span></div>
+            <div class="grp">
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="hk">Content-Type</span><span class="hc">:</span> <span class="mime">application/json</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="hk">Authorization</span><span class="hc">:</span> <span class="hv">Bearer</span> <span class="var">{{login.response.body.token}}</span></div>
+            </div>
+            <div class="l lab"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="tx">body · json · CreateOrderRequest</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="jp">{</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div>  <span class="jk">"customerId"</span><span class="jp">:</span> <span class="jn">311</span><span class="jp">,</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div>  <span class="jk">"requestId"</span><span class="jp">:</span> <span class="js">"<span class="var dyn">{{$uuid}}<span class="pop"><h5>$uuid · dinamica</h5>Un UUID nuovo a ogni esecuzione.</span></span>"</span><span class="jp">,</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div>  <span class="jk">"items"</span><span class="jp">: [</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div>    <span class="jp">{ </span><span class="jk">"sku"</span><span class="jp">:</span> <span class="js">"AB-100"</span><span class="jp">,</span> <span class="jk">"qty"</span><span class="jp">:</span> <span class="jn">2</span> <span class="jp">},</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div>    <span class="jp">{ </span><span class="jk">"sku"</span><span class="jp">:</span> <span class="js">"CD-220"</span><span class="jp">,</span> <span class="jk">"qty"</span><span class="jp">:</span> <span class="jn">1</span> <span class="jp">}</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div>  <span class="jp">],</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div>  <span class="jk">"express"</span><span class="jp">:</span> <span class="jb">true</span></div>
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="jp">}</span></div>
+            <div class="complete" id="complete">
+              <div class="it sel"><i>f</i>note<span>String</span></div><div class="it"><i>f</i>couponCode<span>String</span></div>
+              <div class="it"><i>f</i>shippingAddress<span>AddressDto</span></div><div class="it"><i>f</i>paymentMethod<span>PaymentMethod</span></div>
+              <div class="ft">Campi di <b>CreateOrderRequest</b> non ancora scritti · dal controller</div>
+            </div>
+          </div>
+
+          <div class="blk" data-m="get" id="r-typo" data-t="Ordini aperti">
+            <div class="lens"><a>▶ Esegui</a><span class="res warn">⚠ nessun endpoint corrisponde</span></div>
+            <div class="l sep"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="h">### </span><span class="ttl">Ordini aperti</span><span class="fold-ph">GET /api/orderz · endpoint non trovato</span></div>
+            <div class="l"><div class="g"><span class="run">▶</span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="m">GET</span> <span class="sch">https://</span><span class="var">{{host}}</span><span class="sl">/</span><span class="seg">api</span><span class="sl">/</span><span class="squig seg">orderz<span class="quick"><b>Nessun controller risponde a GET /api/orderz</b><br>Il più simile è <code>GET /api/orders</code> (OrderController.list).<div class="fix">⌥↵ Correggi in /api/orders</div></span></span><span class="qm">?</span><span class="qk">status</span><span class="eq">=</span><span class="qv">OPEN</span></div>
+            <div class="l lab hl"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="tx">headers · 1</span><span class="ph2">Authorization</span></div>
+            <div class="grp">
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="hk">Authorization</span><span class="hc">:</span> <span class="hv">Bearer</span> <span class="var">{{login.response.body.token}}</span></div>
+            </div>
+          </div>
+
+          <div class="blk folded" data-m="delete" id="r-del" data-t="Annulla ordine">
+            <div class="lens"><a>▶ Esegui</a><span class="res ok" data-peek="del">✓ 204 · 88 ms</span></div>
+            <div class="l sep"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="h">### </span><span class="ttl">Annulla ordine</span><span class="fold-ph" id="delPh">DELETE /api/orders/1042 · 204</span></div>
+            <div class="l"><div class="g"><span class="run">▶</span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="m">DELETE</span> <span class="sch">https://</span><span class="var">{{host}}</span><span class="sl">/</span><span class="seg">api</span><span class="sl">/</span><span class="seg">orders</span><span class="sl">/</span><span class="pv">{{orderId}}</span></div>
+            <div class="l lab hl"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"><span class="ic">▾</span></span></div><span class="tx">headers · 1</span><span class="ph2">Authorization</span></div>
+            <div class="grp">
+            <div class="l"><div class="g"><span class="run"></span><span class="st"></span><span class="n"></span><span class="fo"></span></div><span class="hk">Authorization</span><span class="hc">:</span> <span class="hv">Bearer</span> <span class="var">{{login.response.body.token}}</span></div>
+            </div>
+          </div>
+
+          <div class="usages" id="usages"><header><b id="usTitle"></b><span class="sp"></span><kbd>Alt+F7</kbd><button class="iconbtn" id="usClose">✕</button></header><div id="usBody"></div><footer>↑↓ per scorrere · Invio per aprire · anche nei file .http di altre cartelle</footer></div>
+          <div class="peek" id="peek">
+            <header><span class="res ok" id="peekStatus">✓ 200</span><b id="peekTitle"></b><span class="sp"></span><button class="iconbtn" id="peekClose">✕</button></header>
+            <pre id="peekBody"></pre>
+            <footer><span>143 ms</span><span>8,1 KB</span><span>2 min fa</span><span class="sp"></span><a>Apri nel pannello</a><a>Confronta con l’ultima</a></footer>
+          </div>
+        </div>
+        <div class="stripe" id="stripe"></div>
+      </div>
+    </div>
+
+    <div class="panel side">
+      <div class="bar">Struttura</div>
+      <div class="olist">
+        <div class="og">ordini.http</div>
+        <div class="oi" data-go="r-login"><span class="b" style="color:var(--m-post)">POST</span><span class="t">Login</span><span class="d res ok">200</span></div>
+        <div class="oi" data-go="r-list"><span class="b" style="color:var(--m-get)">GET</span><span class="t">Elenco ordini</span><span class="d res ok">200</span></div>
+        <div class="oi" data-go="r-detail"><span class="b" style="color:var(--m-get)">GET</span><span class="t">Dettaglio ordine</span><span class="d res err">404</span></div>
+        <div class="oi" data-go="r-create"><span class="b" style="color:var(--m-post)">POST</span><span class="t">Crea ordine</span><span class="d res ok">201</span></div>
+        <div class="oi" data-go="r-typo"><span class="b" style="color:var(--m-get)">GET</span><span class="t">Ordini aperti</span><span class="d res warn">⚠</span></div>
+        <div class="oi" data-go="r-del"><span class="b" style="color:var(--m-delete)">DELETE</span><span class="t">Annulla ordine</span><span class="d res ok">204</span></div>
+      </div>
+      <div class="ofoot"><kbd>Ctrl</kbd>+<kbd>F12</kbd> salta a una richiesta</div>
+    </div>
+  </div>
+  <div class="status"><span>ordini.http</span><span class="sp"></span><span class="prot" id="protTxt">🔒 ambiente protetto: conferma su POST · PUT · PATCH · DELETE</span><span class="env" id="envChip">ambiente: dev</span><span>HTTP</span><span>UTF-8</span><span>LF</span><span>Ln 14, Col 9</span></div>
+</div>
+
+<div class="notes">
+  <h2>Cosa cambia</h2>
+  <p>Resta un editor di testo: il file si scrive e si seleziona come prima, i numeri di riga sono continui. Tutto il resto sta dove un IDE lo mette: gutter, una riga di lens sopra la richiesta, suggerimenti a fine riga, popup al passaggio.</p>
+  <div class="rows">
+    <div class="row"><h3>Percorso e query a colori</h3><p>Schema, host, segmenti, <code>?</code>, chiave e valore di ogni parametro, <code>&amp;</code>, variabili del percorso; righe di continuazione indentate come query; metodo colorato per verbo.</p><span class="eff">S</span></div>
+    <div class="row"><h3>Separare le richieste</h3><p>Solo nel gutter e nel testo: una barra colorata per metodo lungo tutto il blocco, tutte le righe con un fondo appena tinto dello stesso colore (più forte sulla riga <code>###</code>, che fa da separatore con il titolo). Le etichette di sezione (<em>body</em>, <em>dopo la risposta</em>) sono un filo tratteggiato nel flusso, spegnibili.</p><span class="eff">M</span></div>
+    <div class="row"><h3>Headers come sezione</h3><p>Gli header hanno la loro etichetta («headers · 2») come il body, e si comprimono dal gutter: da chiusa resta la riga con i nomi. Utile quando sono lunghi o ripetuti.</p><span class="eff">S</span></div>
+    <div class="row"><h3>Comprimi</h3><p>Freccia nel gutter, come per un metodo Java: da chiusa la riga <code>###</code> mostra un riassunto (percorso · stato). Si comprime anche il solo body JSON. Comprimi/espandi tutto; lo stato resta per file.</p><span class="eff">M</span></div>
+    <div class="row"><h3>Usages, come in Java</h3><p>Sopra una variabile (<code>@orderId</code>) o una richiesta con <code>@name</code> compare «N usages» nella stessa lens grigia che Bennu usa sui metodi Java; un clic (o <kbd>Alt</kbd>+<kbd>F7</kbd>) apre il popup con i punti, raggruppati per file, anche di altri <code>.http</code>.</p><span class="eff">M</span></div>
+    <div class="row"><h3>Lens sopra la richiesta</h3><p>Una riga piccola e grigia: Esegui · cURL · Client Java · vai al controller, e l’ultimo stato. Il ▶ resta nel gutter sulla riga del metodo. Cliccando lo stato si apre l’anteprima della risposta senza lasciare il file.</p><span class="eff">M</span></div>
+    <div class="row"><h3>Body JSON, completo dal DTO</h3><p>Il body segue il <code>Content-Type</code>. Con Spring i campi si completano da <code>@RequestBody</code> e si segnalano quelli obbligatori che mancano.</p><span class="eff">M–L</span></div>
+    <div class="row"><h3>Variabili che si spiegano</h3><p>Al passaggio: il valore in ogni ambiente, i segreti mascherati, le dinamiche (<code>{{$uuid}}</code>) di un altro colore, le non definite sottolineate. ⌃Click apre la definizione o la richiesta da cui arriva il valore.</p><span class="eff">S</span></div>
+    <div class="row"><h3>Endpoint non trovato</h3><p>Se nessun controller risponde a quel metodo e percorso, la richiesta si segnala e propone la più simile (⌥↵).</p><span class="eff">M</span></div>
+    <div class="row"><h3>Struttura e stripe</h3><p>Pannello Struttura con le richieste e l’ultimo stato; <kbd>Ctrl</kbd>+<kbd>F12</kbd> per saltare; segni colorati sulla barra a destra per errori e richieste fallite.</p><span class="eff">S</span></div>
+    <div class="row"><h3>Hint a fine riga</h3><p>L’URL risolto nell’ambiente attivo, in grigio corsivo (si spegne). Con ambiente protetto la barra di stato lo dice.</p><span class="eff">S</span></div>
+    <div class="row"><h3>Commenti come documentazione</h3><p>I commenti sopra una richiesta (con <code>@returns</code>, <code>@auth</code>, <code>@since</code>) si rendono in linea come i doc di IntelliJ e si tornano a testo con un clic. Il titolo non si ripete: è già quello della riga <code>###</code>. Più una pagina «File .http» tra le pagine di Bennu.</p><span class="eff">S</span></div>
+    <div class="row"><h3>Altro</h3><p>Disattivare una richiesta (commenta il blocco), «esegui da qui», confronto con l’ultima risposta, <code>Authorization</code> mancante su endpoint protetto, formatta body e header.</p><span class="eff"></span></div>
+  </div>
+</div>
+
+<script>
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const HOSTS = { dev: 'http://localhost:8080', staging: 'https://staging.acme.it', prod: 'https://api.acme.it' };
+  function setEnv(e) {
+    $$('.resolved').forEach(x => x.textContent = HOSTS[e]);
+    $('#envChip').textContent = 'ambiente: ' + e;
+    $('#protTxt').style.display = e === 'prod' ? 'inline' : 'none';
+    $$('.pop tr[data-env]').forEach(tr => tr.classList.toggle('cur', tr.dataset.env === e));
+    $('#delPh').textContent = 'DELETE /api/orders/1042 · 204' + (e === 'prod' ? ' · 🔒 conferma' : '');
+  }
+  $('#env').addEventListener('change', e => setEnv(e.target.value)); setEnv('dev');
+  $('#optHints').onchange = e => $('#code').classList.toggle('hints-off', !e.target.checked);
+  $('#optDocs').onchange = e => $('#code').classList.toggle('docs-off', !e.target.checked);
+  $('#optLab').onchange = e => $('#code').classList.toggle('nolab', !e.target.checked);
+  $$('.l.sep .fo').forEach(f => f.addEventListener('click', () => f.closest('.blk').classList.toggle('folded')));
+  $$('.fold-ph').forEach(p => p.addEventListener('click', () => p.closest('.blk').classList.remove('folded')));
+  $('#foldAll').onclick = () => $$('.blk').forEach(b => b.classList.add('folded'));
+  document.addEventListener('click', e => { if (!e.target.closest('.usages')) $('#usages').classList.remove('open'); });
+  $('#unfoldAll').onclick = () => $$('.blk').forEach(b => b.classList.remove('folded'));
+  $('#showComplete').onclick = () => {
+    const b = $('#r-create'); b.classList.remove('folded'); const c = $('#complete'); c.classList.toggle('open');
+    const lines = $$('.l', b); const at = lines[lines.length - 3]; c.style.top = (at.offsetTop + at.offsetHeight + 2) + 'px';
+  };
+  $$('[data-go]').forEach(o => o.addEventListener('click', () => { const r = $('#' + o.dataset.go); r.classList.remove('folded'); r.scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#crumb').textContent = r.dataset.t; }));
+  const USAGES = {
+    baseUrl: ['baseUrl', [['ordini.http', [[4, '@host = {{baseUrl}}', 'definizione']]]]],
+    orderId: ['orderId', [['ordini.http', [[24, 'GET {{host}}/api/orders/{{orderId}}/items', 'Dettaglio ordine'], [61, 'DELETE {{host}}/api/orders/{{orderId}}', 'Annulla ordine']]], ['clienti.http', [[12, 'GET {{host}}/api/customers/{{orderId}}/orders', 'Ordini del cliente']]]]],
+    login: ['login · response.body.token', [['ordini.http', [[19, 'Authorization: Bearer {{login.response.body.token}}', 'Elenco ordini'], [26, 'Authorization: Bearer {{login.response.body.token}}', 'Dettaglio ordine'], [42, 'Authorization: Bearer {{login.response.body.token}}', 'Crea ordine'], [57, 'Authorization: Bearer {{login.response.body.token}}', 'Ordini aperti'], [62, 'Authorization: Bearer {{login.response.body.token}}', 'Annulla ordine']]]]]
+  };
+  $$('.us').forEach(a => a.addEventListener('click', e => {
+    e.stopPropagation(); const [title, groups] = USAGES[a.dataset.u]; const n = groups.reduce((s, g) => s + g[1].length, 0);
+    $('#usTitle').textContent = 'Usages di ' + title + ' · ' + n;
+    $('#usBody').innerHTML = groups.map(g => '<div class="grp2">' + g[0] + '</div>' + g[1].map((u, i) => '<div class="u' + (i === 0 ? ' sel' : '') + '"><i>' + u[0] + '</i>' + u[1].replace(/&/g, '&amp;').replace(/</g, '&lt;') + '<em>' + u[2] + '</em></div>').join('')).join('');
+    const u = $('#usages'), code = $('#code').getBoundingClientRect(), r = a.getBoundingClientRect();
+    u.style.top = (r.bottom - code.top + $('#code').scrollTop + 4) + 'px'; u.classList.add('open'); $('#peek').classList.remove('open');
+  }));
+  $('#usClose').onclick = () => $('#usages').classList.remove('open');
+  $$('.l.lab.hl').forEach(l => l.addEventListener('click', () => l.classList.toggle('closed')));
+  const BODIES = {
+    login: ['Login', '✓ 200', 'ok', '{\n  "token": "eyJhbGciOiJIUzI1NiJ9…",\n  "expiresIn": 3600\n}'],
+    list: ['Elenco ordini', '✓ 200', 'ok', '{\n  "content": [\n    { "id": 1042, "status": "OPEN", "total": 129.90 },\n    { "id": 1041, "status": "PAID", "total": 54.00 }\n  ],\n  "page": 0, "size": 20, "totalElements": 187\n}'],
+    detail: ['Dettaglio ordine', '✗ 404', 'err', '{\n  "status": 404,\n  "error": "Not Found",\n  "path": "/api/orders/1042/items"\n}'],
+    create: ['Crea ordine', '✓ 201', 'ok', '{\n  "id": 1043,\n  "status": "OPEN",\n  "requestId": "6f1c…"\n}'],
+    del: ['Annulla ordine', '✓ 204', 'ok', '(nessun corpo)']
+  };
+  $$('[data-peek]').forEach(s => s.addEventListener('click', e => {
+    e.stopPropagation(); const [t, st, cls, body] = BODIES[s.dataset.peek], p = $('#peek');
+    $('#peekTitle').textContent = t; $('#peekStatus').textContent = st; $('#peekStatus').className = 'res ' + cls; $('#peekBody').textContent = body;
+    const code = $('#code').getBoundingClientRect(), r = s.getBoundingClientRect();
+    p.style.top = (r.bottom - code.top + $('#code').scrollTop + 6) + 'px'; p.classList.add('open');
+  }));
+  $('#peekClose').onclick = () => $('#peek').classList.remove('open');
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#usages').classList.remove('open'); $('#peek').classList.remove('open'); $('#complete').classList.remove('open'); } });
+  const code = $('#code'), stripe = $('#stripe');
+  function ticks() {
+    stripe.innerHTML = '';
+    const total = code.scrollHeight;
+    [['r-detail', 'var(--danger)'], ['r-typo', 'var(--warning)']].forEach(([id, col]) => {
+      const el = $('#' + id); const i = document.createElement('i'); i.style.background = col;
+      i.style.top = Math.max(2, el.offsetTop / total * stripe.clientHeight) + 'px'; i.onclick = () => el.scrollIntoView({ behavior: 'smooth', block: 'center' }); stripe.appendChild(i);
+    });
+  }
+  window.addEventListener('load', ticks); window.addEventListener('resize', ticks);
+</script>
+</body>
+</html>

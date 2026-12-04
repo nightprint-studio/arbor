@@ -14,6 +14,8 @@ import type {
   DebugDumpDto,
   DebugPauseDto,
   DebugValueDto,
+  HotswapResultDto,
+  HotswapStatusDto,
   StepDepth,
 } from '$lib/types/bennu/debug';
 
@@ -145,4 +147,14 @@ export function debugWatch(
  */
 export function debugDump(sessionId: string, value: DebugValueDto): Promise<DebugDumpDto> {
   return bennu('bennu_debug_dump', { args: { session_id: sessionId, value } });
+}
+
+/** What swapping the recompiled classes into the running program would do. Wire: `bennu_hotswap_status`. */
+export function hotswapStatus(sessionId: string): Promise<HotswapStatusDto> {
+  return bennu('bennu_hotswap_status', { args: { session_id: sessionId } });
+}
+
+/** Swap the recompiled classes the VM will take. Wire: `bennu_hotswap_apply`. */
+export function hotswapApply(sessionId: string): Promise<HotswapResultDto> {
+  return bennu('bennu_hotswap_apply', { args: { session_id: sessionId } });
 }

@@ -25,6 +25,7 @@ import {
 } from './smart-completion';
 import { FLC_DEFAULTS, flcFromConfig, flcToConfig, type FlcSettings } from './flc-settings';
 import { COMMANDS_DEFAULTS, commandsFromConfig, commandsToConfig, type CommandsSettings } from './commands-settings';
+import { HTTP_DEFAULTS, httpFromConfig, httpToConfig, type HttpSettings } from './http-settings';
 
 import {
   CARET_STYLES, CARET_WIDTHS, CARET_BLINKS,
@@ -292,6 +293,7 @@ function createSettingsStore() {
   let smart = $state<SmartCompletionSettings>({ ...SMART_DEFAULTS });
   let flc = $state<FlcSettings>({ ...FLC_DEFAULTS });
   let commands = $state<CommandsSettings>({ ...COMMANDS_DEFAULTS });
+  let http = $state<HttpSettings>({ ...HTTP_DEFAULTS });
   let autoImport = $state(DEFAULTS.autoImport);
   // Folding
   let foldingEnabled = $state(DEFAULTS.foldingEnabled);
@@ -408,6 +410,7 @@ function createSettingsStore() {
         ...smartToConfig(smart),
         ...flcToConfig(flc),
         ...commandsToConfig(commands),
+        ...httpToConfig(http),
         default_encoding: defaultEncoding,
         excluded_dirs: excludedDirList(),
         html_scripts_allowed: htmlScriptsAllowed,
@@ -562,6 +565,12 @@ function createSettingsStore() {
     get commands(): Readonly<CommandsSettings> { return commands; },
     setCommands<K extends keyof CommandsSettings>(key: K, value: CommandsSettings[K]) {
       commands = { ...commands, [key]: value };
+      void persistConfigBacked();
+    },
+    /** What a `.http` buffer shows. */
+    get http(): Readonly<HttpSettings> { return http; },
+    setHttp<K extends keyof HttpSettings>(key: K, value: HttpSettings[K]) {
+      http = { ...http, [key]: value };
       void persistConfigBacked();
     },
     setFlc<K extends keyof FlcSettings>(key: K, value: FlcSettings[K]) {
@@ -749,6 +758,7 @@ function createSettingsStore() {
         smart = smartFromConfig(cfg);
         flc = flcFromConfig(cfg);
         commands = commandsFromConfig(cfg);
+        http = httpFromConfig(cfg);
         // An unknown label from a hand-edited config would reach the BE as an encoding nothing
         // can decode with; the Select offers exactly these three.
         defaultEncoding = (SOURCE_ENCODINGS as readonly string[]).includes(cfg.default_encoding)
@@ -856,6 +866,7 @@ function createSettingsStore() {
       smart = { ...SMART_DEFAULTS };
       flc = { ...FLC_DEFAULTS };
       commands = { ...COMMANDS_DEFAULTS };
+      http = { ...HTTP_DEFAULTS };
       autoImport = DEFAULTS.autoImport;
       foldingEnabled = DEFAULTS.foldingEnabled;
       foldBlockComments = DEFAULTS.foldBlockComments;

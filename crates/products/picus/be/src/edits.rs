@@ -220,6 +220,7 @@ mod tests {
             primary_key: name == "MATRICOLA",
             not_null: false,
             default_value: None,
+            identity: false,
         };
         DmlModel {
             table: "SCHEDARIO".to_string(),

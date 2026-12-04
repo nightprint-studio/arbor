@@ -7,6 +7,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+- **Bennu: `.http` files read as a list of requests** — each request is a block tinted by its verb, the URL is coloured part by part (host, path segments, query keys and values, variables), and requests, headers and bodies fold from the gutter.
+- **Bennu: rows above a `.http` request** — ▶ Run, the last answer, and "N usages" over a `@variable` or a named request, like the count over a Java member.
+- **Bennu: more on `.http` requests** — a cURL row that copies the request as a `curl` command, a ⇢ row that opens the Spring handler answering it, and a hover on `{{variables}}` saying where each comes from.
+- **Bennu: the resolved URL after a `.http` request line**, variables coloured also inside other variables' values, buttons for "request from endpoint" and "run" on the file's toolbar, and **Settings › HTTP files** to choose what a `.http` buffer shows.
+- **Bennu: write a request from a Spring endpoint** — "From endpoint" in the HTTP panel (and a palette entry) lists the project's endpoints and writes the chosen one into the open `.http` file.
+- **Bennu docs: a page on `.http` files.**
+- **Bennu: hot swap in the debug controls** — a ⚡ button counts the classes recompiled since the session began, says which the VM will take and why it will refuse the others, and swaps them on press. A Tomcat started with reloading on is left to reload itself.
+
 ### Changed
 - **Bennu short command: a build where you say** — `clean install di geneweb-repo`, `mvn package del modulo core`: Maven or Gradle goals on a project of the workspace or a module of the open one.
 - **Bennu short command: one reading for every question about what the project has** — count, list, group or rank classes, interfaces, enums, records, methods, fields, constants, endpoints, beans, files, folders and packages, with as many filters as said (place, annotation, name, supertype, modifier, javadoc/tests/constants, type, size): `quante interfacce nel package service`, `conta i file .jsp in webapp`, `metodi pubblici senza javadoc`, `classi per package`. Typos and shorthand are read, verbs included; a question not read whole names the words it missed; counts list what they count, each openable.
@@ -215,6 +224,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **Bennu: "No constructor / overload takes N arguments" now says how many it does take** (`… — it takes 3 or 25`), so a wrong count is told from a wrong type at a glance.
 
 ### Fixed
+- **Bennu: endpoint paths written with constants** of a class Spring does not otherwise touch lost the constant in `.http` requests, generated clients and Hirundo’s detected endpoints; constants are now read from anywhere in the project (interfaces and static imports included), and one that cannot be read stays visible by name.
+- **Bennu: Rerun this could start a program on another JDK** once its project had been left for a different one; the level is now read from the run's own project.
+- **Bennu: a class of the project could open read-only** after a go-to that resolved it like a library type — notably a class of a module the current one does not depend on; project sources are always editable now.
+- **Bennu: an endpoint converted to `.http` now evaluates the constants in its path** (`@RequestMapping(BASE_PATH + "authorization")`), in the same class or in another class of the project.
+- **Picus › Generate entity: `@GeneratedValue(strategy = GenerationType.IDENTITY)` now also for PostgreSQL `GENERATED … AS IDENTITY` keys**, not only `serial` and sequence defaults.
+- **Bennu: no false "Cannot resolve symbol" on a member type inherited by a nested or anonymous class** (`new Inventory() { … Item.of(…) }` with `Item` declared inside `Inventory`).
 - **Bennu short command: `quanti file ha questo progetto`** is read as a question about the whole project instead of going unanswered.
 - **Bennu: an enum constant with the wrong number of arguments is an error** (`DOMAIN("X")` when the constructor takes two).
 - **Bennu: "result discarded" no longer flags a `case … ->` arm of a switch used as a value** (`return switch …`, `var x = switch …`).
