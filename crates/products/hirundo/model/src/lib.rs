@@ -18,9 +18,12 @@
 
 pub mod assertion;
 pub mod auth;
+pub mod cond;
 pub mod cookies;
 pub mod curl;
+pub mod directives;
 pub mod env;
+pub mod filters;
 pub mod format;
 pub mod httpfile;
 pub mod kv;
@@ -30,9 +33,12 @@ pub mod openapi;
 pub mod prelude;
 pub mod prepare;
 pub mod request;
+pub mod scan;
 pub mod slug;
 pub mod soap;
 pub mod sse;
+pub mod stamp;
+pub mod template;
 pub mod vars;
 
 mod tomlw;

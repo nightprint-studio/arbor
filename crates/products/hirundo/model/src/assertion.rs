@@ -93,6 +93,11 @@ pub fn split_lua(script: &str) -> (String, Option<String>) {
     (declarative.join("\n"), None)
 }
 
+/// Whether `line` is a well-formed assertion; the reason when it is not.
+pub fn check_line(line: &str) -> Result<(), String> {
+    parse_line(line.trim()).map(|_| ())
+}
+
 /// Run every assertion line of `script` against the response.
 pub fn run(script: &str, response: &ResponseView) -> Vec<Outcome> {
     let (declarative, _) = split_lua(script);
@@ -219,6 +224,15 @@ fn extract(subject: &Subject, r: &ResponseView) -> Vec<Option<Value>> {
             })
             .collect(),
     }
+}
+
+/// The value at `path` (`user.id`, `items[0].name`, `$.total`) in a JSON text, as text: a string without its quotes,
+/// anything else as JSON. `None` when the text is not JSON or the path leads nowhere (or to `null`).
+pub fn json_text(body: &str, path: &str) -> Option<String> {
+    let path = path.trim().trim_start_matches('$').trim_start_matches('.');
+    let root = serde_json::from_str::<Value>(body).ok()?;
+    let segs = parse_path(path).ok()?;
+    walk(&root, &segs).into_iter().next().flatten().filter(|v| !v.is_null()).map(|v| as_text(&v))
 }
 
 fn walk(value: &Value, segs: &[Seg]) -> Vec<Option<Value>> {

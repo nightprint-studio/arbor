@@ -14,6 +14,16 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **Bennu: the resolved URL after a `.http` request line**, variables coloured also inside other variables' values, buttons for "request from endpoint" and "run" on the file's toolbar, and **Settings › HTTP files** to choose what a `.http` buffer shows.
 - **Bennu: write a request from a Spring endpoint** — "From endpoint" in the HTTP panel (and a palette entry) lists the project's endpoints and writes the chosen one into the open `.http` file.
 - **Bennu docs: a page on `.http` files.**
+- **Hirundo / Bennu: a richer `.http` syntax** — optional `{{x?}}`, defaults `{{x ?? 10}}`, types `{{x:int}}` and shell-like pipe filters (text, lists, maps, encoding, hashes, dates, JSON), with completion for them.
+- **`.http` directives without a `#`** — `@if` / `@unless`, `@for` (list, range, file), `@let` (a stable `$uuid`), `@expect`, `@timeout`, `@retry`, `@env`, `@fragment` / `@use`; a `#` in front of a query or header line switches it off.
+- **Bennu: the HTTP panel shows what was sent** — the request headers (with the `Authorization` that was added) above the answer.
+- **`.http`: multi-line maps, expressions as filter arguments, and colours for all of it** — `@let claims = {` … `}` over several lines, `jwt(chiave | sha256("key"))`, and the editor now colours filters, operators, types and the conditions of directives.
+- **Bennu: hover on `.http` built-ins** — over a pipe filter, a dynamic variable, a `:type`, an operator or an `@directive`, a card says what it does and what it takes.
+- **`.http`: headers after a blank line are flagged** — a blank line between the request line and its headers turns them into the body; the editor now says so.
+- **`.http` functions** — `@fn bearer(claims, key) = …` defines a function used after a pipe, `{{ claims | bearer(chiave) }}`, so a computation is written once for every request.
+- **`.http`: fragments carry directives** — a `@fragment` can hold `@let`, `@expect`… together with headers, so a shared token is written once and added with `@use`.
+- **`.http` bearer tokens** — a `jwt` filter signs a claims map (HS256 or none, optional header fields), and `jwt_payload` / `jwt_header` read one back.
+- **`.http` answers and lists** — a request reads the answer of an earlier one (`{{login.response.body.id}}`), and lists or maps become repeated parameters or a joined query.
 - **Bennu: hot swap in the debug controls** — a ⚡ button counts the classes recompiled since the session began, says which the VM will take and why it will refuse the others, and swaps them on press. A Tomcat started with reloading on is left to reload itself.
 
 ### Changed
@@ -224,6 +234,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **Bennu: "No constructor / overload takes N arguments" now says how many it does take** (`… — it takes 3 or 25`), so a wrong count is told from a wrong type at a glance.
 
 ### Fixed
+- **Bennu: the caret at the end of a `.http` request line** is drawn right after the last character, not after the resolved-URL tag.
+- **Bennu: a `main` added to an existing class** now gets its ▶ and shows in the run configuration right after saving, without reopening the project.
 - **Bennu: endpoint paths written with constants** of a class Spring does not otherwise touch lost the constant in `.http` requests, generated clients and Hirundo’s detected endpoints; constants are now read from anywhere in the project (interfaces and static imports included), and one that cannot be read stays visible by name.
 - **Bennu: Rerun this could start a program on another JDK** once its project had been left for a different one; the level is now read from the run's own project.
 - **Bennu: a class of the project could open read-only** after a go-to that resolved it like a library type — notably a class of a module the current one does not depend on; project sources are always editable now.

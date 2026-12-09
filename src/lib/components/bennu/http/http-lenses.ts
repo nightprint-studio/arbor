@@ -24,7 +24,7 @@ export interface HttpLens {
 
 const encoder = new TextEncoder();
 const VARIABLE_DEF = /^\s*@([^\s=]+)\s*=/;
-const NAME_DEF = /^\s*(?:#|\/\/)\s*@name\s+(\S+)/;
+const NAME_DEF = /^\s*(?:(?:#|\/\/)\s*)?@name\s+(\S+)/;
 
 /** Byte offset of the start of every line (index 0 is line 1). */
 export function lineByteOffsets(lines: string[]): number[] {

@@ -253,6 +253,17 @@ mod tests {
         assert!(td.methods.iter().any(is_main_method), "should detect main(String[])");
     }
 
+    /// An annotation on the method and a `final` parameter change nothing about being an entry point.
+    #[test]
+    fn detects_an_annotated_main_with_a_final_parameter() {
+        let src = "public class T {
+    @SneakyThrows
+    public static void main(final String[] args) {}
+}
+";
+        assert!(extract_symbols(src).types[0].methods.iter().any(is_main_method));
+    }
+
     /// Varargs `main(String... args)` is a valid entry point too.
     #[test]
     fn detects_varargs_main() {

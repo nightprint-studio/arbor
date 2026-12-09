@@ -9,13 +9,17 @@
 //! Called with *no* variables the result keeps its `{{…}}`, which is how "copy as cURL, variables
 //! unresolved" works.
 
+use std::cell::RefCell;
+
 use crate::auth::{self, Auth};
+use crate::filters::{split_pair, ListStyle};
 use crate::kv::{enabled_pairs, percent_encode, KeyValue};
 use crate::multipart::{parts_of, FormPart};
 use crate::method::Method;
 use crate::request::{BodyKind, HttpRequest};
 use crate::soap::{add_username_token, protocol_headers};
-use crate::vars::{interpolate, ResolvedVars};
+use crate::template::{parse, render, Piece, Rendered};
+use crate::vars::ResolvedVars;
 
 /// A param whose key starts with this is a **path variable** (`path:id`), not a query parameter: its value
 /// replaces `{{id}}` in the URL. It is how a request made from a Spring `/orders/{id}` keeps the `id` as a row of its
@@ -56,6 +60,9 @@ pub struct Prepared {
     pub verify_tls: bool,
     /// Variables that had no value, once each. A request with any of these should not be sent.
     pub unresolved: Vec<String>,
+    /// What is wrong with the expressions themselves — an unknown filter, a value that is not of its declared
+    /// type. A request with any of these should not be sent either.
+    pub invalid: Vec<String>,
 }
 
 fn set_header(headers: &mut Vec<(String, String)>, name: String, value: String) {
@@ -74,28 +81,106 @@ fn with_scheme(url: &str) -> String {
     if url.is_empty() || url.contains("://") || url.starts_with("{{") { url.to_string() } else { format!("http://{url}") }
 }
 
+/// The rows as `(name, value)` pairs, each evaluated. A row with an optional part (`{{x?}}`) that has no value is left
+/// out; a row whose name is a map (`{{filters | query}}`) becomes one pair per entry, and a value that is a list
+/// (`{{ids | repeat}}`, `{{ids | indexed}}`) one pair per item.
+fn expand_rows(rows: &[KeyValue], eval: &dyn Fn(&str) -> Rendered) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (key, value) in enabled_pairs(rows) {
+        let (k, v) = (eval(&key), eval(&value));
+        if k.omitted || v.omitted {
+            continue;
+        }
+        if let Some((items, ListStyle::Pairs)) = &k.list {
+            out.extend(items.iter().map(|item| {
+                let (name, val) = split_pair(item);
+                (name.to_string(), val.to_string())
+            }));
+            continue;
+        }
+        match &v.list {
+            Some((items, ListStyle::Repeat)) => out.extend(items.iter().map(|item| (k.text.clone(), item.clone()))),
+            Some((items, ListStyle::Indexed)) => out.extend(items.iter().enumerate().map(|(n, item)| (format!("{}[{n}]", k.text), item.clone()))),
+            _ => out.push((k.text, v.text)),
+        }
+    }
+    out
+}
+
+/// The value of a JSON property written on one line: `"note": "{{note?}}",` → `"{{note?}}"`.
+fn property_value(line: &str) -> Option<&str> {
+    let rest = line.trim().strip_prefix('"')?;
+    let (mut escaped, mut close) = (false, None);
+    for (i, c) in rest.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            close = Some(i);
+            break;
+        }
+    }
+    let after = rest[close? + 1..].trim_start().strip_prefix(':')?;
+    Some(after.trim().trim_end_matches(',').trim())
+}
+
+/// Whether a JSON value is nothing but one optional expression: `{{x?}}` or `"{{x?}}"`.
+fn is_optional_only(value: &str) -> bool {
+    matches!(parse(value.trim().trim_matches('"')).as_slice(), [Piece::Expr { expr, .. }] if expr.optional)
+}
+
+/// A JSON body with its expressions evaluated. A property whose whole value is an optional expression without a
+/// value is taken out of the object (and the comma it leaves behind with it).
+fn render_json(text: &str, eval: &dyn Fn(&str) -> Rendered) -> String {
+    let mut kept: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if property_value(line).is_some_and(|v| is_optional_only(v) && eval(v.trim().trim_matches('"')).omitted) {
+            if !line.trim_end().ends_with(',') {
+                if let Some(previous) = kept.last_mut() {
+                    *previous = previous.trim_end().trim_end_matches(',').to_string();
+                }
+            }
+            continue;
+        }
+        kept.push(eval(line).text);
+    }
+    kept.join("\n")
+}
+
 pub fn prepare(req: &HttpRequest, inherited: &Inherited<'_>, vars: &ResolvedVars) -> Prepared {
-    let mut unresolved: Vec<String> = Vec::new();
-    let mut fill = |text: &str| -> String {
-        let done = interpolate(text, vars);
-        for name in done.unresolved {
-            if !unresolved.contains(&name) {
-                unresolved.push(name);
+    let unresolved = RefCell::new(Vec::<String>::new());
+    let invalid = RefCell::new(Vec::<String>::new());
+    // Every piece of text goes through here: a variable with no value is noted, so is a problem with an expression.
+    let eval = |text: &str| -> Rendered {
+        let done = render(text, vars);
+        for name in &done.unresolved {
+            let mut seen = unresolved.borrow_mut();
+            if !seen.contains(name) {
+                seen.push(name.clone());
             }
         }
-        done.text
+        for why in &done.errors {
+            let mut seen = invalid.borrow_mut();
+            if !seen.contains(why) {
+                seen.push(why.clone());
+            }
+        }
+        done
     };
+    let mut fill = |text: &str| -> String { eval(text).text };
 
     // Headers: the levels above first, so a request's own header replaces an inherited one of the same name.
     let mut headers: Vec<(String, String)> = Vec::new();
     for rows in inherited.headers.iter().copied().chain(std::iter::once(req.headers.as_slice())) {
-        for (k, v) in enabled_pairs(rows) {
-            set_header(&mut headers, fill(&k), fill(&v));
+        for (k, v) in expand_rows(rows, &eval) {
+            set_header(&mut headers, k, v);
         }
     }
 
     // Query: the request's own params, then whatever the auth adds (an API key in the query).
-    let mut query: Vec<(String, String)> = enabled_pairs(&req.params).into_iter().filter(|(k, _)| !k.starts_with(PATH_PARAM_PREFIX)).map(|(k, v)| (percent_encode(&fill(&k)), percent_encode(&fill(&v)))).collect();
+    let own_params: Vec<KeyValue> = req.params.iter().filter(|r| !r.key.trim().starts_with(PATH_PARAM_PREFIX)).cloned().collect();
+    let mut query: Vec<(String, String)> = expand_rows(&own_params, &eval).into_iter().map(|(k, v)| (percent_encode(&k), percent_encode(&v))).collect();
 
     let mut ws_security: Option<(String, String)> = None;
     let mut chain: Vec<&Auth> = inherited.auth.clone();
@@ -129,7 +214,7 @@ pub fn prepare(req: &HttpRequest, inherited: &Inherited<'_>, vars: &ResolvedVars
             (None, None)
         }
         BodyKind::Empty => (None, None),
-        BodyKind::Json => (Some(fill(&req.body.text)), Some("application/json")),
+        BodyKind::Json => (Some(render_json(&req.body.text, &eval)), Some("application/json")),
         BodyKind::Text => (Some(fill(&req.body.text)), Some("text/plain")),
         BodyKind::Xml => (Some(fill(&req.body.text)), Some("application/xml")),
         BodyKind::Soap => {
@@ -148,13 +233,7 @@ pub fn prepare(req: &HttpRequest, inherited: &Inherited<'_>, vars: &ResolvedVars
             (Some(envelope), None)
         }
         BodyKind::Form => {
-            let pairs: Vec<String> = enabled_pairs(&req.body.form)
-                .into_iter()
-                .map(|(k, v)| {
-                    let (k, v) = (percent_encode(&fill(&k)), percent_encode(&fill(&v)));
-                    format!("{k}={v}")
-                })
-                .collect();
+            let pairs: Vec<String> = expand_rows(&req.body.form, &eval).into_iter().map(|(k, v)| format!("{}={}", percent_encode(&k), percent_encode(&v))).collect();
             (Some(pairs.join("&")), Some("application/x-www-form-urlencoded"))
         }
     };
@@ -174,7 +253,8 @@ pub fn prepare(req: &HttpRequest, inherited: &Inherited<'_>, vars: &ResolvedVars
         timeout_ms: req.settings.timeout_ms,
         follow_redirects: req.settings.follow_redirects,
         verify_tls: req.settings.verify_tls,
-        unresolved,
+        unresolved: unresolved.into_inner(),
+        invalid: invalid.into_inner(),
     }
 }
 
@@ -299,6 +379,46 @@ mod tests {
         let p = prepare(&r, &Inherited::default(), &vars(&[("baseUrl", "http://x")]));
         assert_eq!(p.body.as_deref(), Some("user=mario%20rossi&pw=a%26b"));
         assert!(p.headers.contains(&("Content-Type".to_string(), "application/x-www-form-urlencoded".to_string())));
+    }
+
+    #[test]
+    fn an_optional_param_or_header_without_a_value_is_left_out() {
+        let mut r = req();
+        r.params = vec![KeyValue::new("status", "{{status?}}"), KeyValue::new("page", "{{page ?? 0}}"), KeyValue::new("sort", "{{sort?}}")];
+        r.headers = vec![KeyValue::new("X-Trace", "{{trace?}}"), KeyValue::new("Accept", "application/json")];
+        let p = prepare(&r, &Inherited::default(), &vars(&[("baseUrl", "http://x"), ("sort", "name")]));
+        assert_eq!(p.url, "http://x/api/bandi?page=0&sort=name");
+        assert_eq!(p.headers, [("Accept".to_string(), "application/json".to_string())]);
+        assert!(p.unresolved.is_empty() && p.invalid.is_empty());
+    }
+
+    #[test]
+    fn a_map_spreads_into_params_and_a_list_into_one_param_per_item() {
+        let mut r = req();
+        r.params = vec![KeyValue::new("{{filters | query}}", ""), KeyValue::new("id", "{{ids | repeat}}"), KeyValue::new("n", "{{ids | indexed}}")];
+        let p = prepare(&r, &Inherited::default(), &vars(&[("baseUrl", "http://x"), ("filters", "{status: OPEN, page: , size: 20}"), ("ids", "1,2")]));
+        assert_eq!(p.url, "http://x/api/bandi?status=OPEN&size=20&id=1&id=2&n%5B0%5D=1&n%5B1%5D=2");
+    }
+
+    #[test]
+    fn a_json_property_that_is_an_optional_without_a_value_is_taken_out() {
+        let mut r = req();
+        r.method = Method::Post;
+        r.body = Body { kind: BodyKind::Json, text: "{\n  \"customerId\": {{customerId}},\n  \"note\": \"{{note?}}\",\n  \"coupon\": \"{{coupon?}}\",\n  \"priority\": {{priority ?? 0}}\n}".into(), form: vec![] };
+        let p = prepare(&r, &Inherited::default(), &vars(&[("baseUrl", "http://x"), ("customerId", "7"), ("coupon", "XMAS")]));
+        assert_eq!(p.body.as_deref(), Some("{\n  \"customerId\": 7,\n  \"coupon\": \"XMAS\",\n  \"priority\": 0\n}"));
+
+        r.body.text = "{\n  \"a\": 1,\n  \"b\": \"{{b?}}\"\n}".into();
+        let p = prepare(&r, &Inherited::default(), &vars(&[("baseUrl", "http://x")]));
+        assert_eq!(p.body.as_deref(), Some("{\n  \"a\": 1\n}"), "the comma before the property that went is taken with it");
+    }
+
+    #[test]
+    fn a_bad_expression_is_reported_not_sent() {
+        let mut r = req();
+        r.params = vec![KeyValue::new("page", "{{page:int}}"), KeyValue::new("q", "{{q | nope}}")];
+        let p = prepare(&r, &Inherited::default(), &vars(&[("baseUrl", "http://x"), ("page", "abc"), ("q", "x")]));
+        assert_eq!(p.invalid.len(), 2, "{:?}", p.invalid);
     }
 
     #[test]

@@ -17,10 +17,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::filters::ListStyle;
 use crate::kv::KeyValue;
-
-/// How deep `{{a}}` → `{{b}}` → … is followed before giving up (a variable that refers to itself).
-const MAX_DEPTH: u32 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -59,11 +57,22 @@ pub struct Resolved {
     pub secret: bool,
 }
 
+/// What an earlier request's answer said, kept so a later request can use it: `{{login.response.body.token}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StoredResponse {
+    pub status: u16,
+    pub time_ms: u64,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ResolvedVars {
     pub values: BTreeMap<String, Resolved>,
     /// Secrets declared but not found in the keyring.
     pub missing_secrets: Vec<String>,
+    /// The answers of earlier requests, by the request's name.
+    pub responses: BTreeMap<String, StoredResponse>,
 }
 
 /// Fold the layers into the value each name has. `secret` looks a secret up by the layer that declares it.
@@ -99,39 +108,18 @@ pub struct Interpolated {
     pub text: String,
     /// Names that had no value, once each, in the order they were met. Their `{{…}}` is left in the text.
     pub unresolved: Vec<String>,
+    /// An optional expression (`{{x?}}`) had no value: whatever holds this text is to be left out.
+    pub omitted: bool,
+    /// Things wrong with the expressions themselves (an unknown filter, a value of the wrong type).
+    pub errors: Vec<String>,
+    /// The whole text was one expression that produced a list with a layout (`repeat`, `indexed`, `query`).
+    pub list: Option<(Vec<String>, ListStyle)>,
 }
 
-/// Replace every `{{name}}` with its value. A value may itself contain `{{…}}`.
+/// Evaluate every `{{…}}` of `text` (see [`crate::template`]). A value may itself contain `{{…}}`.
 pub fn interpolate(text: &str, vars: &ResolvedVars) -> Interpolated {
-    let mut unresolved = Vec::new();
-    let text = expand(text, vars, 0, &mut unresolved);
-    Interpolated { text, unresolved }
-}
-
-fn expand(text: &str, vars: &ResolvedVars, depth: u32, unresolved: &mut Vec<String>) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("{{") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        let Some(end) = after.find("}}") else {
-            out.push_str(&rest[start..]);
-            return out;
-        };
-        let name = after[..end].trim();
-        match vars.values.get(name) {
-            Some(r) if depth < MAX_DEPTH => out.push_str(&expand(&r.value, vars, depth + 1, unresolved)),
-            _ => {
-                if !name.is_empty() && !unresolved.iter().any(|u| u == name) {
-                    unresolved.push(name.to_string());
-                }
-                out.push_str(&rest[start..start + 2 + end + 2]);
-            }
-        }
-        rest = &after[end + 2..];
-    }
-    out.push_str(rest);
-    out
+    let r = crate::template::render(text, vars);
+    Interpolated { text: r.text, unresolved: r.unresolved, omitted: r.omitted, errors: r.errors, list: r.list }
 }
 
 #[cfg(test)]

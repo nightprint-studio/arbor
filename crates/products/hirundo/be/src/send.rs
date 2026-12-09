@@ -96,6 +96,9 @@ pub enum SendResult {
 #[arbor_rpc::handler]
 async fn request_send(state: &HirundoState, args: SendArgs) -> Result<SendResult, String> {
     let built = build(state, &args.target, true)?;
+    if !built.prepared.invalid.is_empty() {
+        return Err(built.prepared.invalid.join("; "));
+    }
     if !built.prepared.unresolved.is_empty() || !built.resolved.missing_secrets.is_empty() {
         return Ok(SendResult::Unresolved { names: built.prepared.unresolved, missing_secrets: built.resolved.missing_secrets });
     }
@@ -291,6 +294,7 @@ mod tests {
             follow_redirects: true,
             verify_tls: true,
             unresolved: vec![],
+            invalid: vec![],
         };
         let err = execute(&p).await.unwrap_err();
         assert!(err.contains("connect") || err.contains("timed out") || !err.is_empty(), "{err}");

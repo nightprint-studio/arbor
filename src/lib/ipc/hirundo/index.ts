@@ -143,12 +143,28 @@ export interface HttpDiag {
 }
 
 export type HttpRunResult =
-  | { outcome: 'sent'; name: string; method: Method; url: string; response: ResponseData; tests: string; warnings: string[] }
+  | { outcome: 'sent'; name: string; method: Method; url: string; response: ResponseData; tests: string; warnings: string[]; attempts: number; sent: { headers: [string, string][]; body: string | null } }
   | { outcome: 'unresolved'; name: string; names: string[] }
-  | { outcome: 'needs_confirmation'; name: string; env: string; method: Method; url: string };
+  | { outcome: 'needs_confirmation'; name: string; env: string; method: Method; url: string }
+  /** An `@if` / `@unless` said no. */
+  | { outcome: 'skipped'; name: string; reason: string }
+  /** An expression of the request is wrong (an unknown filter, a value of the wrong type). */
+  | { outcome: 'invalid'; name: string; errors: string[] }
+  | { outcome: 'failed'; name: string; error: string }
+  /** `@for`: one result per pass. */
+  | { outcome: 'series'; name: string; items: { label: string; result: HttpRunResult }[] };
+
+/** One pipe filter, as the engine describes it (completion and hover read this). */
+export interface HttpFilterInfo {
+  group: string;
+  name: string;
+  args: string;
+  summary: string;
+}
 
 export const httpOutline = (text: string) => hirundo<HttpOutlineEntry[]>('http_outline', { text });
 export const httpEnvs = (dir: string | null) => hirundo<HttpEnvBrief[]>('http_envs', { dir });
 export const httpCheck = (text: string, dir: string | null, env: string | null) => hirundo<HttpDiag[]>('http_check', { text, dir, env });
+export const httpFilters = () => hirundo<HttpFilterInfo[]>('http_filters', {});
 export const httpRun = (args: { text: string; line: number; dir: string | null; env: string | null; request_id: string; confirmed?: boolean }) =>
   hirundo<HttpRunResult>('http_run', { args });

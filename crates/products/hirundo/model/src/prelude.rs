@@ -10,7 +10,11 @@ pub use crate::format::{
     env_types_from_text, env_types_to_text, environment_from_text, environment_to_text, local_from_text, local_to_text, meta_from_text, meta_to_text, request_from_text, request_to_text, Local, Meta,
     GITIGNORE,
 };
-pub use crate::httpfile::{diagnose as diagnose_http, file_variables, Diag as HttpDiag, dynamic_names, dynamic_value, dynamic_vars, parse_http_env, parse_http_file, to_http_file, HttpEntry};
+pub use crate::cond::{check as check_condition, evaluate as evaluate_condition};
+pub use crate::directives::{duration_ms, Condition, Directives, Loop, Retry, RowCondition, RowTarget};
+pub use crate::filters::{is_filter, parse_list, parse_map, FilterInfo, ListStyle, FILTER_CATALOG};
+pub use crate::httpfile::{diagnose as diagnose_http, dynamic_names, dynamic_names_in, dynamic_value, dynamic_vars, file_variables, FUNCTION_KEY, parse_http_env, parse_http_file, to_http_file, Diag as HttpDiag, HttpEntry};
+pub use crate::template::{is_known_type, references as template_references, render as render_template, Rendered};
 pub use crate::kv::{enabled_pairs, parse_text as parse_kv_text, percent_decode, percent_encode, to_text as kv_to_text, KeyValue, SECRET_MARK};
 pub use crate::method::Method;
 pub use crate::prepare::{prepare, Inherited, Prepared, PATH_PARAM_PREFIX};
@@ -21,4 +25,4 @@ pub use crate::cookies::{domain_matches, parse_set_cookie, path_matches, site_of
 pub use crate::multipart::{boundary_for, content_type_header, encode as encode_multipart, file_name, guess_content_type, Encoded, FormPart};
 pub use crate::sse::{SseEvent, SseParser};
 pub use crate::slug::{slugify, unique as unique_slug};
-pub use crate::vars::{interpolate, resolve as resolve_vars, Interpolated, Resolved, ResolvedVars, VarLayer, VarScope, VarSource};
+pub use crate::vars::{interpolate, resolve as resolve_vars, Interpolated, Resolved, ResolvedVars, StoredResponse, VarLayer, VarScope, VarSource};

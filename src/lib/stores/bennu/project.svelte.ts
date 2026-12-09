@@ -50,6 +50,7 @@ import { opensAsPreview } from '$lib/utils/preview-files';
 import { didChange as ipcDidChange } from '$lib/ipc/bennu/nav';
 // Told when the index changed under open files without a build (a new or deleted type).
 import { bennuIndexStore } from './index.svelte';
+import { bennuMainClassStore } from './main-classes.svelte';
 // Local history — told about the one kind of change the editor cannot infer from its own
 // actions. Kept in its own IPC file, like the rest of the per-domain bennu surface.
 import { noteExternal as ipcNoteExternal } from '$lib/ipc/bennu/history';
@@ -1028,6 +1029,7 @@ function createProjectStore() {
     // write supersedes it). Best-effort: even if the disk write failed above, we don't loop-retry.
     markSaved(path, text);
     reindexNow(path, unseen && isJavaFile(path));
+    if (isJavaFile(path) && project?.root) bennuMainClassStore.noteSaved(project.root, path, text);
     // Refresh the Problems panel project-wide (silent, debounced) so cross-file effects of this
     // save appear without a manual "Validate".
     scheduleProblemsRefresh();

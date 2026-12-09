@@ -46,10 +46,14 @@ class ResolvedUrl extends WidgetType {
     return other.url === this.url;
   }
   toDOM() {
-    const el = document.createElement('span');
-    el.className = 'cm-http-resolved';
-    el.textContent = `→ ${this.url}`;
-    return el;
+    // The gap to the URL is the pill's margin, which sits INSIDE this wrapper: a margin on the widget's own
+    // box is outside the rectangle the editor measures, so a caret at the end of the line was drawn after it.
+    const wrap = document.createElement('span');
+    const pill = document.createElement('span');
+    pill.className = 'cm-http-resolved';
+    pill.textContent = `→ ${this.url}`;
+    wrap.append(pill);
+    return wrap;
   }
   ignoreEvent() {
     return true;

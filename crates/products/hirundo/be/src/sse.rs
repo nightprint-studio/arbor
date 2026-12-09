@@ -78,6 +78,9 @@ pub fn decode_chunk(buf: &mut Vec<u8>, new: &[u8]) -> String {
 #[arbor_rpc::handler]
 async fn sse_start(state: &HirundoState, args: StartArgs) -> Result<Started, String> {
     let built = build(state, &args.target, true)?;
+    if !built.prepared.invalid.is_empty() {
+        return Err(built.prepared.invalid.join("; "));
+    }
     if !built.prepared.unresolved.is_empty() || !built.resolved.missing_secrets.is_empty() {
         return Ok(Started::Unresolved { names: built.prepared.unresolved, missing_secrets: built.resolved.missing_secrets });
     }

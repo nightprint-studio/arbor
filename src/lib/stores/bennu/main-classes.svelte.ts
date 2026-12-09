@@ -85,6 +85,19 @@ function createMainClassStore() {
       inflight.delete(root);
     },
 
+    /**
+     * A Java file was saved. Writing a `main` into an existing class (or taking it out) moves no file, so
+     * the index is not "patched" and nobody would ask again — the ▶ and the Run picker kept describing the
+     * project from before. Rescan when the saved text mentions a `main`, or when the file was an entry
+     * point and may no longer be one; every other save costs nothing.
+     */
+    noteSaved(root: string, path: string, text: string) {
+      if (!byRoot.has(root)) return;
+      const here = path.replace(/\\/g, '/');
+      const wasEntry = (byRoot.get(root) ?? []).some((e) => e.source_file === here);
+      if (wasEntry || /\bmain\s*\(/.test(text)) this.refreshAll();
+    },
+
     /** Rescan every project already read — after the index changed without a build. What is held
      *  stays on screen until the new answer replaces it: the gutter's ▶ and the picker read once per
      *  project and would not ask again for an emptied entry. Debounced, so a burst of patches (a

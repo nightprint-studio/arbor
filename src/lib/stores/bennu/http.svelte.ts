@@ -8,9 +8,9 @@
  * history of what was sent.
  */
 import { toastStore } from '$lib/feedback/stores/toasts.svelte';
-import { httpCheck, httpEnvs, httpOutline, httpRun, testsRun, type HttpDiag, type HttpEnvBrief, type HttpOutlineEntry } from '$lib/ipc/hirundo';
+import { httpCheck, httpEnvs, httpFilters, httpOutline, httpRun, testsRun, type HttpDiag, type HttpEnvBrief, type HttpOutlineEntry, type HttpRunResult } from '$lib/ipc/hirundo';
 import { ensureBackend } from '$lib/ipc/rpc';
-import { setEnvironmentVariables } from '$lib/components/bennu/http/http-completion';
+import { setEnvironmentVariables, setFilters } from '$lib/components/bennu/http/http-completion';
 import type { ResponseData, TestReport } from '$lib/types/hirundo';
 import { bennuUiStore } from './ui.svelte';
 
@@ -59,12 +59,15 @@ function createBennuHttp() {
   let file = $state<string | null>(null);
   let name = $state('');
   let response = $state<ResponseData | null>(null);
+  /** The headers and body of the request as it went out — what the answer was to. */
+  let sent = $state<{ headers: [string, string][]; body: string | null } | null>(null);
   let report = $state<TestReport | null>(null);
   let error = $state<string | null>(null);
   let unresolved = $state<string[]>([]);
   let history = $state<HttpHistoryEntry[]>([]);
   let pending = $state<PendingRun | null>(null);
   let ready: Promise<void> | null = null;
+  let filtersLoaded = false;
   /** Bumped by the palette: the editor runs the request at its caret. */
   let runAtCaretTick = $state(0);
   let importOpen = $state(false);
@@ -80,6 +83,7 @@ function createBennuHttp() {
   async function loadEnvs(path: string) {
     try {
       await backend();
+      if (!filtersLoaded) { filtersLoaded = true; httpFilters().then(setFilters).catch(() => { filtersLoaded = false; }); }
       envs = await httpEnvs(dirOf(path));
       if (!envs.some((e) => e.name === env)) env = envs[0]?.name ?? null;
       setEnvironmentVariables(envs.find((e) => e.name === env)?.vars ?? []);
@@ -96,6 +100,39 @@ function createBennuHttp() {
     } catch { /* the engine is not up yet: the next edit asks again */ }
   }
 
+  /** Put one outcome on screen. A `@for` series shows its last answer and says how the passes went. */
+  async function show(result: HttpRunResult, path: string, at: { text: string; line: number; dir: string | null }) {
+    name = result.name;
+    switch (result.outcome) {
+      case 'unresolved':
+        response = null; unresolved = result.names; break;
+      case 'needs_confirmation':
+        pending = { ...at, name: result.name, env: result.env }; break;
+      case 'skipped':
+        toastStore.show(`${result.name}: skipped (${result.reason})`, 'info'); break;
+      case 'invalid':
+        response = null; error = result.errors.join('\n'); break;
+      case 'failed':
+        response = null; error = result.error; break;
+      case 'series': {
+        const sent = result.items.filter((i) => i.result.outcome === 'sent');
+        for (const item of sent) await show(item.result, path, at);
+        const failed = result.items.length - sent.length;
+        toastStore.show(`${result.name}: ${sent.length} of ${result.items.length} passes sent${failed ? `, ${failed} not` : ''}`, failed ? 'warning' : 'success');
+        break;
+      }
+      case 'sent':
+        response = result.response;
+        sent = result.sent;
+        report = result.tests.trim() ? await testsRun(result.tests, result.response).catch(() => null) : null;
+        for (const w of result.warnings) toastStore.show(w, 'info');
+        if (result.attempts > 1) toastStore.show(`${result.name}: sent at attempt ${result.attempts}`, 'info');
+        history.unshift({ at: Date.now(), file: path, name: result.name, method: result.method, url: result.url, status: result.response.status, time_ms: result.response.time_ms });
+        if (history.length > MAX_HISTORY) history.length = MAX_HISTORY;
+        break;
+    }
+  }
+
   async function run(path: string, text: string, line: number, confirmed = false) {
     if (running) return;
     running = true;
@@ -106,18 +143,7 @@ function createBennuHttp() {
       await backend();
       const dir = dirOf(path);
       const result = await httpRun({ text, line, dir, env, request_id: `http-${++counter}`, confirmed });
-      if (result.outcome === 'unresolved') {
-        name = result.name; response = null; unresolved = result.names;
-      } else if (result.outcome === 'needs_confirmation') {
-        name = result.name; pending = { text, line, dir, name: result.name, env: result.env };
-      } else {
-        name = result.name;
-        response = result.response;
-        if (result.tests.trim()) report = await testsRun(result.tests, result.response).catch(() => null);
-        for (const w of result.warnings) toastStore.show(w, 'info');
-        history.unshift({ at: Date.now(), file: path, name: result.name, method: result.method, url: result.url, status: result.response.status, time_ms: result.response.time_ms });
-        if (history.length > MAX_HISTORY) history.length = MAX_HISTORY;
-      }
+      await show(result, path, { text, line, dir });
     } catch (e) {
       response = null;
       error = String(e).includes('cancelled') ? null : String(e);
@@ -144,6 +170,7 @@ function createBennuHttp() {
     get file() { return file; },
     get name() { return name; },
     get response() { return response; },
+    get sent() { return sent; },
     get report() { return report; },
     get error() { return error; },
     get unresolved() { return unresolved; },
