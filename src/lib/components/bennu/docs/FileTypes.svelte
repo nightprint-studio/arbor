@@ -132,6 +132,16 @@
   than the grid shows says so and displays the beginning.
 </p>
 
+<h2>Previews: beside the source, or alone</h2>
+<p>
+  A table or a dictionary has three ways to open: the <strong>source</strong> alone, the source with the <strong>preview beside it</strong>, or the <strong>preview alone</strong>
+  as a full tab. The toolbar button switches between the first two and the preview's own expand button between the last two. The choice belongs to the <em>extension</em>, not to the file —
+  close one <code>.tsv</code> and the next opens the way you left it — and it is remembered across restarts.
+</p>
+<p>
+  A file too large for the editor (past 4&nbsp;MB) still opens: it goes straight to the preview alone, which reads the whole file without a buffer behind it, so nothing can be saved back over it.
+</p>
+
 <h2>Dictionaries — <code>.df</code></h2>
 <p>
   A dictionary file is a run of entries: <code>@</code> the headword, <code>:</code> its pronunciation, <code>&amp;</code> each inflected form, then one

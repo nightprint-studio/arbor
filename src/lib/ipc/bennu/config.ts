@@ -413,6 +413,8 @@ export interface BennuConfig {
   jdk_overrides: Record<string, string>;
   /** Per-project / per-file encoding override, keyed by absolute path → encoding label. */
   encoding_overrides: Record<string, string>;
+  /** How a file kind opens, keyed by lower-cased extension → `source` | `split` | `preview`. */
+  file_view_modes: Record<string, string>;
   /** Which dependencies contribute their Spring beans to the Library beans view. Empty by
    *  default, and empty means no jar is ever opened. */
   library_beans: LibraryBeansConfig;

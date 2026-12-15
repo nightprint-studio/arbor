@@ -540,6 +540,11 @@ pub struct BennuConfig {
     /// Per-project (or per-file) encoding override, keyed by absolute path → encoding
     /// label (e.g. `"Cp1252"`). Present entries win over the pom-declared encoding.
     pub encoding_overrides: BTreeMap<String, String>,
+    /// How a file kind opens, keyed by lower-cased extension (`"df"`, `"tsv"`) → `"source"`,
+    /// `"split"` (source with its preview beside it) or `"preview"` (the preview alone, as a full tab).
+    /// By extension and not by file on purpose: how you like to read a dictionary or a table is a
+    /// property of the kind of file, so closing one and opening another keeps the choice.
+    pub file_view_modes: BTreeMap<String, String>,
     /// Which `application*.yml` / `application*.properties` a project's Spring
     /// `${placeholder}`s resolve against, keyed by absolute (forward-slashed) project root
     /// → absolute file path.
@@ -1170,6 +1175,7 @@ impl Default for BennuConfig {
             jdk_paths: Vec::new(),
             jdk_overrides: BTreeMap::new(),
             encoding_overrides: BTreeMap::new(),
+            file_view_modes: BTreeMap::new(),
             spring_property_files: BTreeMap::new(),
             jsp_action_bindings: BTreeMap::new(),
             jsp_session_choices: BTreeMap::new(),

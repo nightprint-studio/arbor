@@ -20,7 +20,7 @@
    * keeps a handful of text tags and no attributes whatever.
    */
   import { onDestroy, untrack } from 'svelte';
-  import { Code2 } from 'lucide-svelte';
+  import { Code2, Maximize2, Minimize2 } from 'lucide-svelte';
   import PaneHeader from '$lib/components/shared/ui/PaneHeader.svelte';
   import ColumnPanes from '$lib/components/shared/ui/ColumnPanes.svelte';
   import VirtualList from '$lib/components/shared/ui/VirtualList.svelte';
@@ -34,10 +34,19 @@
 
   let {
     text,
+    loading = false,
+    full = false,
+    onToggleFull,
     onClose,
   }: {
     /** The buffer's text — what you are looking at, not what is on disk. */
     text: string;
+    /** The text is still being fetched (a file too large for the editor reads itself). */
+    loading?: boolean;
+    /** Shown as the whole tab rather than beside the source. */
+    full?: boolean;
+    /** Switch between beside-the-source and the whole tab. Absent when there is no source to go back to. */
+    onToggleFull?: () => void;
     /** Back to the source alone. */
     onClose?: () => void;
   } = $props();
@@ -54,7 +63,8 @@
     const next = text;
     clearTimeout(timer);
     const run = () => void read(next);
-    if (first) { first = false; run(); } else timer = setTimeout(run, 800);
+    // Immediately when there is nothing on screen yet (first read, or a big file's text arriving).
+    if (first || untrack(() => entries.length) === 0) { first = false; run(); } else timer = setTimeout(run, 800);
   });
   onDestroy(() => { clearTimeout(timer); generation++; });
 
@@ -118,10 +128,15 @@
 <div class="dc">
   <PaneHeader title="Dictionary">
     {#snippet end()}
-      {#if reading}<Spinner size={11} />{/if}
+      {#if reading || loading}<Spinner size={11} />{/if}
       <span class="dc-count">
         {applied ? `${results.length.toLocaleString()} of ` : ''}{entries.length.toLocaleString()} entries
       </span>
+      {#if onToggleFull}
+        <IconButton tooltip={full ? 'Show it beside the source' : 'Show only the dictionary, as a full tab'} size={22} onclick={onToggleFull}>
+          {#if full}<Minimize2 size={13} />{:else}<Maximize2 size={13} />{/if}
+        </IconButton>
+      {/if}
       {#if onClose}
         <IconButton tooltip="Show the source alone" size={22} onclick={onClose}>
           <Code2 size={13} />
@@ -153,7 +168,7 @@
     <ColumnPanes leftWidth="42%">
       {#snippet left()}
         {#if results.length === 0}
-          <EmptyState message={reading ? 'Reading the dictionary…' : applied ? 'No entry matches.' : 'This file has no entries.'} />
+          <EmptyState message={reading || loading ? 'Reading the dictionary…' : applied ? 'No entry matches.' : 'This file has no entries.'} />
         {:else}
           <VirtualList items={results} rowHeight={26} scrollTo={selected} ariaLabel="Entries">
             {#snippet row({ item, index })}

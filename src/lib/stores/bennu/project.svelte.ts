@@ -24,6 +24,7 @@ import {
   projectTree as ipcProjectTree,
   projectInfo as ipcProjectInfo,
   readFile as ipcReadFile,
+  readFileForView as ipcReadFileForView,
   writeFile as ipcWriteFile,
   fileStamps as ipcFileStamps,
   renamePath as ipcRenamePath,
@@ -46,6 +47,8 @@ import { bennuDebugStore } from './debug.svelte';
 // decides whether to read the file at all), `saveText` (which refuses to write one) and the
 // editor (which decides what to mount) cannot disagree about what has a buffer behind it.
 import { opensAsPreview } from '$lib/utils/preview-files';
+import { isDictionaryFile } from '$lib/utils/dictionary';
+import { isDelimitedFile } from '$lib/utils/delimited';
 // Live re-index — kept in its own IPC file to avoid racing edits on index.ts.
 import { didChange as ipcDidChange } from '$lib/ipc/bennu/nav';
 // Told when the index changed under open files without a build (a new or deleted type).
@@ -163,6 +166,12 @@ function createProjectStore() {
   // them and the conflict modal is driven off it. Autosave is suspended for these — it
   // would only produce refused writes and a toast per attempt.
   const conflicted = new SvelteSet<string>();
+  // Files too large for the editor (past the backend's per-read ceiling) that have a viewer: a
+  // dictionary or a table export of tens of megabytes. They get a tab with NO buffer, like an image,
+  // and their text lives here, read by the viewer's own call. saveText refuses them for the same
+  // reason it refuses previews: a stray Ctrl+S must not write an empty buffer over the file.
+  const viewerOnly = new SvelteSet<string>();
+  const viewerTexts = new SvelteMap<string, string>();
   // Which files are open in which of the editor's two panes — see `editor-panes.ts`, which also keeps
   // the invariants. What the rest of the store and the app call "the open tabs" and "the active file"
   // is derived from it, so those stay what they always were: all of them, and the focused pane's.
@@ -644,6 +653,12 @@ function createProjectStore() {
       return true;
     } catch (e) {
       const refusal = readRefusal(path, String(e));
+      if (refusal && isTooLarge(String(e)) && (isDictionaryFile(path) || isDelimitedFile(path))) {
+        // Not an error: the file is read by its viewer instead of by the editor.
+        viewerOnly.add(path);
+        void loadViewerText(path);
+        return true;
+      }
       if (refusal) {
         toastStore.show(refusal, 'info');
         return false;
@@ -656,6 +671,19 @@ function createProjectStore() {
       // the buffer, and there is no external edit to protect.
       stamps.delete(path);
       return true;
+    }
+  }
+
+  const isTooLarge = (message: string) => message.includes('are returned per read');
+
+  /** Read a viewer-only file's text (no size ceiling). Failure is told, and leaves the tab empty. */
+  async function loadViewerText(path: string): Promise<void> {
+    try {
+      const res = await ipcReadFileForView(project?.root ?? path, path);
+      viewerTexts.set(path, res.text);
+    } catch (e) {
+      viewerTexts.set(path, '');
+      toastStore.show(`Can't read ${path.split(/[\\/]/).pop()}: ${String(e)}`, 'error');
     }
   }
 
@@ -983,7 +1011,7 @@ function createProjectStore() {
     // A previewed file has no buffer, so anything asking to write one is asking to overwrite the
     // file with an empty string. Refused here rather than trusted not to happen: a stray Ctrl+S on
     // a preview tab would otherwise be silent data loss.
-    if (opensAsPreview(path)) return false;
+    if (opensAsPreview(path) || viewerOnly.has(path)) return false;
     // Not known to the editor yet: a file this write creates, or one nobody opened. Either way the
     // index may be learning of it only from this save.
     const unseen = !sources.has(path);
@@ -1412,6 +1440,11 @@ function createProjectStore() {
 
     /** Cached source for `path` ('' when not loaded). */
     sourceOf(path: string): string { return sources.get(path) ?? ''; },
+    /** A file the editor could not hold but a viewer can show — it has a tab and no buffer. */
+    isViewerOnly(path: string | null | undefined): boolean { return !!path && viewerOnly.has(path); },
+    /** The text of a viewer-only file; '' until its read lands (see {@link viewerLoading}). */
+    viewerTextOf(path: string): string { return viewerTexts.get(path) ?? ''; },
+    viewerLoading(path: string): boolean { return viewerOnly.has(path) && !viewerTexts.has(path); },
     /** Decoded encoding for `path` (defaults to `UTF-8`). */
     encodingOf(path: string): string { return encodings.get(path) ?? 'UTF-8'; },
 

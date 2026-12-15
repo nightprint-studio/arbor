@@ -57,6 +57,7 @@
   import BennuDictionaryPreview from './BennuDictionaryPreview.svelte';
   import { isDelimitedFile } from '$lib/utils/delimited';
   import { isDictionaryFile } from '$lib/utils/dictionary';
+  import { fileViewModeStore } from '$lib/stores/bennu/file-view-mode.svelte';
   import BennuTemplatePreview from './templates/BennuTemplatePreview.svelte';
   import { TEMPLATE_LINK_CLASS } from './templates/template-link.svelte';
   import BennuBuiltinTemplateBanner from './templates/BennuBuiltinTemplateBanner.svelte';
@@ -400,7 +401,7 @@
    *  footer are both about a document, so neither belongs above or below one. Keyed on the
    *  shared predicate rather than on the kinds listed above, because the last kind added
    *  (`.docx`) got its viewer and kept the toolbar — two rows naming the same file. */
-  const isPreviewTab = $derived(opensAsPreview(activePath));
+  const isPreviewTab = $derived(opensAsPreview(activePath) || projectStore.isViewerOnly(activePath));
 
   // Per-tab cursor + scroll, so switching away and back restores where you left off.
   // The editor remounts on tab switch ({#key activePath}); it emits `onViewState` while
@@ -1132,12 +1133,30 @@
   const isSpringConfigTab = $derived(isSpringConfigFile(activePath));
   // A `.tsv` / `.csv` as a table beside its source — opt-in per file and per session, like the page preview.
   const isDelimitedTab = $derived(isDelimitedFile(activePath));
-  const tablePreviewOpen = new SvelteSet<string>();
-  const tablePreviewing = $derived(!!activePath && isDelimitedTab && tablePreviewOpen.has(activePath));
-  // A `.df` dictionary as a searchable entry list, same opt-in.
   const isDictionaryTab = $derived(isDictionaryFile(activePath));
-  const dictPreviewOpen = new SvelteSet<string>();
-  const dictPreviewing = $derived(!!activePath && isDictionaryTab && dictPreviewOpen.has(activePath));
+  // How this KIND of file opens (source / split / preview alone) is remembered per extension, not per
+  // file, and survives a restart — see `file-view-mode.svelte.ts`. A file too large for the editor has
+  // no source to show, so it is always the preview alone.
+  const viewerOnlyTab = $derived(projectStore.isViewerOnly(activePath));
+  const viewMode = $derived(fileViewModeStore.modeFor(activePath));
+  const tableFull = $derived(isDelimitedTab && (viewerOnlyTab || viewMode === 'preview'));
+  const dictFull = $derived(isDictionaryTab && (viewerOnlyTab || viewMode === 'preview'));
+  const tablePreviewing = $derived(isDelimitedTab && viewMode === 'split');
+  const dictPreviewing = $derived(isDictionaryTab && viewMode === 'split');
+  /** The text a previewed table / dictionary shows: the buffer, or the viewer's own read of a big file. */
+  const previewText = $derived(
+    !activePath ? '' : viewerOnlyTab ? projectStore.viewerTextOf(activePath) : projectStore.sourceOf(activePath),
+  );
+  const previewLoading = $derived(!!activePath && projectStore.viewerLoading(activePath));
+  /** Toolbar toggle: the source alone ⇄ its preview beside it (and out of a full-tab preview). */
+  function toggleFilePreview() {
+    if (!activePath) return;
+    void fileViewModeStore.setModeFor(activePath, viewMode === 'source' ? 'split' : 'source');
+  }
+  /** The preview's own control: beside the source ⇄ the preview alone. */
+  function setPreviewFull(full: boolean) {
+    if (activePath) void fileViewModeStore.setModeFor(activePath, full ? 'preview' : 'split');
+  }
   const templatePreviewOpen = new SvelteSet<string>();
   const templatePreviewing =$derived(!!activePath && isJinjaTab && templatePreviewOpen.has(activePath));
   /** The caret for the template preview's linked lines — a fresh object per move, so a click back on the line
@@ -6253,30 +6272,22 @@
         {#if isDelimitedTab}
           <!-- The rows as a grid, beside the source: the source stays the thing you edit. -->
           <IconButton swell
-            tooltip={tablePreviewing ? 'Close the table' : 'Show this file as a table, beside the source'}
+            tooltip={viewMode === 'source' ? 'Show this file as a table, beside the source' : 'Back to the source alone'}
             size={26}
-            active={tablePreviewing}
-            onclick={() => {
-              if (!activePath) return;
-              if (tablePreviewing) tablePreviewOpen.delete(activePath);
-              else tablePreviewOpen.add(activePath);
-            }}
+            active={viewMode !== 'source'}
+            onclick={toggleFilePreview}
           >
-            <span class="ed-act-icon" style:color={TOOL_TINTS.preview}>{#if tablePreviewing}<FileCode2 size={15} />{:else}<Table2 size={15} />{/if}</span>
+            <span class="ed-act-icon" style:color={TOOL_TINTS.preview}>{#if viewMode !== 'source'}<FileCode2 size={15} />{:else}<Table2 size={15} />{/if}</span>
           </IconButton>
         {/if}
         {#if isDictionaryTab}
           <IconButton swell
-            tooltip={dictPreviewing ? 'Close the dictionary view' : 'Browse and search this dictionary, beside the source'}
+            tooltip={viewMode === 'source' ? 'Browse and search this dictionary, beside the source' : 'Back to the source alone'}
             size={26}
-            active={dictPreviewing}
-            onclick={() => {
-              if (!activePath) return;
-              if (dictPreviewing) dictPreviewOpen.delete(activePath);
-              else dictPreviewOpen.add(activePath);
-            }}
+            active={viewMode !== 'source'}
+            onclick={toggleFilePreview}
           >
-            <span class="ed-act-icon" style:color={TOOL_TINTS.preview}>{#if dictPreviewing}<FileCode2 size={15} />{:else}<BookOpen size={15} />{/if}</span>
+            <span class="ed-act-icon" style:color={TOOL_TINTS.preview}>{#if viewMode !== 'source'}<FileCode2 size={15} />{:else}<BookOpen size={15} />{/if}</span>
           </IconButton>
         {/if}
         {#if httpFile}
@@ -6396,6 +6407,29 @@
          column mapping, the codes, the translations — so this draws a grid rather than trying to
          be Excel. -->
     <BennuSheetView path={activePath} />
+  {:else if activePath && dictFull}
+    <!-- The dictionary alone, as a full tab: chosen for the extension, or forced when the file is too
+         large for the editor and has no buffer at all. -->
+    {#key activePath}
+      <BennuDictionaryPreview
+        text={previewText}
+        loading={previewLoading}
+        full
+        onToggleFull={viewerOnlyTab ? undefined : () => setPreviewFull(false)}
+        onClose={viewerOnlyTab ? undefined : () => activePath && fileViewModeStore.setModeFor(activePath, 'source')}
+      />
+    {/key}
+  {:else if activePath && tableFull}
+    {#key activePath}
+      <BennuDelimitedPreview
+        path={activePath}
+        text={previewText}
+        loading={previewLoading}
+        full
+        onToggleFull={viewerOnlyTab ? undefined : () => setPreviewFull(false)}
+        onClose={viewerOnlyTab ? undefined : () => activePath && fileViewModeStore.setModeFor(activePath, 'source')}
+      />
+    {/key}
   {:else if activePath && isFontTab}
     <!-- Same again, and every question about a font is visual: what it looks like, whether it
          has the accents this project needs, how it holds up small. -->
@@ -6535,8 +6569,9 @@
       {#if dictPreviewing && activePath}
         <ResizablePanel direction="horizontal" initialSize={680} minSize={320} maxSize={1600} reverse>
           <BennuDictionaryPreview
-            text={projectStore.sourceOf(activePath)}
-            onClose={() => activePath && dictPreviewOpen.delete(activePath)}
+            text={previewText}
+            onToggleFull={() => setPreviewFull(true)}
+            onClose={() => activePath && fileViewModeStore.setModeFor(activePath, 'source')}
           />
         </ResizablePanel>
       {/if}
@@ -6544,8 +6579,9 @@
         <ResizablePanel direction="horizontal" initialSize={560} minSize={260} maxSize={1600} reverse>
           <BennuDelimitedPreview
             path={activePath}
-            text={projectStore.sourceOf(activePath)}
-            onClose={() => activePath && tablePreviewOpen.delete(activePath)}
+            text={previewText}
+            onToggleFull={() => setPreviewFull(true)}
+            onClose={() => activePath && fileViewModeStore.setModeFor(activePath, 'source')}
           />
         </ResizablePanel>
       {/if}

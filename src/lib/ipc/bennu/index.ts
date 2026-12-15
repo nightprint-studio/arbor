@@ -73,6 +73,13 @@ export function readFile(root: string, file: string): Promise<ReadFileResult> {
   return bennu('bennu_read_file', { args: { root, file } });
 }
 
+/** Read a whole file for a **read-only viewer** — decoded like {@link readFile} but without the
+ *  editor's 4 MB ceiling (a dictionary can be 30 MB). Never feed the result into a buffer. Wire:
+ *  `bennu_read_file_for_view` — `ViewerReadArgs { root, file }`. */
+export function readFileForView(root: string, file: string): Promise<ReadFileResult> {
+  return bennu('bennu_read_file_for_view', { args: { root, file } });
+}
+
 /**
  * Write `text` to `file` on disk, encoded with the project's resolved encoding
  * (round-trips `bennu_read_file`; falls back to UTF-8 when a char can't be encoded).

@@ -436,6 +436,46 @@ fn bennu_read_file(_ctx: &BennuState, args: ReadFileArgs) -> Result<FileContents
 /// still works, small enough that a model is never handed a whole log file by accident.
 const MAX_READ_BYTES: usize = 4 * 1024 * 1024;
 
+/// Args for [`bennu_read_file_for_view`].
+#[derive(Deserialize)]
+pub struct ViewerReadArgs {
+    /// Absolute path to the project root (used to resolve the pom-declared encoding).
+    pub root: String,
+    /// Absolute path to the file to read.
+    pub file: String,
+}
+
+/// The most a **viewer** reads: a dictionary or a table export can be tens of megabytes, which is
+/// past what the editor opens ([`MAX_READ_BYTES`]) but perfectly fine to browse. Still bounded,
+/// so a stray multi-gigabyte log opened by mistake cannot take the process down with it.
+const MAX_VIEWER_BYTES: usize = 256 * 1024 * 1024;
+
+/// Read a whole file as text for a read-only viewer — same decoding as [`bennu_read_file`], no
+/// 4 MB ceiling.
+///
+/// Not an MCP tool and not for the editor: nothing that comes back from here ever becomes a
+/// buffer, which is what makes lifting the ceiling safe. The editor's refusal exists because an
+/// editable 30 MB buffer is a different proposition from a 30 MB list you can search.
+#[arbor_rpc::handler]
+fn bennu_read_file_for_view(_ctx: &BennuState, args: ViewerReadArgs) -> Result<FileContents, String> {
+    let file = crate::project_paths::in_root(&args.root, &args.file)?;
+    let cfg = bennu_core::config::load();
+    let override_label = encoding_override_for(&cfg, &args.root, &file);
+    let mut contents =
+        read_file(Path::new(&args.root), Path::new(&file), &cfg.default_encoding, override_label)?;
+    refuse_binary(&file, &contents.text)?;
+    if contents.text.len() > MAX_VIEWER_BYTES {
+        return Err(format!(
+            "{} is {} MB of text; a viewer reads at most {} MB.",
+            args.file,
+            contents.text.len() / (1024 * 1024),
+            MAX_VIEWER_BYTES / (1024 * 1024)
+        ));
+    }
+    contents.total_lines = contents.text.lines().count() as u32;
+    Ok(contents)
+}
+
 /// The 1-based inclusive line range a caller asked for, validated against the file's `total` lines.
 ///
 /// Errors rather than clamping: `from_line > to_line` used to come back as a single line, and a

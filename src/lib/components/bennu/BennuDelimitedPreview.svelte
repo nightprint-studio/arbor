@@ -15,7 +15,7 @@
    * than one that makes the editor stutter.
    */
   import { onDestroy } from 'svelte';
-  import { Code2 } from 'lucide-svelte';
+  import { Code2, Maximize2, Minimize2 } from 'lucide-svelte';
   import PaneHeader from '$lib/components/shared/ui/PaneHeader.svelte';
   import Badge from '$lib/components/shared/ui/Badge.svelte';
   import Toggle from '$lib/components/shared/ui/Toggle.svelte';
@@ -29,11 +29,20 @@
   let {
     path,
     text,
+    loading = false,
+    full = false,
+    onToggleFull,
     onClose,
   }: {
     path: string;
     /** The buffer's text — what you are looking at, not what is on disk. */
     text: string;
+    /** The text is still being fetched (a file too large for the editor reads itself). */
+    loading?: boolean;
+    /** Shown as the whole tab rather than beside the source. */
+    full?: boolean;
+    /** Switch between beside-the-source and the whole tab. Absent when there is no source to go back to. */
+    onToggleFull?: () => void;
     /** Back to the source alone. */
     onClose?: () => void;
   } = $props();
@@ -89,6 +98,11 @@
       <Badge variant="tone" tone="neutral" size="sm" label={delimiterName(delimiter)} />
       <span class="dp-count">{rows.length} row{rows.length === 1 ? '' : 's'} × {parsed.width} col{parsed.width === 1 ? '' : 's'}</span>
       <Toggle size="sm" bind:checked={headerRow} label="Header row" />
+      {#if onToggleFull}
+        <IconButton tooltip={full ? 'Show it beside the source' : 'Show only the table, as a full tab'} size={22} onclick={onToggleFull}>
+          {#if full}<Minimize2 size={13} />{:else}<Maximize2 size={13} />{/if}
+        </IconButton>
+      {/if}
       {#if onClose}
         <IconButton tooltip="Show the source alone" size={22} onclick={onClose}>
           <Code2 size={13} />
@@ -113,7 +127,7 @@
       rowHeight={22}
       filterable
       ariaLabel={`Table view of ${path}`}
-      emptyMessage="This file has no rows."
+      emptyMessage={loading ? 'Reading the file…' : 'This file has no rows.'}
     />
   </div>
 </div>
