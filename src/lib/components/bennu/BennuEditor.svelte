@@ -1148,10 +1148,23 @@
     !activePath ? '' : viewerOnlyTab ? projectStore.viewerTextOf(activePath) : projectStore.sourceOf(activePath),
   );
   const previewLoading = $derived(!!activePath && projectStore.viewerLoading(activePath));
+  /** A preview's inline edit (a table row, a dictionary entry) — written to the buffer, or to disk for a file the editor cannot hold. */
+  const editPreviewLines = (from: number, to: number, text: string | null): Promise<boolean> =>
+    activePath ? projectStore.replaceLines(activePath, from, to, text) : Promise.resolve(false);
   /** Toolbar toggle: the source alone ⇄ its preview beside it (and out of a full-tab preview). */
   function toggleFilePreview() {
     if (!activePath) return;
     void fileViewModeStore.setModeFor(activePath, viewMode === 'source' ? 'split' : 'source');
+  }
+  /** Palette entry: toggle the table / dictionary preview of the open file. `false` when it has none. */
+  export function togglePreview(): boolean {
+    if (!activePath || !(isDelimitedTab || isDictionaryTab) || viewerOnlyTab) return false;
+    toggleFilePreview();
+    return true;
+  }
+  /** Whether the open file is a table or a dictionary, i.e. has a preview to toggle. */
+  export function hasTogglablePreview(): boolean {
+    return !!activePath && (isDelimitedTab || isDictionaryTab) && !viewerOnlyTab;
   }
   /** The preview's own control: beside the source ⇄ the preview alone. */
   function setPreviewFull(full: boolean) {
@@ -6412,6 +6425,7 @@
          large for the editor and has no buffer at all. -->
     {#key activePath}
       <BennuDictionaryPreview
+        onEdit={editPreviewLines}
         text={previewText}
         loading={previewLoading}
         full
@@ -6422,6 +6436,7 @@
   {:else if activePath && tableFull}
     {#key activePath}
       <BennuDelimitedPreview
+        onEdit={editPreviewLines}
         path={activePath}
         text={previewText}
         loading={previewLoading}
@@ -6569,6 +6584,7 @@
       {#if dictPreviewing && activePath}
         <ResizablePanel direction="horizontal" initialSize={680} minSize={320} maxSize={1600} reverse>
           <BennuDictionaryPreview
+            onEdit={editPreviewLines}
             text={previewText}
             onToggleFull={() => setPreviewFull(true)}
             onClose={() => activePath && fileViewModeStore.setModeFor(activePath, 'source')}
@@ -6578,6 +6594,7 @@
       {#if tablePreviewing && activePath}
         <ResizablePanel direction="horizontal" initialSize={560} minSize={260} maxSize={1600} reverse>
           <BennuDelimitedPreview
+            onEdit={editPreviewLines}
             path={activePath}
             text={previewText}
             onToggleFull={() => setPreviewFull(true)}

@@ -25,6 +25,7 @@ import {
   projectInfo as ipcProjectInfo,
   readFile as ipcReadFile,
   readFileForView as ipcReadFileForView,
+  spliceFileLines as ipcSpliceFileLines,
   writeFile as ipcWriteFile,
   fileStamps as ipcFileStamps,
   renamePath as ipcRenamePath,
@@ -48,6 +49,7 @@ import { bennuDebugStore } from './debug.svelte';
 // editor (which decides what to mount) cannot disagree about what has a buffer behind it.
 import { opensAsPreview } from '$lib/utils/preview-files';
 import { isDictionaryFile } from '$lib/utils/dictionary';
+import { spliceLines } from '$lib/utils/line-splice';
 import { isDelimitedFile } from '$lib/utils/delimited';
 // Live re-index — kept in its own IPC file to avoid racing edits on index.ts.
 import { didChange as ipcDidChange } from '$lib/ipc/bennu/nav';
@@ -172,6 +174,11 @@ function createProjectStore() {
   // reason it refuses previews: a stray Ctrl+S must not write an empty buffer over the file.
   const viewerOnly = new SvelteSet<string>();
   const viewerTexts = new SvelteMap<string, string>();
+  // What the viewer has written since it read the file, and the stamp that write left on disk. Plain
+  // Maps on purpose: an edit is applied to the viewer's own rows, and a reactive text here would make
+  // it re-parse a 30 MB file for every cell. A tab that is opened again reads the edited text.
+  const viewerEdited = new Map<string, string>();
+  const viewerStamps = new Map<string, string>();
   // Which files are open in which of the editor's two panes — see `editor-panes.ts`, which also keeps
   // the invariants. What the rest of the store and the app call "the open tabs" and "the active file"
   // is derived from it, so those stay what they always were: all of them, and the focused pane's.
@@ -674,12 +681,22 @@ function createProjectStore() {
     }
   }
 
+  /** An edit to a buffer: cache, dirty state, live re-index and autosave — what a keystroke does. */
+  function applyBufferEdit(path: string, text: string) {
+    sources.set(path, text);
+    editedAt.set(path, Date.now());
+    markDirty(path, text);
+    scheduleReindex(path);
+    scheduleAutosave(path);
+  }
+
   const isTooLarge = (message: string) => message.includes('are returned per read');
 
   /** Read a viewer-only file's text (no size ceiling). Failure is told, and leaves the tab empty. */
   async function loadViewerText(path: string): Promise<void> {
     try {
       const res = await ipcReadFileForView(project?.root ?? path, path);
+      viewerStamps.set(path, res.stamp);
       viewerTexts.set(path, res.text);
     } catch (e) {
       viewerTexts.set(path, '');
@@ -1443,7 +1460,10 @@ function createProjectStore() {
     /** A file the editor could not hold but a viewer can show — it has a tab and no buffer. */
     isViewerOnly(path: string | null | undefined): boolean { return !!path && viewerOnly.has(path); },
     /** The text of a viewer-only file; '' until its read lands (see {@link viewerLoading}). */
-    viewerTextOf(path: string): string { return viewerTexts.get(path) ?? ''; },
+    viewerTextOf(path: string): string {
+      const read = viewerTexts.get(path);
+      return viewerEdited.get(path) ?? read ?? '';
+    },
     viewerLoading(path: string): boolean { return viewerOnly.has(path) && !viewerTexts.has(path); },
     /** Decoded encoding for `path` (defaults to `UTF-8`). */
     encodingOf(path: string): string { return encodings.get(path) ?? 'UTF-8'; },
@@ -1988,12 +2008,33 @@ function createProjectStore() {
 
     /** Update the cached source (editor edits route here): recompute dirty, schedule a debounced
      *  live re-index (so the BE index tracks the edit), and schedule a debounced autosave. */
-    setSource(path: string, text: string) {
-      sources.set(path, text);
-      editedAt.set(path, Date.now());
-      markDirty(path, text);
-      scheduleReindex(path);
-      scheduleAutosave(path);
+    setSource(path: string, text: string) { applyBufferEdit(path, text); },
+
+    /**
+     * Replace, insert (`to === from - 1`) or delete (`text === null`) whole lines of a file — what a
+     * preview's inline edit (a table row, a dictionary entry) does. A buffered file is edited in its
+     * buffer like any keystroke (dirty, autosaved); a viewer-only file, which has no buffer, is
+     * spliced on disk by the backend, in its own encoding and line endings. `false` when it was refused.
+     */
+    async replaceLines(path: string, from: number, to: number, text: string | null): Promise<boolean> {
+      const name = path.split(/[\\/]/).pop() ?? path;
+      try {
+        if (viewerOnly.has(path)) {
+          const base = viewerEdited.get(path) ?? viewerTexts.get(path);
+          if (base === undefined) return false;
+          const res = await ipcSpliceFileLines(project?.root ?? path, path, from, to, text, viewerStamps.get(path));
+          viewerStamps.set(path, res.stamp);
+          viewerEdited.set(path, spliceLines(base, from, to, text));
+          return true;
+        }
+        const src = sources.get(path);
+        if (src === undefined) return false;
+        applyBufferEdit(path, spliceLines(src, from, to, text));
+        return true;
+      } catch (e) {
+        toastStore.show(`Couldn't edit ${name}: ${String(e)}`, 'error');
+        return false;
+      }
     },
 
     /** When `path`'s buffer was last edited (epoch ms), or 0 if it has not been since the project

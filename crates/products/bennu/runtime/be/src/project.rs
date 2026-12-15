@@ -450,6 +450,60 @@ pub struct ViewerReadArgs {
 /// so a stray multi-gigabyte log opened by mistake cannot take the process down with it.
 const MAX_VIEWER_BYTES: usize = 256 * 1024 * 1024;
 
+/// Args for [`bennu_splice_file_lines`].
+#[derive(Deserialize)]
+pub struct SpliceLinesArgs {
+    pub root: String,
+    pub file: String,
+    /// First line replaced, 1-based. `lines + 1` appends.
+    pub from_line: u32,
+    /// Last line replaced, inclusive; `from_line - 1` inserts before `from_line`.
+    pub to_line: u32,
+    /// What goes there (`\n` inside it is written as the file's own line ending). Absent deletes the range.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// The stamp the viewer's text was read at; the edit is refused when the file changed since.
+    #[serde(default)]
+    pub expect_stamp: Option<String>,
+}
+
+/// Replace, insert or delete whole lines of a file on disk — what a viewer's inline edit (a table
+/// row, a dictionary entry) writes, without the viewer ever holding the file as an editable buffer.
+///
+/// Read, spliced and written in the file's own encoding and line endings; everything outside the
+/// range is byte-for-byte what it was. Deliberately **not** pushed to the index, the language
+/// servers or the framework model: a file that needs a viewer instead of the editor is data, and
+/// handing a 30 MB dictionary to the indexer on every cell edit is the cost this handler exists to
+/// avoid. Local history still records the previous version (it applies its own size ceiling).
+#[arbor_rpc::handler]
+fn bennu_splice_file_lines(_ctx: &BennuState, args: SpliceLinesArgs) -> Result<WriteResult, String> {
+    let file = crate::project_paths::in_root(&args.root, &args.file)?;
+    let cfg = bennu_core::config::load();
+    let override_label = encoding_override_for(&cfg, &args.root, &file);
+    let contents =
+        read_file(Path::new(&args.root), Path::new(&file), &cfg.default_encoding, override_label)?;
+    refuse_binary(&file, &contents.text)?;
+    let spliced = crate::line_splice::splice_lines(
+        &contents.text,
+        args.from_line,
+        args.to_line,
+        args.text.as_deref(),
+    )?;
+
+    let disk_before = std::fs::read(&file).ok();
+    let result: WriteResult = write_file(
+        Path::new(&args.root),
+        Path::new(&file),
+        &spliced,
+        &cfg.default_encoding,
+        override_label,
+        args.expect_stamp.as_deref().filter(|s| !s.is_empty()),
+    )
+    .map_err(|e| -> String { e.into() })?;
+    crate::history::on_write(&args.root, &file, disk_before, &Default::default());
+    Ok(result)
+}
+
 /// Read a whole file as text for a read-only viewer — same decoding as [`bennu_read_file`], no
 /// 4 MB ceiling.
 ///

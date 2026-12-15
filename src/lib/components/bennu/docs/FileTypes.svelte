@@ -139,7 +139,18 @@
   close one <code>.tsv</code> and the next opens the way you left it — and it is remembered across restarts.
 </p>
 <p>
-  A file too large for the editor (past 4&nbsp;MB) still opens: it goes straight to the preview alone, which reads the whole file without a buffer behind it, so nothing can be saved back over it.
+  A file too large for the editor (past 4&nbsp;MB) still opens: it goes straight to the preview alone, which reads the whole file without a buffer behind it.
+</p>
+
+<h2>Editing from the preview</h2>
+<p>
+  Both previews edit in place. In a table, double-click a cell (or press <kbd>Enter</kbd> on a row for the whole row, up to 30 columns) to open a small form; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> saves.
+  The plus and trash buttons add a row below the selected one and delete it. In a dictionary, <kbd>F2</kbd> or a double-click edits the headword, pronunciation, forms and definition of the selected entry,
+  and the plus and trash buttons add an entry before it or delete it.
+</p>
+<p>
+  An edit rewrites only the lines of that row or entry; the rest of the file is untouched, and so are its encoding and line endings. A row you edit is written back quoted only where it needs to be,
+  and an entry keeps its definition on a single line. For a file too large for the editor the change is written straight to disk, and refused if the file changed there in the meantime.
 </p>
 
 <h2>Dictionaries — <code>.df</code></h2>

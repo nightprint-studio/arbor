@@ -80,6 +80,17 @@ export function readFileForView(root: string, file: string): Promise<ReadFileRes
   return bennu('bennu_read_file_for_view', { args: { root, file } });
 }
 
+/** Replace (`text`), insert (`toLine === fromLine - 1`) or delete (`text: null`) whole lines of a
+ *  file on disk — what a viewer's inline edit writes. Refused when `expectStamp` no longer matches.
+ *  Wire: `bennu_splice_file_lines` — `SpliceLinesArgs`. */
+export function spliceFileLines(
+  root: string, file: string, fromLine: number, toLine: number, text: string | null, expectStamp?: string,
+): Promise<WriteResult> {
+  return bennu('bennu_splice_file_lines', {
+    args: { root, file, from_line: fromLine, to_line: toLine, text, expect_stamp: expectStamp },
+  });
+}
+
 /**
  * Write `text` to `file` on disk, encoded with the project's resolved encoding
  * (round-trips `bennu_read_file`; falls back to UTF-8 when a char can't be encoded).

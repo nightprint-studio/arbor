@@ -9,6 +9,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 - **Bennu: `.tsv` and `.csv` files** — a colour per column in the editor, and a table button on the toolbar that opens the rows as a sortable, filterable grid beside the source.
+- **Bennu: edit from the table and dictionary previews** — a cell, a row or a whole dictionary entry can be changed, added or deleted without leaving the preview, including for files too large for the editor.
+- **Bennu: `.df` files have their own icon.**
 - **Bennu: `.df` dictionary files** are coloured by line kind, and a book button opens a searchable entry list with the rendered definition beside the source.
 - **Bennu: table and dictionary previews can be a full tab**, and the choice (source, beside the source, preview alone) is remembered per file extension. Files past the editor's 4 MB limit open straight to the preview.
 - **Corvus: `.tsv` / `.csv` diffs as a table** — lines split into cells, with the cells that actually changed marked; the line diff is one press away.

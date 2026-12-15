@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  delimiterForPath, isDelimitedFile, parseDelimited, sniffDelimiter, splitDelimitedLine,
+  delimiterForPath, isDelimitedFile, parseDelimited, serializeRow, sniffDelimiter, splitDelimitedLine,
 } from './delimited';
 
 describe('file kind', () => {
@@ -58,5 +58,21 @@ describe('splitDelimitedLine', () => {
   it('drops the line ending and never returns an empty array', () => {
     expect(splitDelimitedLine('a\tb\r\n', '\t')).toEqual(['a', 'b']);
     expect(splitDelimitedLine('', '\t')).toEqual(['']);
+  });
+});
+
+describe('row spans and serialisation', () => {
+  it('records the lines each row occupies, multi-line cells included', () => {
+    const { spans } = parseDelimited('a,b\n"x\ny",2\n\nlast,3', ',');
+    expect(spans).toEqual([{ from: 1, to: 1 }, { from: 2, to: 3 }, { from: 5, to: 5 }]);
+  });
+  it('counts a CRLF once', () => {
+    expect(parseDelimited('a\r\nb\r\n', ',').spans).toEqual([{ from: 1, to: 1 }, { from: 2, to: 2 }]);
+  });
+  it('quotes only what needs it and round-trips', () => {
+    const cells = ['plain', 'a,b', 'say "hi"', 'two\nlines', ''];
+    const text = serializeRow(cells, ',');
+    expect(text).toBe('plain,"a,b","say ""hi""","two\nlines",');
+    expect(parseDelimited(text, ',').rows[0]).toEqual(cells);
   });
 });

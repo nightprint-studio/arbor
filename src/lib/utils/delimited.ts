@@ -95,9 +95,14 @@ export function sniffDelimiter(text: string): Delimiter {
   return best;
 }
 
+/** The physical lines a row occupies, 1-based and inclusive — several when a quoted cell holds a newline. */
+export interface LineSpan { from: number; to: number }
+
 export interface ParsedDelimited {
   /** Rows of cells; ragged — a short row is as long as it was written. */
   rows: string[][];
+  /** Where each row sits in the text, aligned with `rows` — what an inline edit splices over. */
+  spans: LineSpan[];
   /** The widest row (after the column cap). */
   width: number;
   /** The file had more rows than `maxRows`; what is here is the beginning. */
@@ -122,6 +127,10 @@ export function parseDelimited(
   { maxRows = DEFAULT_MAX_ROWS, maxCols = DEFAULT_MAX_COLS }: ParseLimits = {},
 ): ParsedDelimited {
   const rows: string[][] = [];
+  const spans: LineSpan[] = [];
+  // Lines are counted by `\n`, the way the splice that edits them counts them.
+  let line = 1;
+  let rowStart = 1;
   let row: string[] = [];
   let field = '';
   let width = 0;
@@ -135,8 +144,9 @@ export function parseDelimited(
     else truncatedCols = true;
     field = '';
   };
-  const endRow = () => {
+  const endRow = (lastLine: number) => {
     rows.push(row);
+    spans.push({ from: rowStart, to: lastLine });
     if (row.length > width) width = row.length;
     row = [];
   };
@@ -147,7 +157,10 @@ export function parseDelimited(
     if (quoted) {
       if (ch === '"') {
         if (text[i + 1] === '"') { field += '"'; i++; } else quoted = false;
-      } else field += ch;
+      } else {
+        if (ch === '\n') line++;
+        field += ch;
+      }
       continue;
     }
     if (ch === '"' && fieldStart) { quoted = true; fieldStart = false; continue; }
@@ -155,7 +168,9 @@ export function parseDelimited(
     if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && text[i + 1] === '\n') i++;
       const blank = row.length === 0 && field === '';
-      if (!blank) { endField(); endRow(); }
+      if (!blank) { endField(); endRow(line); }
+      if (ch === '\n' || text[i - 1] === '\r') line++;
+      rowStart = line;
       fieldStart = true;
       if (rows.length >= maxRows && i + 1 < text.length) { truncatedRows = true; break; }
       continue;
@@ -164,9 +179,9 @@ export function parseDelimited(
     fieldStart = false;
   }
   // The last line, when the file does not end with a newline.
-  if (!truncatedRows && (field !== '' || row.length > 0)) { endField(); endRow(); }
+  if (!truncatedRows && (field !== '' || row.length > 0)) { endField(); endRow(line); }
 
-  return { rows, width, truncatedRows, truncatedCols };
+  return { rows, spans, width, truncatedRows, truncatedCols };
 }
 
 /**
@@ -176,4 +191,15 @@ export function parseDelimited(
 export function splitDelimitedLine(line: string, delimiter: Delimiter): string[] {
   const { rows } = parseDelimited(line.replace(/[\r\n]+$/, ''), delimiter, { maxRows: 1 });
   return rows[0] ?? [''];
+}
+
+/**
+ * One row as text: cells joined by the delimiter, a cell quoted only when it has to be — it holds the
+ * delimiter, a quote or a line break. The inverse of what {@link parseDelimited} reads, for the row an
+ * edit rewrites (the rest of the file is never re-serialised).
+ */
+export function serializeRow(cells: readonly string[], delimiter: Delimiter): string {
+  const quote = (cell: string): string =>
+    cell.includes(delimiter) || /["\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
+  return cells.map(quote).join(delimiter);
 }

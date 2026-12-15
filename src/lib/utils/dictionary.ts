@@ -17,6 +17,8 @@ export interface DictEntry {
   html: string;
   /** 1-based line of the `@` line, so a host can jump to the source. */
   line: number;
+  /** 1-based last line of the entry (its body), before the blank line that ends it. */
+  endLine: number;
   /** Lower-cased headword and forms: what a headword search reads. */
   key: string;
   /** Lower-cased headword, forms and definition *text*: what a full-text search reads. */
@@ -65,17 +67,18 @@ export async function parseDictionary(
 
       if (line.startsWith('@ ') || line === '@') {
         flush();
-        cur = { head: line.slice(1).trim(), pron: '', forms: [], html: '', line: lineNo };
+        cur = { head: line.slice(1).trim(), pron: '', forms: [], html: '', line: lineNo, endLine: lineNo };
       } else if (!cur) {
         continue;
-      } else if (line.startsWith(':')) {
-        cur.pron = line.slice(1).trim();
-      } else if (line.startsWith('&')) {
-        cur.forms.push(line.slice(1).trim());
       } else if (line.trim() === '') {
         flush();
-      } else if (line.startsWith('<')) {
-        cur.html += line;
+      } else {
+        // Stray lines (not `:`, `&` or markup) still belong to the entry's span, so an edit that
+        // replaces the span does not leave them orphaned between two entries.
+        cur.endLine = lineNo;
+        if (line.startsWith(':')) cur.pron = line.slice(1).trim();
+        else if (line.startsWith('&')) cur.forms.push(line.slice(1).trim());
+        else if (line.startsWith('<')) cur.html += line;
       }
     }
     opts.onProgress?.(entries.length);
@@ -122,4 +125,34 @@ export function renderDefinition(html: string, highlight = ''): string {
     return ALLOWED.has(tag) ? `<${tag}>${inner}</${tag}>` : inner;
   };
   return Array.from(doc.body.childNodes).map(walk).join('');
+}
+
+// ── Writing an entry back ────────────────────────────────────────────────
+
+/** What an edit changes of an entry. */
+export interface EntryFields {
+  head: string;
+  pron: string;
+  forms: string[];
+  html: string;
+}
+
+/**
+ * The entry as the file writes it — `@`, `:`, `&…`, then the body on a **single** line (a line break
+ * inside it would end the body, as the format has no continuation). Empty pronunciation and blank
+ * forms are left out, and a body typed without markup gets the `<html>` the parser looks for.
+ */
+export function serializeEntry({ head, pron, forms, html }: EntryFields): string {
+  const lines = [`@ ${head.trim()}`];
+  if (pron.trim()) lines.push(`: ${pron.trim()}`);
+  for (const form of forms) if (form.trim()) lines.push(`& ${form.trim()}`);
+  const body = html.replace(/\r?\n/g, ' ').trim();
+  if (body) lines.push(body.startsWith('<') ? body : `<html>${body}`);
+  return lines.join('\n');
+}
+
+/** An entry as the reader would produce it from the text {@link serializeEntry} writes — so an edit
+ *  can update the list in place instead of re-reading a 30 MB file for one word. */
+export function buildEntry(fields: EntryFields, line: number, endLine: number): DictEntry {
+  return finish({ ...fields, forms: fields.forms.filter((f) => f.trim()), line, endLine });
 }

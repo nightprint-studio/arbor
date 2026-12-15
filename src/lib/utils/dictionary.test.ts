@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isDictionaryFile, parseDictionary } from './dictionary';
+import { isDictionaryFile, parseDictionary, serializeEntry } from './dictionary';
 
 const SAMPLE = [
   '@ cosa',
@@ -43,5 +43,22 @@ describe('isDictionaryFile', () => {
   it('matches by extension', () => {
     expect(isDictionaryFile('C:\\d\\dict-it-it.DF')).toBe(true);
     expect(isDictionaryFile('a.dfx')).toBe(false);
+  });
+});
+
+describe('serializeEntry and spans', () => {
+  it('writes an entry the parser reads back', async () => {
+    const text = serializeEntry({ head: 'cosa', pron: '/ˈkɔ.sa/', forms: ['cose', ' '], html: '<html><p>x</p>' });
+    expect(text).toBe('@ cosa\n: /ˈkɔ.sa/\n& cose\n<html><p>x</p>');
+    const [e] = await parseDictionary(text);
+    expect([e.head, e.pron, e.forms, e.html]).toEqual(['cosa', '/ˈkɔ.sa/', ['cose'], '<html><p>x</p>']);
+  });
+  it('keeps the body on one line and adds the markup the parser needs', () => {
+    expect(serializeEntry({ head: 'a', pron: '', forms: [], html: 'one\ntwo' })).toBe('@ a\n<html>one two');
+  });
+  it('records where an entry ends, before its blank line', async () => {
+    const [cosa, tano] = await parseDictionary(SAMPLE);
+    expect([cosa.line, cosa.endLine]).toEqual([1, 4]);
+    expect([tano.line, tano.endLine]).toEqual([6, 7]);
   });
 });

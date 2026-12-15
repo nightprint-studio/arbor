@@ -245,6 +245,28 @@ const validationMessagesIcon: IconifyIcon = {
 };
 
 /**
+ * `.df` — un dizionario (lemma, pronuncia, forme, definizione).
+ *
+ * Disegnato qui perché non esiste un marchio da citare: un libro con il lemma in evidenza e due
+ * righe di definizione, e un segnalibro. Il libro, e non la tabella dei `.tsv`, perché un `.df` si
+ * consulta più di quanto si edita — ed è l'unico file di un progetto che si apre per cercarci una parola.
+ */
+const dictionaryIcon: IconifyIcon = {
+  width: 32,
+  height: 32,
+  body:
+    // Il piatto e il dorso.
+    '<path d="M7 4h16a2.5 2.5 0 012.5 2.5v19A2.5 2.5 0 0123 28H7z" fill="#2b7a9b"/>'
+    + '<path d="M7 4a3 3 0 00-3 3v18a3 3 0 003 3h1.5V4z" fill="#1f5c76"/>'
+    // Il lemma e le righe della definizione.
+    + '<rect x="12" y="10" width="8" height="2.6" rx="1.3" fill="#eaf5fa"/>'
+    + '<rect x="12" y="15.2" width="10" height="1.8" rx=".9" fill="#a9d3e3"/>'
+    + '<rect x="12" y="19" width="7" height="1.8" rx=".9" fill="#a9d3e3"/>'
+    // Il segnalibro.
+    + '<path d="M19.5 4h4v9.5l-2-1.7-2 1.7z" fill="#e8a33d"/>',
+};
+
+/**
  * `junit-platform.properties` — i parametri con cui la piattaforma JUnit lancia i test.
  *
  * Il glifo vero di JUnit 5 (simple-icons), tinto del verde del progetto invece che lasciato a
@@ -461,6 +483,7 @@ const EXT_ICONS: Record<string, IconifyIcon> = {
   docx: wordIcon, doc: wordIcon, dotx: wordIcon,
   xlsx: excelIcon, xlsm: excelIcon, xls: excelIcon, xlsb: excelIcon, xla: excelIcon,
   ods: excelIcon, csv: excelIcon, tsv: excelIcon, tab: excelIcon,
+  df: dictionaryIcon,
   pptx: powerpointIcon, ppt: powerpointIcon,
   pdf: pdfIcon,
   // `log` is NOT repeated here: it is already mapped to the log mark above, and a second

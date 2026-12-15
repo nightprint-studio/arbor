@@ -1933,6 +1933,9 @@
       // What the completion has learned from the project, to read and to take back; the settings only hold a button to it.
       { id: 'learned', title: 'What Bennu has learned…', icon: 'Brain',
         action: () => run(() => bennuUiStore.openLearned()), when: true },
+      // The table / dictionary preview of a .tsv, .csv or .df — also the toolbar button, findable by name.
+      { id: 'togglepreview', title: 'Toggle table / dictionary preview', icon: 'Table2',
+        action: () => run(() => editor?.togglePreview()), when: !!editor?.hasTogglablePreview() },
       { id: 'gotoproject', title: 'Go to project…', icon: 'FolderOpen', shortcut: 'Ctrl+Shift+D',
         action: () => run(() => (gotoProjectOpen = true)), when: true },
       { id: 'switchproject', title: 'Switch project…', icon: 'FolderOpen', shortcut: 'Ctrl+Tab',
