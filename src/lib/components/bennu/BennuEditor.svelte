@@ -12,7 +12,7 @@
    */
   import {
     Hash, FileCode2, MapPin, Scissors, Copy, ClipboardPaste, Target, SearchCode,
-    PenLine, Wand2, Save, Eye, X, XCircle, XSquare, ArrowRightToLine, LocateFixed, ShieldCheck, Plus, BookOpen,
+    PenLine, Wand2, Save, Eye, Table2, X, XCircle, XSquare, ArrowRightToLine, LocateFixed, ShieldCheck, Plus, BookOpen,
     History, UserSearch, GitBranch, GitCommitHorizontal, TextSelect,
     Braces, ArrowLeftRight, Package, FolderInput, CircleAlert, TriangleAlert, Check,
     DownloadCloud, FileDown, Variable, Database, ListPlus,
@@ -53,6 +53,10 @@
     isSpringConfigFile,
   } from './file-kind';
   import BennuHtmlPreview from './BennuHtmlPreview.svelte';
+  import BennuDelimitedPreview from './BennuDelimitedPreview.svelte';
+  import BennuDictionaryPreview from './BennuDictionaryPreview.svelte';
+  import { isDelimitedFile } from '$lib/utils/delimited';
+  import { isDictionaryFile } from '$lib/utils/dictionary';
   import BennuTemplatePreview from './templates/BennuTemplatePreview.svelte';
   import { TEMPLATE_LINK_CLASS } from './templates/template-link.svelte';
   import BennuBuiltinTemplateBanner from './templates/BennuBuiltinTemplateBanner.svelte';
@@ -1126,8 +1130,16 @@
   const isJinjaTab = $derived(!!activePath && isJinjaFile(activePath));
   /** A Spring configuration file: a `@ConfigurationProperties` class can be written from its keys. */
   const isSpringConfigTab = $derived(isSpringConfigFile(activePath));
+  // A `.tsv` / `.csv` as a table beside its source — opt-in per file and per session, like the page preview.
+  const isDelimitedTab = $derived(isDelimitedFile(activePath));
+  const tablePreviewOpen = new SvelteSet<string>();
+  const tablePreviewing = $derived(!!activePath && isDelimitedTab && tablePreviewOpen.has(activePath));
+  // A `.df` dictionary as a searchable entry list, same opt-in.
+  const isDictionaryTab = $derived(isDictionaryFile(activePath));
+  const dictPreviewOpen = new SvelteSet<string>();
+  const dictPreviewing = $derived(!!activePath && isDictionaryTab && dictPreviewOpen.has(activePath));
   const templatePreviewOpen = new SvelteSet<string>();
-  const templatePreviewing = $derived(!!activePath && isJinjaTab && templatePreviewOpen.has(activePath));
+  const templatePreviewing =$derived(!!activePath && isJinjaTab && templatePreviewOpen.has(activePath));
   /** The caret for the template preview's linked lines — a fresh object per move, so a click back on the line
    *  the link already comes from still counts as the caret moving. */
   let templateCaret = $state({ line: 1, col: 1 });
@@ -6238,6 +6250,35 @@
             <span class="ed-act-icon" style:color={TOOL_TINTS.preview}>{#if htmlPreviewing}<FileCode2 size={15} />{:else}<Eye size={15} />{/if}</span>
           </IconButton>
         {/if}
+        {#if isDelimitedTab}
+          <!-- The rows as a grid, beside the source: the source stays the thing you edit. -->
+          <IconButton swell
+            tooltip={tablePreviewing ? 'Close the table' : 'Show this file as a table, beside the source'}
+            size={26}
+            active={tablePreviewing}
+            onclick={() => {
+              if (!activePath) return;
+              if (tablePreviewing) tablePreviewOpen.delete(activePath);
+              else tablePreviewOpen.add(activePath);
+            }}
+          >
+            <span class="ed-act-icon" style:color={TOOL_TINTS.preview}>{#if tablePreviewing}<FileCode2 size={15} />{:else}<Table2 size={15} />{/if}</span>
+          </IconButton>
+        {/if}
+        {#if isDictionaryTab}
+          <IconButton swell
+            tooltip={dictPreviewing ? 'Close the dictionary view' : 'Browse and search this dictionary, beside the source'}
+            size={26}
+            active={dictPreviewing}
+            onclick={() => {
+              if (!activePath) return;
+              if (dictPreviewing) dictPreviewOpen.delete(activePath);
+              else dictPreviewOpen.add(activePath);
+            }}
+          >
+            <span class="ed-act-icon" style:color={TOOL_TINTS.preview}>{#if dictPreviewing}<FileCode2 size={15} />{:else}<BookOpen size={15} />{/if}</span>
+          </IconButton>
+        {/if}
         {#if httpFile}
           <!-- A request from a Spring endpoint of the project, written into this file. On the file's own bar
                because that is where the need comes up; the palette has the same verb. -->
@@ -6488,6 +6529,23 @@
             onToggleScripts={toggleHtmlScripts}
             onClose={() => activePath && htmlPreviewOpen.delete(activePath)}
             onToggleFullscreen={() => (htmlFullscreen = true)}
+          />
+        </ResizablePanel>
+      {/if}
+      {#if dictPreviewing && activePath}
+        <ResizablePanel direction="horizontal" initialSize={680} minSize={320} maxSize={1600} reverse>
+          <BennuDictionaryPreview
+            text={projectStore.sourceOf(activePath)}
+            onClose={() => activePath && dictPreviewOpen.delete(activePath)}
+          />
+        </ResizablePanel>
+      {/if}
+      {#if tablePreviewing && activePath}
+        <ResizablePanel direction="horizontal" initialSize={560} minSize={260} maxSize={1600} reverse>
+          <BennuDelimitedPreview
+            path={activePath}
+            text={projectStore.sourceOf(activePath)}
+            onClose={() => activePath && tablePreviewOpen.delete(activePath)}
           />
         </ResizablePanel>
       {/if}

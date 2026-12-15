@@ -1,9 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { ChevronUp, ChevronDown } from 'lucide-svelte';
+  import { ChevronUp, ChevronDown, Table2 } from 'lucide-svelte';
   import DiffHunkView from './DiffHunk.svelte';
   import VirtualHunk from './VirtualHunk.svelte';
   import ImageDiff from './ImageDiff.svelte';
+  import TableDiff from './TableDiff.svelte';
+  import ToggleButton from '$lib/components/shared/ui/ToggleButton.svelte';
+  import { isDelimitedFile } from '$lib/utils/delimited';
   import DiffToolbar from './DiffToolbar.svelte';
   import Modal from '$lib/components/shared/Modal.svelte';
   import { diffStore } from '$lib/stores/corvus/diff.svelte';
@@ -77,6 +80,11 @@
   const useVirtual = $derived(!wordWrap && totalLines > diffStore.virtThreshold);
 
   let viewerH = $state(0);
+
+  // A `.tsv` / `.csv` reads better as a table than as lines. The choice is per viewer and not
+  // remembered: the text view is the one that stages lines, so it is always one press away.
+  const tabular = $derived(!!file && isDelimitedFile(file.path));
+  let tableView = $state(true);
 
   // Full-screen overlay
   let fullscreen = $state(false);
@@ -363,6 +371,20 @@
         </div>
       {/if}
 
+      {#if tabular}
+        <div class="table-switch">
+          <ToggleButton
+            pressed={tableView}
+            icon={Table2}
+            title={tableView ? 'Show the line diff' : 'Show the diff as a table'}
+            onclick={() => (tableView = !tableView)}
+          />
+        </div>
+      {/if}
+
+      {#if tabular && tableView}
+        <TableDiff {file} />
+      {:else}
       <!-- Hunks -->
       <div class="hunks" class:is-split={mode === 'split'} bind:this={hunksEl}>
         {#each file.hunks as hunk, hi (hunk.header + hi)}
@@ -395,6 +417,7 @@
           {/if}
         {/each}
       </div>
+      {/if}
     {/if}
   </div>
 </div>
@@ -555,6 +578,7 @@
      has its own native horizontal scrollbar (see DiffHunk / VirtualHunk). */
   .hunks.is-split { overflow-x: hidden; }
 
+  .table-switch { display: flex; justify-content: flex-end; flex: none; padding: 3px 8px 0; }
   .empty, .binary-msg {
     flex: 1;
     display: flex;

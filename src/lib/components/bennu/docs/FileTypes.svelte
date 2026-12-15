@@ -121,6 +121,28 @@
   <dd>Nothing for a stray <kbd>Ctrl</kbd> + <kbd>S</kbd> to write over. A long or wide sheet shows its beginning and says so; <em>Open externally</em> hands the file to the spreadsheet application.</dd>
 </dl>
 
+<h2>Delimited tables — <code>.tsv</code>, <code>.csv</code></h2>
+<p>
+  These open in the <strong>editor</strong>, because they are text you change: each column gets its own colour, the first row is drawn as the header, and a quoted
+  field that spans lines stays one cell. A <code>.tsv</code> is split on tabs; a <code>.csv</code> reads its delimiter from the first line — comma, semicolon or pipe.
+</p>
+<p>
+  The <em>table</em> button on the file's toolbar opens the rows as a grid beside the source. It follows the buffer as you type, sorts on a column header and filters per
+  column, and the <em>Header row</em> switch decides whether the first line names the columns. It is a view only — edits are made in the source — and a file longer
+  than the grid shows says so and displays the beginning.
+</p>
+
+<h2>Dictionaries — <code>.df</code></h2>
+<p>
+  A dictionary file is a run of entries: <code>@</code> the headword, <code>:</code> its pronunciation, <code>&amp;</code> each inflected form, then one
+  <code>&lt;html&gt;</code> line with the definition. The editor colours each kind of line and picks the tags out of the definition so the text reads through the markup.
+</p>
+<p>
+  The <em>book</em> button on the toolbar opens a dictionary view beside the source: a list of headwords and the selected entry's definition, rendered. The search field
+  looks at headwords and inflected forms (<code>cose</code> finds <code>cosa</code>), exact matches first; the <em>Aa</em> key extends it to the definitions' text, and matches are marked in
+  the entry. <kbd>↑</kbd> / <kbd>↓</kbd> move through the results without leaving the field. It follows the buffer, re-reading a moment after you stop typing, and is read-only.
+</p>
+
 <h2>Fonts</h2>
 <p>
   A <code>.ttf</code>, <code>.otf</code>, <code>.woff</code> or <code>.woff2</code> opens as a <strong>specimen</strong>: a field you type into, with size, weight,

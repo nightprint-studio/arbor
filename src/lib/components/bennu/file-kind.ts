@@ -200,7 +200,7 @@ export function isToolConfigFile(path: string | null | undefined): boolean {
  * message bundles, templates, SQL seed data, a README.
  */
 const PROSE_EXTS = new Set([
-  'properties', 'txt', 'md', 'sql', 'yml', 'yaml', 'json', 'csv', 'jinja', 'jinja2', 'j2',
+  'properties', 'txt', 'md', 'sql', 'yml', 'yaml', 'json', 'csv', 'tsv', 'tab', 'jinja', 'jinja2', 'j2',
   'ini', 'conf', 'env', 'ftl', 'vm', 'css', 'js', 'ts',
 ]);
 

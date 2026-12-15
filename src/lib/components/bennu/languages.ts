@@ -32,8 +32,8 @@
  *    completion and hover worked, and the symptom ("the server is running but there is no
  *    highlight") names neither file. A server added to `catalogue.rs` needs its `case` here in
  *    the same turn.
- * 4. **legacy stream modes** — XML, YAML, `.properties`, CSS/SCSS/LESS, shell, **Dockerfile** and
- *    **TOML**, plus SQL through the shared per-dialect modes. Colour only — except the files in
+ * 4. **legacy stream modes** — XML, YAML, `.properties`, CSS/SCSS/LESS, shell, **Dockerfile**,
+ *    **TOML** and the delimited tables (`.tsv`/`.csv`, a hue per column), plus SQL through the shared per-dialect modes. Colour only — except the files in
  *    this tier that have a vocabulary somebody published: a `Cargo.toml` gets the manifest schema's
  *    completion and diagnostics ({@link cargoTomlLang}), and a `lombok.config` or
  *    `junit-platform.properties` gets its tool's documented keys, gated on the version the project
@@ -73,6 +73,8 @@ import { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile';
 import { html } from '@codemirror/lang-html';
 import { javascript } from '@codemirror/lang-javascript';
 import { javaLanguage } from './java-lang';
+import { delimitedParser } from './delimited-lang';
+import { dictionaryParser } from './dictionary-lang';
 import { javaFlcOutcome, javaFlcSettled, javaFlcSource } from './java-flc';
 import { javaQueryAbbrevCompletion, javaQueryAbbrevPreview, sqlFileEntityAbbrev } from './jpa/query-abbrev';
 import { shortCommands } from './commands/short-command';
@@ -407,6 +409,11 @@ const markdownDesc = cmLang('markdown', [
  */
 const dockerLang = streamLang('dockerfile', dockerFile);
 const plainLang = cmLang('text', []);
+// Delimited tables, one hue per column. The `.tsv` delimiter is the extension's; a `.csv`'s is read from its header.
+const tsvLang = streamLang('tsv', delimitedParser('\t'));
+const csvLang = streamLang('csv', delimitedParser());
+// `.df` dictionaries: `@` headword, `:` pronunciation, `&` forms, an `<html>` definition line.
+const dictionaryLang = streamLang('df', dictionaryParser);
 /** A program's log, opened as text: levels, columns and stack traces drawn the way the console draws them. */
 const logFileLang = cmLang('log', logFileHighlight);
 
@@ -571,6 +578,9 @@ function baseLanguageForPath(path: string | null): LanguageDescriptor {
     case 'yml': case 'yaml': return yamlLang;
     case 'properties': return propertiesLang;
     case 'log': return logFileLang;
+    case 'tsv': case 'tab': return tsvLang;
+    case 'csv': return csvLang;
+    case 'df': return dictionaryLang;
     case 'http': case 'rest': return httpLang;
     case 'ini': case 'conf': case 'cfg': return propsLang;
     case 'ron': return ronLanguage;

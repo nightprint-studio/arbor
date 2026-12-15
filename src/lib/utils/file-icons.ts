@@ -460,7 +460,7 @@ const EXT_ICONS: Record<string, IconifyIcon> = {
   ttf: fontIcon, otf: fontIcon, woff: fontIcon, woff2: fontIcon, eot: fontIcon,
   docx: wordIcon, doc: wordIcon, dotx: wordIcon,
   xlsx: excelIcon, xlsm: excelIcon, xls: excelIcon, xlsb: excelIcon, xla: excelIcon,
-  ods: excelIcon, csv: excelIcon,
+  ods: excelIcon, csv: excelIcon, tsv: excelIcon, tab: excelIcon,
   pptx: powerpointIcon, ppt: powerpointIcon,
   pdf: pdfIcon,
   // `log` is NOT repeated here: it is already mapped to the log mark above, and a second

@@ -8,6 +8,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Added
+- **Bennu: `.tsv` and `.csv` files** — a colour per column in the editor, and a table button on the toolbar that opens the rows as a sortable, filterable grid beside the source.
+- **Bennu: `.df` dictionary files** are coloured by line kind, and a book button opens a searchable entry list with the rendered definition beside the source.
+- **Corvus: `.tsv` / `.csv` diffs as a table** — lines split into cells, with the cells that actually changed marked; the line diff is one press away.
 - **Bennu: `.http` files read as a list of requests** — each request is a block tinted by its verb, the URL is coloured part by part (host, path segments, query keys and values, variables), and requests, headers and bodies fold from the gutter.
 - **Bennu: rows above a `.http` request** — ▶ Run, the last answer, and "N usages" over a `@variable` or a named request, like the count over a Java member.
 - **Bennu: more on `.http` requests** — a cURL row that copies the request as a `curl` command, a ⇢ row that opens the Spring handler answering it, and a hover on `{{variables}}` saying where each comes from.
