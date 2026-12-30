@@ -76,6 +76,9 @@ pub struct DynGuest {
     store:     Store<GuestState>,
     instance:  Instance,
     component: Component,
+    /// A call trapped (or its `post_return` failed): the instance is not fit to run again. Distinct from a call that answered
+    /// `err` — that is the guest saying no, with its state intact, and a persistent guest must survive it.
+    faulted:   bool,
 }
 
 impl WasmHost {
@@ -95,7 +98,7 @@ impl WasmHost {
         let instance = linker
             .instantiate(&mut store, &component)
             .map_err(EngineError::wasm(format!("instantiating {}", module.display())))?;
-        Ok(DynGuest { store, instance, component })
+        Ok(DynGuest { store, instance, component, faulted: false })
     }
 }
 
@@ -106,6 +109,12 @@ impl DynGuest {
     /// the repository that was open when it was created. See [`crate::fs`].
     pub fn set_active_repo(&mut self, repo: Option<std::path::PathBuf>) {
         self.store.data_mut().caps.set_repo(repo);
+    }
+
+    /// Whether a call on this instance trapped. A host that keeps instances alive drops this one; an `err` answer does not
+    /// count, since the guest returned normally and its state is whatever it chose to keep.
+    pub fn faulted(&self) -> bool {
+        self.faulted
     }
 
     /// Every interface this extension exports, and the functions in each.
@@ -262,12 +271,16 @@ impl DynGuest {
 
         let result_types = f.results(&self.store);
         let mut results = vec![Val::Bool(false); result_types.len()];
-        f.call(&mut self.store, &params, &mut results)
-            .map_err(|e| format!("'{func}' trapped: {e}"))?;
+        if let Err(e) = f.call(&mut self.store, &params, &mut results) {
+            self.faulted = true;
+            return Err(format!("'{func}' trapped: {e}"));
+        }
         // Required before the next call on this instance; skipping it leaves the guest unable
         // to run again, which shows up as an unrelated failure much later.
-        f.post_return(&mut self.store)
-            .map_err(|e| format!("'{func}' post-return: {e}"))?;
+        if let Err(e) = f.post_return(&mut self.store) {
+            self.faulted = true;
+            return Err(format!("'{func}' post-return: {e}"));
+        }
 
         Ok(results)
     }

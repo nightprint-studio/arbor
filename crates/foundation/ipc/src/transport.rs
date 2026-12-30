@@ -646,7 +646,7 @@ impl ChildClient {
     pub fn spawn<E, H, D>(mut cmd: Command, on_event: E, host_dispatch: H, on_disconnect: D) -> io::Result<(Self, Vec<String>)>
     where
         E: Fn(String, Value) + Send + 'static,
-        H: Fn(&str, Value) -> Result<Value, String> + Send + 'static,
+        H: Fn(&str, Value) -> Result<Value, String> + Send + Sync + 'static,
         D: Fn() + Send + 'static,
     {
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -696,8 +696,11 @@ impl ChildClient {
         // closes its stdout. This thread is independent of any blocked `call`, so
         // a `HostRequest` is served even while a forward call is in flight.
         let writer_for_reader = Arc::clone(&writer);
+        let host_dispatch = Arc::new(host_dispatch);
         thread::spawn(move || {
             let mut reader = reader;
+            // Reverse-channel requests run here, never on this thread: see the `HostRequest` arm.
+            let host_pool = DispatchPool::new();
             loop {
                 // A frame that arrives whole but will not decode (serde_json refuses more than 128
                 // levels of nesting, which a deep flame graph exceeds) used to end this loop, and with
@@ -727,29 +730,36 @@ impl ChildClient {
                     }
                     Ok(Some(Frame::Event { topic, payload })) => on_event(topic, payload),
                     Ok(Some(Frame::HostRequest { id, method, params })) => {
-                        // Caught for a harder reason than the backend's side: this
-                        // is the demux thread. A panic here does not lose one
-                        // reply, it loses every reply and every event from this
-                        // backend for the rest of the session.
+                        // Off the demux thread, on a worker — the backend's own serve
+                        // loop does the same with its `Request`s. Inline, a slow host
+                        // call (an extension call into a wasm package that re-indexes a
+                        // big workspace, an OAuth refresh) held every `Response` and
+                        // `Event` of this backend behind it: the whole product stopped
+                        // answering while looking alive, and a request queued behind
+                        // another (each hover of a `.ptn`) made it never catch up.
                         //
-                        // For the same reason a *slow* one is worth saying out
-                        // loud: while this call runs, nothing else from this
-                        // backend can be delivered, so a reverse-channel handler
-                        // that blocks looks exactly like a backend that has
-                        // stopped answering — which is the hardest failure in this
-                        // whole design to tell apart from a hang.
-                        let began = std::time::Instant::now();
-                        let result = dispatch_caught(&host_dispatch, &method, params);
-                        if began.elapsed() >= SLOW_CALL_NOTICE {
-                            eprintln!(
-                                "arbor-ipc: host method `{method}` held the reader thread for {}s \
-                                 — every reply from this backend waited on it",
-                                began.elapsed().as_secs()
-                            );
-                        }
-                        if let Ok(mut w) = writer_for_reader.lock() {
-                            let _ = write_frame(&mut *w, &Frame::HostResponse { id, result });
-                        }
+                        // Concurrency is safe for the backend's ordering: its
+                        // `HostCaller::call` blocks until the reply, so two calls from
+                        // one backend thread are never in flight together; replies are
+                        // correlated by `id`, so completing out of order is fine.
+                        //
+                        // Still caught: a panic must cost one reply, not the worker.
+                        let out = Arc::clone(&writer_for_reader);
+                        let dispatch = Arc::clone(&host_dispatch);
+                        let program = program.clone();
+                        host_pool.execute(Box::new(move || {
+                            let began = std::time::Instant::now();
+                            let result = dispatch_caught(&*dispatch, &method, params);
+                            if began.elapsed() >= SLOW_CALL_NOTICE {
+                                eprintln!(
+                                    "arbor-ipc: host method `{method}` from {program} took {}s",
+                                    began.elapsed().as_secs()
+                                );
+                            }
+                            if let Ok(mut w) = out.lock() {
+                                let _ = write_frame(&mut *w, &Frame::HostResponse { id, result });
+                            }
+                        }));
                     }
                     Ok(Some(_)) => {} // Hello/HostResponse not expected backend → shell
                     Ok(None) | Err(_) => break, // EOF or framing error: child gone

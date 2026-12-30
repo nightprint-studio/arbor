@@ -1408,6 +1408,11 @@ version = "0.3.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "fulcrum-debug-channel",
+ "fulcrum-dev-channel",
+ "fulcrum-map-scan",
+ "fulcrum-trace",
+ "fulcrum-vision",
  "postcard",
  "schemars 1.2.1",
  "serde",
@@ -3942,6 +3947,101 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ab85b9b05e3978cc9a9cf8fea7f01b494e1a09ed3037e16ba39edc7a29eb61a"
 dependencies = [
  "utf8-ranges",
+]
+
+[[package]]
+name = "fulcrum-claims"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "fulcrum-content"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "ron",
+ "serde",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "fulcrum-debug-channel"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "fulcrum-content",
+ "postcard",
+ "serde",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "fulcrum-dev-channel"
+version = "0.1.0"
+dependencies = [
+ "fulcrum-debug-channel",
+ "fulcrum-map-scan",
+ "fulcrum-vision",
+ "postcard",
+ "serde",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "fulcrum-fnv"
+version = "0.1.0"
+
+[[package]]
+name = "fulcrum-map-doc"
+version = "0.1.0"
+dependencies = [
+ "fulcrum-fnv",
+ "fulcrum-map-schema",
+ "fulcrum-orientation",
+ "ron",
+ "serde",
+]
+
+[[package]]
+name = "fulcrum-map-scan"
+version = "0.1.0"
+dependencies = [
+ "fulcrum-claims",
+ "fulcrum-map-doc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fulcrum-map-schema"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "ron",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fulcrum-orientation"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "fulcrum-trace"
+version = "0.1.0"
+
+[[package]]
+name = "fulcrum-vision"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -8148,6 +8248,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "ron"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "97b3fe97c18ff24299ea56f802c5693eb34266fb0bc8317f4e101debc8a3ceaf"
+dependencies = [
+ "bitflags 2.11.1",
+ "serde",
+ "serde_derive",
+ "typeid",
+ "unicode-ident",
 ]
 
 [[package]]

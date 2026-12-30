@@ -178,14 +178,16 @@ timing out.
 ## Shell side
 
 The `ChildClient` reader thread (already on its own thread → reentrancy-safe)
-gains one arm:
+gains one arm, which hands the request to a worker pool (the same `DispatchPool`
+the backend's serve loop uses) and goes back to reading:
 
 ```rust
 Ok(Some(Frame::HostRequest { id, method, params })) => {
-    // dispatch to a shell-side host-handler, then reply
-    let result = host_dispatch(&method, params);              // may itself block (keyring/OAuth)
-    let mut w = writer.lock()…;
-    write_frame(&mut *w, &Frame::HostResponse { id, result })?;
+    host_pool.execute(Box::new(move || {
+        let result = host_dispatch(&method, params);          // may itself block (wasm, keyring, OAuth)
+        let mut w = writer.lock()…;
+        write_frame(&mut *w, &Frame::HostResponse { id, result });
+    }));
 }
 ```
 
@@ -194,12 +196,14 @@ the mirror of the backend's method registry. It is where `__session` / `__refres
 (credentials) and later the `arbor.ui.*` verbs live. Registration is shell-local;
 the backend never sees the implementations, only the method names it may call.
 
-> Threading caveat: a `HostRequest` that runs slow shell work (an OAuth refresh)
-> blocks the `ChildClient` reader thread for its duration, stalling demux of
-> `Response`/`Event` from that backend. If that becomes a problem, dispatch the
-> host-request on a worker thread too (the reply is correlated by `id`, so
-> out-of-order completion is fine). Start simple (inline); promote to a worker
-> only if a slow host-call measurably stalls the channel.
+> [!WARNING] A host call on the reader thread stops the whole backend
+> It was inline at first, and it bit: Bennu's `.ptn` support runs every question
+> (colours, diagnostics, each hover) as an `__ext_call` into a wasm package. On a
+> large file each call took long enough that the queue never drained, and since
+> every `Response` of `bennu-be` waited behind the reader, the editor stopped
+> answering while still looking alive — reopening the same tab at the next start.
+> Concurrency costs nothing in ordering: the backend's `HostCaller::call` blocks
+> until its reply, and replies are correlated by `id`.
 
 ### First host-handlers: `__session` / `__refresh`
 

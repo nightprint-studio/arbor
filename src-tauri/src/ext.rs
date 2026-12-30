@@ -42,9 +42,11 @@
 //! outlive a call: serving it silently from a shared mutable instance would change what it means.
 //!
 //! The live instance is the host's to drop, and the guest must answer correctly from a fresh one:
-//! it goes when the plugin set moves ([`forget_compiled`]), when a call fails (a trap can leave a
-//! store half-written, and telling a trap from the guest's own `Err` is not worth the risk), and
-//! when it has sat idle for [`IDLE`]. Calls to one instance are serialised by its lock.
+//! it goes when the plugin set moves ([`forget_compiled`]), when a call **traps** (a trap can leave
+//! a store half-written), and when it has sat idle for [`IDLE`]. A call that answers `err` keeps it:
+//! the guest returned normally, and a language backend answers `err` for ordinary things (a hover
+//! where there is no name) — dropping the instance there turned every such question into a cold
+//! rebuild of the whole index on the next call. Calls to one instance are serialised by its lock.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -294,16 +296,20 @@ fn with_guest<R>(
             l
         }
     };
-    let result = {
+    let (result, faulted) = {
         let mut slot = live.slot.lock().unwrap_or_else(|e| e.into_inner());
         let (guest, export) = &mut *slot;
         // Before every call, not only when the instance is created: a live guest outlives tab
         // switches, and its `fs` gate must follow the repository that is open now.
         guest.set_active_repo(repo);
-        f(guest, export.as_deref())
+        let result = f(guest, export.as_deref());
+        (result, guest.faulted())
     };
     *live.last_used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
-    if result.is_err() {
+    // Dropped only when it trapped. An `err` answer ("no symbol at this offset") is the guest working as designed: dropping
+    // it threw away everything it keeps between calls — for a language package the whole index of a mod — and the next
+    // question rebuilt it from scratch. A hover on an empty spot was enough to make every following call pay a cold start.
+    if faulted {
         live_table().lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
     }
     result

@@ -259,9 +259,9 @@ pub fn build_router(app: &AppHandle) -> Router {
 /// (`docs/reverse-channel.md`): answers backend-originated `HostRequest`s. Today
 /// that's credential resolution — `__session`/`__refresh` over the
 /// descriptor-driven `VaultSessionProvider` (the keyring stays shell-side); the
-/// `arbor.ui.*` plugin round-trips join here later. Runs on the `ChildClient`
-/// reader thread; `session` is a fast keyring read, a slow `refresh` (OAuth)
-/// briefly stalls demux — promote to a worker if that ever bites.
+/// `arbor.ui.*` plugin round-trips join here later. Runs on a `ChildClient`
+/// worker thread, concurrently with other host calls, never on the reader: a
+/// slow call (an extension call, an OAuth refresh) delays only its own reply.
 /// The reverse-channel dispatcher of `bennu-be`: [`host_dispatch`], plus one thing only Bennu may ask for.
 ///
 /// An extension call (`__ext_call`) is judged by the guest's `fs` gate against **the repository open in Arbor** — the

@@ -124,14 +124,27 @@ fn mod_root(file: &Path) -> (PathBuf, Option<String>) {
 
 /// Every `.ptn` under `dir`, as `(path, text)`. Hidden folders and `target/` are skipped.
 fn ptn_files(dir: &Path, out: &mut Vec<(String, String)>) {
+    collect_ptn(dir, true, out);
+}
+
+/// The `.ptn` files directly in `dir`, without descending.
+///
+/// For a file that belongs to no mod: its folder is not a workspace anyone declared, and its subtree can be anything — an
+/// extracted game with hundreds of scripts, which went to the package whole on every question (each hover), re-indexed each
+/// time, until the backend could not catch up.
+fn sibling_ptn_files(dir: &Path, out: &mut Vec<(String, String)>) {
+    collect_ptn(dir, false, out);
+}
+
+fn collect_ptn(dir: &Path, recursive: bool, out: &mut Vec<(String, String)>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
     paths.sort();
     for p in paths {
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if p.is_dir() {
-            if !name.starts_with('.') && name != "target" {
-                ptn_files(&p, out);
+            if recursive && !name.starts_with('.') && name != "target" {
+                collect_ptn(&p, true, out);
             }
         } else if is_patina(name) {
             if let Ok(text) = std::fs::read_to_string(&p) {
@@ -158,9 +171,12 @@ fn request_of(mod_dir: &Path, file: &str, source: &str) -> Json {
     } else {
         (mod_root(Path::new(file)).0, None)
     };
-    let sources = if manifest.is_some() { root.join("script") } else { root.clone() };
     let mut files = Vec::new();
-    ptn_files(&sources, &mut files);
+    if manifest.is_some() {
+        ptn_files(&root.join("script"), &mut files);
+    } else {
+        sibling_ptn_files(&root, &mut files);
+    }
     json!({
         "workspace": {
             "dir": slash(&root),
@@ -1309,6 +1325,22 @@ mod tests {
         let (root, manifest) = mod_root(&d.join("notes.ptn"));
         assert_eq!(root, d);
         assert!(manifest.is_none());
+    }
+
+    #[test]
+    fn a_file_outside_any_mod_carries_only_its_siblings() {
+        // An extracted game: hundreds of scripts below the file's folder, none of them a declared workspace.
+        let d = scratch("loose");
+        std::fs::create_dir_all(d.join("places/town")).unwrap();
+        std::fs::write(d.join("specials.ptn"), "fn s() {}").unwrap();
+        std::fs::write(d.join("library.ptn"), "fn l() {}").unwrap();
+        std::fs::write(d.join("places/town/inn.ptn"), "fn i() {}").unwrap();
+        let file = slash(&d.join("specials.ptn"));
+        let r = request(&file, "fn s() {}");
+        let files: Vec<&str> = r["workspace"]["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
+        assert_eq!(files.len(), 2, "{files:?}");
+        assert!(files.iter().all(|p| !p.contains("/places/")), "{files:?}");
+        assert!(r["workspace"]["manifest"].is_null());
     }
 
     #[test]
