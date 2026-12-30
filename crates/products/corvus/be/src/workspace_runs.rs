@@ -91,6 +91,7 @@ fn workspace_fetch_all(
     let job_id = job.id.clone();
 
     let sink = state.event_sink();
+    let invoker = git(state);
     let host = state.host_caller().ok_or_else(|| "no reverse channel".to_string())?;
     let ws_id = workspace_id.clone();
     std::thread::Builder::new()
@@ -106,7 +107,7 @@ fn workspace_fetch_all(
                     "job_id": &job.id, "workspace_id": &ws_id, "repo_id": repo_id,
                     "index": idx, "total": total, "phase": "start",
                 }));
-                match fetch_one(path, &resolver) {
+                match fetch_one(&invoker, path, &resolver) {
                     Ok(summary) => {
                         ok += 1;
                         log_and_emit(&sink, &job, &format!("  ok — {summary}"));
@@ -141,7 +142,7 @@ fn workspace_fetch_all(
     Ok(WorkspaceFetchStartResult { job_id, total })
 }
 
-fn fetch_one<R>(path: &str, resolver: &R) -> Result<String, String>
+fn fetch_one<R>(invoker: &GitCli, path: &str, resolver: &R) -> Result<String, String>
 where
     R: Fn(&str) -> Result<Option<(String, String)>, String> + Send + Sync,
 {
@@ -151,7 +152,7 @@ where
         .or_else(|| remotes.iter().flatten().next())
         .ok_or_else(|| "no remotes configured".to_string())?
         .to_string();
-    let res = corvus_git::remote::fetch(&repo, &remote_name, resolver).map_err(|e| e.to_string())?;
+    let res = corvus_git::remote::fetch(invoker, &repo, &remote_name, resolver).map_err(|e| e.to_string())?;
     Ok(format!("remote='{}' objects={} bytes={}", res.remote, res.received_objects, res.received_bytes))
 }
 
@@ -300,6 +301,7 @@ fn workspace_tag_all(
     let job_id = job.id.clone();
 
     let sink = state.event_sink();
+    let invoker = git(state);
     let host = state.host_caller().ok_or_else(|| "no reverse channel".to_string())?;
     let ws_id = workspace_id.clone();
     let tag = trimmed.clone();
@@ -318,7 +320,7 @@ fn workspace_tag_all(
                     "job_id": &job.id, "workspace_id": &ws_id, "repo_id": repo_id,
                     "index": idx, "total": total, "phase": "start",
                 }));
-                match tag_one(path, &tag, msg.as_deref(), push, &resolver) {
+                match tag_one(&invoker, path, &tag, msg.as_deref(), push, &resolver) {
                     TagOutcome::Ok(summary) => {
                         ok += 1;
                         log_and_emit(&sink, &job, &format!("  ok — {summary}"));
@@ -365,6 +367,7 @@ fn workspace_tag_all(
 enum TagOutcome { Ok(String), Skipped(String), Err(String) }
 
 fn tag_one<R>(
+    invoker: &GitCli,
     path: &str,
     tag_name: &str,
     message: Option<&str>,
@@ -419,7 +422,7 @@ where
         None => return TagOutcome::Err("tag created locally; push skipped — no remotes configured".into()),
     };
     let refspec = format!("refs/tags/{tag_name}:refs/tags/{tag_name}");
-    match corvus_git::remote::push(&repo, &remote_name, &refspec, false, resolver) {
+    match corvus_git::remote::push(invoker, &repo, &remote_name, &refspec, false, resolver) {
         Ok(()) => TagOutcome::Ok(format!("{kind} tag pushed to '{remote_name}'")),
         Err(e) => TagOutcome::Err(format!("tag created locally; push to '{remote_name}' failed — {e}")),
     }

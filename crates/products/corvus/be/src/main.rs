@@ -351,7 +351,7 @@ impl NsHost for CorvusNsHost {
             .host_caller()
             .ok_or_else(|| "no reverse channel".to_string())?;
         let repo = git2::Repository::open(repo_path).map_err(|e| format!("fetch failed: {e}"))?;
-        match corvus_git::remote::fetch(&repo, "origin", &crate::remote::credential_resolver(host)) {
+        match corvus_git::remote::fetch(&crate::repo::git(&self.state), &repo, "origin", &crate::remote::credential_resolver(host)) {
             Ok(_) => {
                 // Path-resolved → no tab_id; emit a path-keyed payload.
                 self.state

@@ -5,9 +5,9 @@
 <h1>Git Executable</h1>
 
 <p class="doc-lead">
-  Arbor uses libgit2 (via the <code>git2</code> crate) for most operations, but a handful of commands —
-  rebase, stash, submodule update, recovery snapshots, fast-forward / non-FF merges — still shell out to
-  the system <code>git</code> binary. This page covers how Arbor finds that binary, how to override it,
+  Arbor uses libgit2 (via the <code>git2</code> crate) to read and update the local repository. Network
+  operations — fetch, pull, push — and a handful of others (rebase, stash, submodule update, recovery
+  snapshots, fast-forward / non-FF merges) run the system <code>git</code> binary. This page covers how Arbor finds that binary, how to override it,
   and how to install one when you don't have it.
 </p>
 
@@ -115,11 +115,10 @@ will fall back to PATH on next launch.</p>
   <li><strong>Authenticated only via GCM / netrc</strong>Continue to work for any host Arbor doesn't have a token for.  When Arbor does have a token, it wins for that host — refresh or remove it from Settings → Authentication if you'd rather defer to the OS.</li>
 </ul>
 
-<Callout variant="info" title="libgit2 vs CLI.">
-  Network operations done through libgit2 (the main repo's <em>fetch</em>
-  and <em>push</em>) have always used Arbor's stored credentials.  This
-  page is about the CLI shell-outs, which historically deferred to the OS
-  helper — they now align with libgit2's behaviour.
+<Callout variant="info" title="Credentials.">
+  Fetch, pull and push use the token stored in <strong>Settings → Credentials</strong> for the remote's
+  host; git's own credential helpers are switched off for these calls. SSH remotes use your ssh setup.
+  Your repository's git hooks (such as <code>pre-push</code>) run as they do from a terminal.
 </Callout>
 
 <h2>Plugins should not shell out to <code>git</code></h2>

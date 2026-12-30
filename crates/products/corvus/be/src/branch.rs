@@ -120,8 +120,9 @@ fn delete_remote_branches(
             .host_caller()
             .ok_or_else(|| "delete_remote_branches: no reverse channel for credentials".to_string())?;
         let resolver = credential_resolver(host);
+        let cli = git(state);
         let push = move |repo: &Repository, remote: &str, refspec: &str, force: bool| {
-            corvus_git::remote::push(repo, remote, refspec, force, &resolver).map_err(|e| e.to_string())
+            corvus_git::remote::push(&cli, repo, remote, refspec, force, &resolver).map_err(|e| e.to_string())
         };
         let failed = corvus_git::branch::delete_remote_branches(&repo, &names, &push);
         names.iter().filter(|n| !failed.contains(n)).cloned().collect()
@@ -148,8 +149,9 @@ fn rename_remote_branch(
             .host_caller()
             .ok_or_else(|| "rename_remote_branch: no reverse channel for credentials".to_string())?;
         let resolver = credential_resolver(host);
+        let cli = git(state);
         let push = move |repo: &Repository, remote: &str, refspec: &str, force: bool| {
-            corvus_git::remote::push(repo, remote, refspec, force, &resolver).map_err(|e| e.to_string())
+            corvus_git::remote::push(&cli, repo, remote, refspec, force, &resolver).map_err(|e| e.to_string())
         };
         corvus_git::branch::rename_remote_branch(
             &repo,

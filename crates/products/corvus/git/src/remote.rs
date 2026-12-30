@@ -1,24 +1,21 @@
 //! `remote` domain — list/fetch/push/pull, Tauri-free.
 //!
-//! Lifted from the shell `crate::git::remote`; the two couplings the crate
-//! refuses are injected:
+//! Network operations run the system `git` ([`GitCli`]), not libgit2: a large
+//! push over libgit2's SecureTransport stream died with a bare "I/O error", and
+//! `git` also brings proxies, HTTP/2 and readable server messages. libgit2 is
+//! still what reads and updates the local repository.
 //!
-//!   * **Credential resolution** (OS keyring via `credential_store`) is passed in
-//!     as a `credential_resolver` closure. The crate never touches the keyring;
-//!     it only asks "give me the stored (user, pass) for this URL, if any". The
-//!     shell binds this to `crate::auth::credential_store::resolve_credentials`.
-//!   * **The git binary** is the explicit [`GitCli`] (used by `pull` for the
-//!     fast-forward / merge shell-out), passed in by the caller.
-//!
-//! Everything else (git2 fetch/push/pull plumbing, the credentials callback,
-//! per-ref rejection capture, manual remote-tracking ref update) is pure and
-//! moves verbatim.
+//! The keyring stays injected: the crate only asks "give me the stored
+//! (user, pass) for this URL, if any" through a [`CredentialResolver`].
 
-use git2::{FetchOptions, FetchPrune, PushOptions, RemoteCallbacks, Repository};
+use std::process::Output;
+
+use git2::Repository;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
 use crate::error::{GitError, Result};
+use crate::merge::http_auth_args_for_credentials;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -92,75 +89,63 @@ pub fn list_remotes(repo: &Repository) -> Result<Vec<RemoteInfo>> {
 }
 
 // ---------------------------------------------------------------------------
-// Credential resolution
-//
-// Returns a `move` closure suitable for `RemoteCallbacks::credentials`.
-//
-// Priority:
-//   1. Stored credential (OS keychain via save_for_host) — tried once.
-//   2. System git credential helper (`Cred::default`) — fallback when no
-//      stored cred is found (e.g. credential.helper=manager on Windows).
-//   3. SSH agent — for SSH remotes.
-//
-// The `tried_*` flags ensure that a wrong-credentials 401 from the server
-// does not cause libgit2 to retry infinitely (it calls the callback again
-// after each failed attempt).
+// Invocation
 // ---------------------------------------------------------------------------
 
-fn make_credentials_cb(
-    stored: Option<(String, String)>,
-) -> impl FnMut(&str, Option<&str>, git2::CredentialType)
-       -> std::result::Result<git2::Cred, git2::Error>
-{
-    let mut tried_userpass = false;
-    let mut tried_ssh      = false;
-    let mut tried_default  = false;
-
-    move |url, username_from_url, allowed| {
-        // ── HTTPS / token auth ──────────────────────────────────────────
-        // IMPORTANT: do NOT fall back to Cred::default() for HTTPS — that
-        // flag means NTLM/Kerberos, which GitHub/GitLab never accept.
-        // Doing so produces a silent "no credentials" failure deep in libgit2
-        // instead of a clear actionable message.
-        if allowed.contains(git2::CredentialType::USER_PASS_PLAINTEXT) {
-            if tried_userpass {
-                return Err(git2::Error::from_str(
-                    "HTTP auth failed — server rejected the token. Verify scopes/expiry in Settings → Credentials.",
-                ));
-            }
-            tried_userpass = true;
-            return match &stored {
-                Some((user, pass)) => git2::Cred::userpass_plaintext(user, pass),
-                None => Err(git2::Error::from_str(&format!(
-                    "No token stored for '{url}'. Add a Personal Access Token in Settings → Credentials.",
-                ))),
-            };
+/// Run a network subcommand against `url`, authenticated with the stored
+/// credential for its host when there is one (ssh remotes use the user's own
+/// ssh setup). The header travels in the environment, not in argv, so the token
+/// never shows up in a process list.
+fn run_network(
+    git: &GitCli,
+    repo: &Repository,
+    url: &str,
+    credential_resolver: CredentialResolver,
+    args: &[&str],
+) -> Result<Output> {
+    let mut command = git.command();
+    command.current_dir(repo.workdir().unwrap_or_else(|| repo.path()));
+    // Messages are matched below, so they must not be translated.
+    command.env("LC_ALL", "C");
+    if let Some((user, pass)) = resolve_stored(url, credential_resolver) {
+        if let Some((key, value)) = auth_config(&http_auth_args_for_credentials(url, &user, &pass)) {
+            // Entry 0 is `GitCli`'s own empty `credential.helper`.
+            command.env("GIT_CONFIG_COUNT", "2");
+            command.env("GIT_CONFIG_KEY_1", key);
+            command.env("GIT_CONFIG_VALUE_1", value);
         }
-
-        // ── SSH agent ───────────────────────────────────────────────────
-        if allowed.contains(git2::CredentialType::SSH_KEY) {
-            if tried_ssh {
-                return Err(git2::Error::from_str(
-                    "SSH auth failed — check that ssh-agent is running with a key for this host.",
-                ));
-            }
-            tried_ssh = true;
-            return git2::Cred::ssh_key_from_agent(username_from_url.unwrap_or("git"));
-        }
-
-        // ── NTLM / Kerberos (corporate on-prem Git servers) ────────────
-        if allowed.contains(git2::CredentialType::DEFAULT) {
-            if tried_default {
-                return Err(git2::Error::from_str("NTLM/Kerberos auth failed."));
-            }
-            tried_default = true;
-            return git2::Cred::default();
-        }
-
-        Err(git2::Error::from_str(&format!(
-            "Unsupported auth type for '{url}' (flags: {allowed:?}). For HTTPS add a token in Settings → Credentials.",
-        )))
     }
+    command.args(args).output().map_err(GitError::Io)
+}
+
+/// The `http.<host>.extraHeader` pair among the `-c …` auth arguments.
+fn auth_config(args: &[String]) -> Option<(String, String)> {
+    args.iter().find_map(|arg| {
+        let (key, value) = arg.split_once(".extraHeader=")?;
+        Some((format!("{key}.extraHeader"), value.to_string()))
+    })
+}
+
+/// The error for a failed network subcommand. Authentication failures are worded
+/// to name "credentials": the backend retries with a renewed token on that.
+fn network_error(what: &str, url: &str, stderr: &str) -> GitError {
+    if stderr.contains("Authentication failed") {
+        return GitError::Other(
+            "HTTP auth failed — server rejected the token. Verify scopes/expiry in Settings → Credentials."
+                .into(),
+        );
+    }
+    if stderr.contains("could not read Username") || stderr.contains("terminal prompts disabled") {
+        return GitError::Other(format!(
+            "No token stored for '{url}'. Add a Personal Access Token in Settings → Credentials."
+        ));
+    }
+    let detail: Vec<&str> = stderr
+        .split(['\n', '\r'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.contains("% ("))
+        .collect();
+    GitError::Other(format!("git {what} failed: {}", detail.join("\n")))
 }
 
 // ---------------------------------------------------------------------------
@@ -168,58 +153,81 @@ fn make_credentials_cb(
 // ---------------------------------------------------------------------------
 
 pub fn fetch(
+    git: &GitCli,
     repo: &Repository,
     remote_name: &str,
     credential_resolver: CredentialResolver,
 ) -> Result<FetchResult> {
-    let mut remote = repo.find_remote(remote_name)?;
-    let url = remote.url().unwrap_or("").to_string();
-    let stored = resolve_stored(&url, credential_resolver);
+    let url = repo.find_remote(remote_name)?.url().unwrap_or("").to_string();
 
-    let mut callbacks = RemoteCallbacks::new();
-    callbacks.credentials(make_credentials_cb(stored.clone()));
-
-    let mut fetch_opts = FetchOptions::new();
-    fetch_opts.remote_callbacks(callbacks);
-    fetch_opts.download_tags(git2::AutotagOption::Auto);
-    fetch_opts.prune(FetchPrune::On);
-
-    // Fetch *all* branches with an explicit wildcard refspec rather than the
-    // remote's configured one. A repo cloned with `--single-branch` (or whose
-    // `remote.<name>.fetch` was otherwise narrowed) only lists the current
-    // branch, so passing the empty refspec would update just that one ref —
-    // exactly the "fetch only updates the active branch" symptom. The standard
-    // `refs/remotes/<remote>/*` mapping mirrors what `git fetch <remote>` does
-    // on a normal clone.
+    // All branches with an explicit wildcard rather than the configured refspec:
+    // a `--single-branch` clone would otherwise update only one ref.
     let all_heads = format!("+refs/heads/*:refs/remotes/{remote_name}/*");
-    remote.fetch(&[all_heads.as_str()], Some(&mut fetch_opts), None)?;
-    let stats = remote.stats();
-    let result = FetchResult {
-        remote: remote_name.to_string(),
-        received_objects: stats.received_objects(),
-        indexed_objects: stats.indexed_objects(),
-        received_bytes: stats.received_bytes(),
-    };
+    let keep_tags = format!("remote.{remote_name}.pruneTags=false");
+    let out = run_network(git, repo, &url, credential_resolver, &[
+        "-c", "fetch.pruneTags=false", "-c", &keep_tags,
+        "fetch", "--prune", "--progress", "--no-recurse-submodules",
+        "--", remote_name, &all_heads,
+    ])?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() {
+        return Err(network_error("fetch", &url, &stderr));
+    }
+    let (received_objects, received_bytes) = transfer_stats(&stderr);
 
-    // Tags in a pass of their own, forced. `download_tags(Auto)` only brings tags that are NEW:
-    // a tag deleted and re-created on the remote keeps pointing at the old commit locally, and a
-    // plain fetch (like `git fetch` itself) never moves it. Pruning stays off here — it would
-    // delete the local tags that were simply never pushed.
-    let mut tag_callbacks = RemoteCallbacks::new();
-    tag_callbacks.credentials(make_credentials_cb(stored));
-    let mut tag_opts = FetchOptions::new();
-    tag_opts.remote_callbacks(tag_callbacks);
-    tag_opts.download_tags(git2::AutotagOption::None);
-    tag_opts.prune(FetchPrune::Off);
-    remote.fetch(&["+refs/tags/*:refs/tags/*"], Some(&mut tag_opts), None)?;
+    // Tags in a pass of their own, forced: a tag deleted and re-created on the
+    // remote otherwise keeps pointing at the old commit. No pruning here — it
+    // would delete the local tags that were simply never pushed.
+    let out = run_network(git, repo, &url, credential_resolver, &[
+        "-c", "fetch.pruneTags=false", "-c", &keep_tags,
+        "fetch", "--no-prune", "--no-tags", "--progress", "--no-recurse-submodules",
+        "--", remote_name, "+refs/tags/*:refs/tags/*",
+    ])?;
+    let tag_stderr = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() {
+        return Err(network_error("fetch", &url, &tag_stderr));
+    }
+    let (tag_objects, tag_bytes) = transfer_stats(&tag_stderr);
 
-    let tag_stats = remote.stats();
     Ok(FetchResult {
-        received_objects: result.received_objects + tag_stats.received_objects(),
-        indexed_objects: result.indexed_objects + tag_stats.indexed_objects(),
-        received_bytes: result.received_bytes + tag_stats.received_bytes(),
-        ..result
+        remote: remote_name.to_string(),
+        received_objects: received_objects + tag_objects,
+        indexed_objects: received_objects + tag_objects,
+        received_bytes: received_bytes + tag_bytes,
     })
+}
+
+/// Objects and bytes received, read from git's last progress line:
+/// `Receiving objects: 100% (12/12), 1.23 MiB | …` (`Unpacking` for small packs).
+fn transfer_stats(stderr: &str) -> (usize, usize) {
+    let Some(line) = stderr
+        .split(['\n', '\r'])
+        .filter(|l| l.starts_with("Receiving objects:") || l.starts_with("Unpacking objects:"))
+        .next_back()
+    else {
+        return (0, 0);
+    };
+    let objects = line
+        .split_once('(')
+        .and_then(|(_, rest)| rest.split_once('/'))
+        .and_then(|(n, _)| n.parse().ok())
+        .unwrap_or(0);
+    let bytes = line
+        .split_once("), ")
+        .and_then(|(_, rest)| {
+            let mut words = rest.split([' ', ',']);
+            let amount: f64 = words.next()?.parse().ok()?;
+            let unit = match words.next()? {
+                "bytes" => 1.0,
+                "KiB" => 1024.0,
+                "MiB" => 1024.0 * 1024.0,
+                "GiB" => 1024.0 * 1024.0 * 1024.0,
+                _ => return None,
+            };
+            Some((amount * unit) as usize)
+        })
+        .unwrap_or(0);
+    (objects, bytes)
 }
 
 // ---------------------------------------------------------------------------
@@ -227,54 +235,31 @@ pub fn fetch(
 // ---------------------------------------------------------------------------
 
 pub fn push(
+    git: &GitCli,
     repo: &Repository,
     remote_name: &str,
     refspec: &str,
     force: bool,
     credential_resolver: CredentialResolver,
 ) -> Result<()> {
-    let mut remote = repo.find_remote(remote_name)?;
-    let url = remote.url().unwrap_or("").to_string();
-    let stored = resolve_stored(&url, credential_resolver);
-
+    let url = {
+        let remote = repo.find_remote(remote_name)?;
+        remote.pushurl().or_else(|| remote.url()).unwrap_or("").to_string()
+    };
     let spec = if force { format!("+{refspec}") } else { refspec.to_string() };
 
-    // Capture server-side per-ref rejections. libgit2's `remote.push()` returns
-    // Ok even when the server rejects the push for an individual ref (e.g.
-    // protected branch, refusing to delete the default branch). The only way
-    // to surface those is the push_update_reference callback: it fires once
-    // per pushed ref with status=Some(msg) when the server rejected it.
-    let rejection: std::sync::Arc<std::sync::Mutex<Option<(String, String)>>> =
-        std::sync::Arc::new(std::sync::Mutex::new(None));
-    let rejection_cb = rejection.clone();
-
-    let mut callbacks = RemoteCallbacks::new();
-    callbacks.credentials(make_credentials_cb(stored));
-    callbacks.push_update_reference(move |refname, status| {
-        if let Some(msg) = status {
-            if let Ok(mut slot) = rejection_cb.lock() {
-                if slot.is_none() {
-                    *slot = Some((refname.to_string(), msg.to_string()));
-                }
-            }
-        }
-        Ok(())
-    });
-
-    let mut push_opts = PushOptions::new();
-    push_opts.remote_callbacks(callbacks);
-
-    remote.push(&[spec.as_str()], Some(&mut push_opts))?;
-
-    let rejection_taken = rejection.lock().ok().and_then(|mut g| g.take());
-    if let Some((refname, msg)) = rejection_taken {
-        return Err(GitError::Other(format!(
-            "remote rejected push of '{refname}': {msg}"
-        )));
+    let out = run_network(git, repo, &url, credential_resolver, &[
+        "push", "--porcelain", "--recurse-submodules=no", "--", remote_name, &spec,
+    ])?;
+    if let Some(err) = rejected_push(&String::from_utf8_lossy(&out.stdout)) {
+        return Err(err);
+    }
+    if !out.status.success() {
+        return Err(network_error("push", &url, &String::from_utf8_lossy(&out.stderr)));
     }
 
-    // libgit2 does not always update refs/remotes/* after a push, so do it manually.
-    // This ensures the sidebar immediately reflects the push (removes the "local" badge).
+    // git only updates the tracking ref covered by the configured fetch refspec, so
+    // set it here too: the sidebar drops the "local" badge at once.
     let src = refspec.trim_start_matches('+');
     if let Some(branch_name) = src.strip_prefix("refs/heads/") {
         if let Ok(local_ref) = repo.find_reference(src) {
@@ -288,6 +273,28 @@ pub fn push(
     Ok(())
 }
 
+/// The first ref `git push --porcelain` reports as refused
+/// (`!<TAB>src:dst<TAB>[reason] (detail)`), as an error.
+fn rejected_push(porcelain: &str) -> Option<GitError> {
+    let line = porcelain.lines().find(|l| l.starts_with('!'))?;
+    let mut fields = line.split('\t').skip(1);
+    let refs = fields.next()?;
+    let refname = refs.rsplit(':').next().unwrap_or(refs);
+    let reason = fields.next()?;
+    let detail = reason
+        .split_once('(')
+        .map(|(_, d)| d.trim_end_matches(')'))
+        .unwrap_or(reason);
+    Some(GitError::Other(if reason.starts_with("[remote rejected]") {
+        format!("remote rejected push of '{refname}': {detail}")
+    } else if detail == "non-fast-forward" || detail == "fetch first" {
+        // `rename_remote_branch` matches on "non-fastforwardable".
+        format!("push of '{refname}' is non-fastforwardable: the remote has commits you don't have — pull first")
+    } else {
+        format!("push of '{refname}' was rejected: {detail}")
+    }))
+}
+
 // ---------------------------------------------------------------------------
 // Pull (fetch + fast-forward or merge)
 // ---------------------------------------------------------------------------
@@ -298,7 +305,7 @@ pub fn pull(
     remote_name: &str,
     credential_resolver: CredentialResolver,
 ) -> Result<()> {
-    fetch(repo, remote_name, credential_resolver)?;
+    fetch(git, repo, remote_name, credential_resolver)?;
 
     let head = repo.head()?;
     let branch_name = head
@@ -420,4 +427,36 @@ pub fn pull(
     Err(GitError::Other(
         "Cannot determine merge strategy for this branch state.".into(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_last_progress_line() {
+        let err = "Receiving objects:  50% (6/12)\rReceiving objects: 100% (12/12), 2.00 KiB | 1.00 MiB/s, done.\n";
+        assert_eq!(transfer_stats(err), (12, 2048));
+        assert_eq!(transfer_stats(""), (0, 0));
+    }
+
+    #[test]
+    fn words_a_refused_push() {
+        let out = "To url\n!\trefs/heads/a:refs/heads/b\t[rejected] (fetch first)\nDone\n";
+        assert!(rejected_push(out).unwrap().to_string().contains("non-fastforwardable"));
+        let out = "!\trefs/heads/a:refs/heads/a\t[remote rejected] (protected branch)\n";
+        assert_eq!(
+            rejected_push(out).unwrap().to_string(),
+            "remote rejected push of 'refs/heads/a': protected branch"
+        );
+        assert!(rejected_push(" \trefs/heads/a:refs/heads/a\t1..2\n").is_none());
+    }
+
+    #[test]
+    fn keeps_only_the_auth_header() {
+        let args = http_auth_args_for_credentials("https://github.com/a/b.git", "u", "p");
+        let (key, value) = auth_config(&args).unwrap();
+        assert_eq!(key, "http.https://github.com/.extraHeader");
+        assert!(value.starts_with("Authorization: Basic "));
+    }
 }

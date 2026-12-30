@@ -240,6 +240,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **Bennu: "No constructor / overload takes N arguments" now says how many it does take** (`… — it takes 3 or 25`), so a wrong count is told from a wrong type at a glance.
 
 ### Fixed
+- **Corvus: opening a commit with thousands of files no longer freezes the window.**
+- **Corvus: large pushes no longer fail with an I/O error** — fetch, pull and push now run through the system `git`.
 - **Bennu: a large `.ptn` file no longer freezes the editor** — a slow answer from the Patina package now delays only itself instead of every other Bennu reply, and a `.ptn` outside any mod no longer sends its whole folder tree with each request.
 - **Extensions: a language package keeps its index after an ordinary "no answer"** (a hover on an empty spot) instead of rebuilding it from scratch on the next request.
 - **Bennu: the caret at the end of a `.http` request line** is drawn right after the last character, not after the resolved-URL tag.

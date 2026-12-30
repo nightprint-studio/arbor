@@ -57,7 +57,7 @@ use serde_json::json;
 use crate::jobs::JobHandle;
 use crate::provider::{maybe_refresh, mr_id_from, pe, provider_for_tab};
 use crate::remote::credential_resolver;
-use crate::repo::open;
+use crate::repo::{git, open};
 
 // ---------------------------------------------------------------------------
 // List MRs / PRs
@@ -459,8 +459,9 @@ fn delete_remote_via_push(
             .host_caller()
             .ok_or_else(|| "merge_mr: no reverse channel for credentials".to_string())?;
         let resolver = credential_resolver(host);
+        let cli = git(state);
         let push = move |repo: &Repository, remote: &str, refspec: &str, force: bool| {
-            corvus_git::remote::push(repo, remote, refspec, force, &resolver).map_err(|e| e.to_string())
+            corvus_git::remote::push(&cli, repo, remote, refspec, force, &resolver).map_err(|e| e.to_string())
         };
         Ok(corvus_git::branch::delete_remote_branches(&repo, &[qualified], &push))
     })();

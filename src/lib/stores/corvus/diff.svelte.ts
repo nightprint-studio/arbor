@@ -103,8 +103,8 @@ function createDiffStore() {
     persistConfig();
   }
 
-  /// Track which file paths are still awaiting their hunk data (lazy
-  /// commit-file load). Use a Set so Svelte's reactivity
+  /// Paths whose hunk data is being fetched right now (lazy commit-file
+  /// load). Use a Set so Svelte's reactivity
   /// picks up reference changes on replace.
   let pendingPaths = $state<Set<string>>(new Set());
 
@@ -124,14 +124,10 @@ function createDiffStore() {
   function setFiles(f: DiffFile[]) {
     files = f;
     selectedFile = f[0] ?? null;
-    // In commit-context mode `setFiles` is called with metadata-only entries;
-    // pre-populate `pendingPaths` so file rows render the "parsing…" badge
-    // and DiffViewer shows the skeleton until hunks arrive.
-    if (commitContext) {
-      pendingPaths = new Set(f.filter(file => file.hunks.length === 0 && !file.is_binary).map(file => file.path));
-    } else {
-      pendingPaths = new Set();
-    }
+    // Nothing is in flight yet: a file is marked pending only once its hunks
+    // are actually requested. Marking every unloaded file here put one spinning
+    // badge on each row, and a commit with thousands of files froze the WebView.
+    pendingPaths = new Set();
     if (selectedFile) ensureFileLoaded(selectedFile.path);
   }
 
@@ -151,15 +147,10 @@ function createDiffStore() {
     const file = files[idx];
     if (file.is_binary) return;
     if (file.hunks.length > 0) return;
-    // pendingPaths is the "fetch in flight" guard. setFiles populates it
-    // initially; if already missing here it means a previous fetch failed —
-    // allow a retry by re-adding before kicking off.
+    // pendingPaths is the "fetch in flight" guard.
+    if (pendingPaths.has(path)) return;
     const seenSeq = commitSeq;
-    if (!pendingPaths.has(path)) {
-      const np = new Set(pendingPaths);
-      np.add(path);
-      pendingPaths = np;
-    }
+    pendingPaths = new Set(pendingPaths).add(path);
     const fetchFile = ctx.baseOid
       ? getCommitsRangeFileDiff(ctx.tabId, ctx.baseOid, ctx.oid, path)
       : getCommitFileDiff(ctx.tabId, ctx.oid, path);

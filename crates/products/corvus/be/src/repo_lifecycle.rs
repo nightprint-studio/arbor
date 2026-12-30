@@ -44,6 +44,7 @@ use corvus_git_provider_api::prelude::{RepoCreateRequest, RepoVisibility};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::repo::git;
 use crate::remote::credential_resolver;
 
 /// Mirror of the shell's `ipc::corvus::repo::InitRepoResult` — same serde shape,
@@ -91,8 +92,9 @@ async fn init_repo(
         .ok_or_else(|| "init_repo: no reverse channel".to_string())?;
     let outcome: InitOutcome = {
         let resolver = credential_resolver(Arc::clone(&host));
+        let cli = git(state);
         let push = move |repo: &git2::Repository, remote: &str, refspec: &str, force: bool| {
-            corvus_git::remote::push(repo, remote, refspec, force, &resolver).map_err(|e| e.to_string())
+            corvus_git::remote::push(&cli, repo, remote, refspec, force, &resolver).map_err(|e| e.to_string())
         };
         corvus_git::init::init(&path, &effective, &push)
             .await

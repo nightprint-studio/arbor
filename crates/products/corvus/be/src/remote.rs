@@ -155,9 +155,10 @@ pub(crate) async fn fetch_remote(
     // The blocking fetch runs on a worker so this process's serve loop stays responsive — the
     // credential callback calls back to the shell from there.
     let remote_for_task = remote.clone();
+    let cli = git(state);
     let result = with_credential_retry(state, &url, "fetch_remote", move |host| {
         let repo = git2::Repository::open(&path).map_err(|e| format!("Git error: {e}"))?;
-        corvus_git::remote::fetch(&repo, &remote_for_task, &credential_resolver(host))
+        corvus_git::remote::fetch(&cli, &repo, &remote_for_task, &credential_resolver(host))
             .map_err(|e| e.to_string())
     })
     .await?;
@@ -181,12 +182,23 @@ pub(crate) async fn push_branch(
 
     let remote_task = remote.clone();
     let refspec_task = refspec.clone();
-    with_credential_retry(state, &url, "push_branch", move |host| {
+    let cli = git(state);
+    // Both ends go to the backend log: a "started" line with no outcome after it
+    // means the process died mid-push.
+    eprintln!("corvus-be: push of {refspec} to {remote} started");
+    let started = std::time::Instant::now();
+    let outcome = with_credential_retry(state, &url, "push_branch", move |host| {
         let repo = git2::Repository::open(&path).map_err(|e| format!("Git error: {e}"))?;
-        corvus_git::remote::push(&repo, &remote_task, &refspec_task, force, &credential_resolver(host))
+        corvus_git::remote::push(&cli, &repo, &remote_task, &refspec_task, force, &credential_resolver(host))
             .map_err(|e| e.to_string())
     })
-    .await?;
+    .await;
+    let secs = started.elapsed().as_secs();
+    match &outcome {
+        Ok(()) => eprintln!("corvus-be: push of {refspec} done in {secs}s"),
+        Err(e) => eprintln!("corvus-be: push of {refspec} failed after {secs}s: {e}"),
+    }
+    outcome?;
 
     state.fire_hook(
         hooks::PUSH,

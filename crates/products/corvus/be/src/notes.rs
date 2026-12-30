@@ -23,7 +23,7 @@ use corvus_git::prelude::{CommitNote, NoteRemoteStatus};
 use serde_json::json;
 
 use crate::remote::credential_resolver;
-use crate::repo::open;
+use crate::repo::{git, open};
 
 #[arbor_rpc::handler]
 fn list_commit_notes(
@@ -74,7 +74,7 @@ fn push_note_namespace(state: &CorvusState, tab_id: String, namespace: String) -
         .host_caller()
         .ok_or_else(|| "push_note_namespace: no reverse channel".to_string())?;
     let refspec = format!("refs/notes/{ns}:refs/notes/{ns}", ns = namespace);
-    corvus_git::remote::push(&repo, "origin", &refspec, false, &credential_resolver(host))
+    corvus_git::remote::push(&git(state), &repo, "origin", &refspec, false, &credential_resolver(host))
         .map_err(|e| e.to_string())
 }
 

@@ -203,7 +203,7 @@ impl GitRemote {
     fn fetch(&self, repo: &GitRepo) -> SyncResult<()> {
         let creds = self.creds.clone();
         let resolver = move |url: &str| (*creds)(url);
-        git_fetch(repo.inner(), &self.remote, &resolver)
+        git_fetch(&self.git, repo.inner(), &self.remote, &resolver)
             .map(|_| ())
             .map_err(|e| SyncError::from_git_message(e.to_string()))
     }
@@ -348,7 +348,7 @@ impl GitRemote {
         let creds = self.creds.clone();
         let resolver = move |url: &str| (*creds)(url);
         let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
-        git_push(repo.inner(), &self.remote, &refspec, false, &resolver)
+        git_push(&self.git, repo.inner(), &self.remote, &refspec, false, &resolver)
             .map_err(|e| SyncError::from_git_message(e.to_string()))
     }
 
